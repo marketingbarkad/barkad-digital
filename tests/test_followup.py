@@ -1,0 +1,109 @@
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase, override_settings
+
+from commerce.models import Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
+
+
+API = "/api/v1"
+
+
+@override_settings(BARKAD_1C_TOKEN="test-exchange-token")
+class ExceptionFlowTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.customer = users.objects.create_user("customer")
+        cls.partner = users.objects.create_user("partner")
+        cls.logist = users.objects.create_user("logist")
+        cls.courier = users.objects.create_user("courier")
+        cls.courier_two = users.objects.create_user("courier2")
+        cls.expeditor = users.objects.create_user("expeditor")
+        cls.warehouse = users.objects.create_user("warehouse")
+        for user, role in ((cls.logist, "logist"), (cls.courier, "courier"), (cls.courier_two, "courier"),
+                           (cls.expeditor, "expediter"), (cls.warehouse, "warehouse")):
+            StaffProfile.objects.create(user=user, role=role)
+        cls.site = Site.objects.create(company=Company.objects.create(name="Demo company"), name="Demo shop")
+        Membership.objects.create(user=cls.partner, site=cls.site)
+        cls.product = Product.objects.create(
+            external_id="1c-10", sku="S-10", name="Манты", category="Каталог", unit="уп.",
+            retail_price_minor=15000, available=40, stock_version=5,
+        )
+        SitePrice.objects.create(site=cls.site, product=cls.product, amount_minor=14000, multiple=2)
+
+    def post(self, path, data, client=None, **headers):
+        return (client or self.client).post(API + path, data, content_type="application/json", **headers)
+
+    def direct_order(self, *, partner=False, status="confirmed"):
+        user = self.partner if partner else self.customer
+        order = Order.objects.create(user=user, site=self.site if partner else None, status=status,
+                                     contact="+996555010015", address="Test address", total_minor=56000,
+                                     payment_method="cash_on_delivery", idempotency_key="test-id",
+                                     request_hash="test-hash", exchange_status="acknowledged")
+        OrderLine.objects.create(order=order, product=self.product, sku=self.product.sku, name=self.product.name,
+                                 unit=self.product.unit, unit_price_minor=14000, quantity=4)
+        return order
+
+    def test_b2b_quote_uses_its_own_price_and_multiple(self):
+        self.client.force_login(self.partner)
+        params = {"site_id": str(self.site.pk)}
+        result = self.client.get(API + "/catalog/products", params).json()["items"]
+        self.assertEqual(result[0]["unit_price_minor"], 14000)
+        self.assertEqual(result[0]["multiple"], 2)
+        body = {**params, "lines": [{"sku": self.product.sku, "quantity": 3}]}
+        self.assertEqual(self.post("/cart/quote", body).json()["code"], "invalid_multiple")
+        body["lines"][0]["quantity"] = 4
+        self.assertEqual(self.post("/cart/quote", body).json()["total_minor"], 56000)
+
+    def test_cookie_api_mutation_requires_csrf(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.customer)
+        body = {"lines": [{"sku": self.product.sku, "quantity": 1}]}
+        self.assertEqual(self.post("/cart/quote", body, client=browser).status_code, 403)
+        browser.get("/")
+        token = browser.cookies["csrftoken"].value
+        self.assertEqual(self.post("/cart/quote", body, client=browser, HTTP_X_CSRFTOKEN=token).status_code, 200)
+
+    def test_pick_shortage_preserves_1c_projection(self):
+        order = self.direct_order()
+        Picking.objects.create(order=order, status="working")
+        self.client.force_login(self.warehouse)
+        result = self.post(f"/picking-tasks/{order.pk}/actions", {
+            "version": 1, "action": "discrepancy", "reason": "Одна упаковка не найдена",
+            "actual_lines": [{"sku": self.product.sku, "quantity": 3}],
+        })
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["status"], "discrepancy")
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.available, 40)
+
+    def test_reassignment_removes_old_access_and_compares_version(self):
+        order = self.direct_order()
+        delivery = Delivery.objects.create(order=order, assignee=self.courier)
+        self.client.force_login(self.logist)
+        path = f"/deliveries/{delivery.pk}/reassign"
+        body = {"version": 1, "assignee_id": self.courier_two.pk, "reason": "Замена смены"}
+        self.assertEqual(self.post(path, body).status_code, 200)
+        self.assertEqual(self.post(path, body).json()["code"], "version_conflict")
+        self.client.force_login(self.courier)
+        self.assertEqual(self.client.get(API + "/my/deliveries").json()["items"], [])
+        self.client.force_login(self.courier_two)
+        self.assertEqual(self.client.get(API + "/my/deliveries").json()["items"][0]["version"], 2)
+
+    def test_partial_delivery_caps_claims_to_accepted_quantity(self):
+        order = self.direct_order(partner=True, status="in_progress")
+        delivery = Delivery.objects.create(order=order, assignee=self.expeditor, status="in_transit")
+        order_path = f"/deliveries/{delivery.pk}/actions"
+        self.client.force_login(self.expeditor)
+        result = self.post(order_path, {
+            "version": 1, "action": "partial", "reason": "Одна коробка повреждена",
+            "actual_lines": [{"sku": self.product.sku, "quantity": 3}],
+        })
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["status"], "partial")
+        self.client.force_login(self.partner)
+        draft = {"order_id": str(order.pk), "sku": self.product.sku, "quantity": 2, "reason": "Нарушена упаковка"}
+        self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-1").status_code, 201)
+        self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-1").status_code, 200)
+        self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-2").json()["code"], "claim_quantity")
+        self.client.force_login(self.customer)
+        self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-3").status_code, 404)
