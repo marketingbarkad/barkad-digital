@@ -1,0 +1,468 @@
+import 'dart:math';
+
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+
+class Market extends StatefulWidget {
+  final BarkadApi api;
+  final Json profile;
+
+  const Market({super.key, required this.api, required this.profile});
+
+  @override
+  State<Market> createState() => _MarketState();
+}
+
+class _MarketState extends State<Market> {
+  final search = TextEditingController();
+  final cart = <String, int>{};
+  final products = <String, Json>{};
+  late final List<Json> sites = (widget.profile['sites'] as List).cast<Json>();
+  late String? site = sites.isEmpty ? null : sites.first['id'] as String;
+  late Future<Json> feed = load();
+  String? query;
+
+  Future<Json> load() => widget.api.get('/catalog/products', query: {
+        if (site != null) 'site_id': site!,
+        if (query != null) 'q': query!,
+        'limit': '100',
+      });
+
+  void change(Json product, int delta) {
+    final sku = product['sku'] as String;
+    final quantity = (cart[sku] ?? 0) + delta;
+    if (quantity > (product['available'] as int)) return;
+    setState(() {
+      products[sku] = product;
+      if (quantity > 0) {
+        cart[sku] = quantity;
+      } else {
+        cart.remove(sku);
+      }
+    });
+  }
+
+  Future<void> checkout() async {
+    final submitted = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => CheckoutScreen(
+        api: widget.api,
+        site: site,
+        cart: Map.of(cart),
+        products: Map.of(products),
+        initialContact: (widget.profile['username'] as String? ?? '')
+            .replaceFirst(RegExp(r'^customer:'), ''),
+      ),
+    ));
+    if (!mounted || submitted != true) return;
+    setState(() {
+      cart.clear();
+      feed = load();
+    });
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+          child: Column(
+            children: [
+              if (sites.isNotEmpty)
+                DropdownButton<String>(
+                  value: site,
+                  isExpanded: true,
+                  onChanged: (value) => setState(() {
+                    site = value;
+                    cart.clear();
+                    feed = load();
+                  }),
+                  items: [
+                    for (final outlet in sites)
+                      DropdownMenuItem(
+                        value: outlet['id'] as String,
+                        child: Text('${outlet['company']} · ${outlet['name']}',
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                ),
+              Row(
+                children: [
+                  Expanded(
+                      child: TextField(
+                    controller: search,
+                    textInputAction: TextInputAction.search,
+                    maxLength: 100,
+                    buildCounter: (_,
+                            {required currentLength,
+                            required isFocused,
+                            maxLength}) =>
+                        null,
+                    decoration: const InputDecoration(
+                        labelText: 'Название или артикул'),
+                    onSubmitted: (_) => findProducts(),
+                  )),
+                  IconButton(
+                      onPressed: findProducts,
+                      tooltip: 'Найти',
+                      icon: const Icon(Icons.search)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<Json>(
+            future: feed,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError)
+                return _LoadError(
+                    snapshot.error!, () => setState(() => feed = load()));
+              final items = jsonItems(snapshot.data!);
+              if (items.isEmpty)
+                return const Center(child: Text('Товары не найдены.'));
+              return ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final p = items[index];
+                  final quantity = cart[p['sku']] ?? 0;
+                  final step = p['multiple'] as int;
+                  final description = p['description'] as String;
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(p['category'] as String),
+                          Text(p['name'] as String,
+                              style: Theme.of(context).textTheme.titleLarge),
+                          if (description.isNotEmpty) Text(description),
+                          Text(
+                              '${formatSom(p['unit_price_minor'] as int)} / ${p['unit']}'),
+                          Text('Доступно: ${p['available']} ${p['unit']}'),
+                          Row(children: [
+                            IconButton(
+                              tooltip: 'Уменьшить количество',
+                              onPressed:
+                                  quantity == 0 ? null : () => change(p, -step),
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                            Text('$quantity'),
+                            IconButton(
+                              tooltip: 'Добавить в корзину',
+                              onPressed:
+                                  quantity + step > (p['available'] as int)
+                                      ? null
+                                      : () => change(p, step),
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          minimum: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 12,
+            children: [
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                      builder: (_) => OrderHistory(api: widget.api)),
+                ),
+                child: const Text('Заказы'),
+              ),
+              FilledButton(
+                onPressed: cart.isEmpty ? null : checkout,
+                child: Text('Корзина (${cart.length})'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void findProducts() => setState(() {
+        query = search.text.trim();
+        feed = load();
+      });
+}
+
+class CheckoutScreen extends StatefulWidget {
+  final BarkadApi api;
+  final String? site;
+  final Map<String, int> cart;
+  final Map<String, Json> products;
+  final String initialContact;
+
+  const CheckoutScreen({
+    super.key,
+    required this.api,
+    required this.site,
+    required this.cart,
+    required this.products,
+    required this.initialContact,
+  });
+
+  @override
+  State<CheckoutScreen> createState() => _CheckoutScreenState();
+}
+
+class _CheckoutScreenState extends State<CheckoutScreen> {
+  final address = TextEditingController();
+  late final contact = TextEditingController(
+    text: widget.initialContact.startsWith('+996')
+        ? widget.initialContact
+        : '+996',
+  );
+  Json? quote;
+  Json? pending;
+  String? key;
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    address.dispose();
+    contact.dispose();
+    super.dispose();
+  }
+
+  Future<void> perform(Future<void> Function() action) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await action();
+    } catch (failure) {
+      if (mounted) setState(() => error = errorMessage(failure));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> calculate() => perform(() async {
+        setState(() => quote = null);
+        final result = await widget.api.post('/cart/quote', {
+          if (widget.site != null) 'site_id': widget.site,
+          'lines': [
+            for (final entry in widget.cart.entries)
+              {'sku': entry.key, 'quantity': entry.value},
+          ],
+        });
+        if (mounted) setState(() => quote = result);
+      });
+
+  Future<void> confirm() => perform(() async {
+        if (pending == null) {
+          final rng = Random.secure();
+          key = List.generate(
+                  24, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'))
+              .join();
+          pending = {
+            'quote': quote!['quote'],
+            'address': address.text.trim(),
+            'contact': contact.text,
+            'payment_method': 'cash_on_delivery',
+          };
+        }
+        final Json order;
+        try {
+          order = await widget.api.post('/orders', pending!, key: key);
+        } on ApiFailure catch (problem) {
+          if (problem.status >= 400 && problem.status < 500) {
+            pending = null;
+            quote = null;
+          }
+          rethrow;
+        }
+        if (!mounted) return;
+        pending = null;
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Заказ принят'),
+            content: SelectableText(order['id'] as String),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Готово')),
+            ],
+          ),
+        );
+        if (mounted) Navigator.pop(context, true);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !busy && pending == null,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Корзина')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            for (final item in widget.cart.entries)
+              ListTile(
+                title: Text(widget.products[item.key]!['name'] as String),
+                trailing: Text('× ${item.value}'),
+              ),
+            TextField(
+                controller: contact,
+                readOnly: pending != null,
+                keyboardType: TextInputType.phone,
+                decoration:
+                    const InputDecoration(labelText: 'Телефон для доставки')),
+            TextField(
+                controller: address,
+                readOnly: pending != null,
+                maxLength: 400,
+                decoration: const InputDecoration(labelText: 'Адрес доставки')),
+            const Text('Оплата при получении'),
+            const SizedBox(height: 12),
+            OutlinedButton(
+                onPressed: busy || pending != null ? null : calculate,
+                child: const Text('Рассчитать')),
+            if (quote != null)
+              Text('К оплате ${formatSom(quote!['total_minor'] as int)}',
+                  style: Theme.of(context).textTheme.titleLarge),
+            FilledButton(
+                onPressed: busy || quote == null ? null : confirm,
+                child: Text(pending == null
+                    ? 'Подтвердить заказ'
+                    : 'Проверить подтверждение')),
+            if (error != null) Semantics(liveRegion: true, child: Text(error!)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class OrderHistory extends StatefulWidget {
+  final BarkadApi api;
+
+  const OrderHistory({super.key, required this.api});
+
+  @override
+  State<OrderHistory> createState() => _OrderHistoryState();
+}
+
+class _OrderHistoryState extends State<OrderHistory> {
+  late Future<Json> feed = widget.api.get('/orders', query: {'limit': '100'});
+
+  Future<void> showDetails(Json row) async {
+    final id = row['id'] as String;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text('Карточка заказа')),
+        body: FutureBuilder<Json>(
+          future: widget.api.get('/orders/$id'),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError)
+              return Center(child: Text(errorMessage(snapshot.error!)));
+            final order = snapshot.data!;
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SelectableText(id),
+                Text(order['address'] as String),
+                Text('Сумма: ${formatSom(order['total_minor'] as int)}'),
+                for (final line in (order['lines'] as List).cast<Json>())
+                  ListTile(
+                      title: Text(line['name'] as String),
+                      trailing: Text('× ${line['quantity']}')),
+              ],
+            );
+          },
+        ),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = {
+      'accepted': 'Принят',
+      'confirmed': 'Подтверждён',
+      'in_progress': 'В работе',
+      'fulfilled': 'Выполнен',
+      'exception': 'Исключение'
+    };
+    return Scaffold(
+      appBar: AppBar(title: const Text('Заказы')),
+      body: FutureBuilder<Json>(
+        future: feed,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError)
+            return _LoadError(
+                snapshot.error!,
+                () => setState(() =>
+                    feed = widget.api.get('/orders', query: {'limit': '100'})));
+          final items = jsonItems(snapshot.data!);
+          if (items.isEmpty)
+            return const Center(child: Text('Заказов пока нет.'));
+          return ListView(
+            children: [
+              for (final row in items)
+                ListTile(
+                  title:
+                      Text(labels[row['status']] ?? row['status'].toString()),
+                  subtitle: Text(row['id'] as String),
+                  trailing: Text(formatSom(row['total_minor'] as int)),
+                  onTap: () => showDetails(row),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _LoadError extends StatelessWidget {
+  final Object error;
+  final VoidCallback retry;
+
+  const _LoadError(this.error, this.retry);
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(errorMessage(error)),
+            TextButton(onPressed: retry, child: const Text('Повторить')),
+          ],
+        ),
+      );
+}

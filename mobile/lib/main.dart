@@ -1,0 +1,335 @@
+import 'package:flutter/foundation.dart';
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'workspace.dart';
+
+void main() {
+  const url = String.fromEnvironment(
+    'BARKAD_API',
+    defaultValue: 'http://10.0.2.2:8000/api/v1',
+  );
+  final uri = Uri.parse(url);
+  if (!kDebugMode && uri.scheme != 'https') {
+    throw StateError('Set BARKAD_API to an HTTPS URL for a release build.');
+  }
+  runApp(BarkadApp(api: BarkadApi(uri), store: SecureSessionStore()));
+}
+
+class BarkadApp extends StatefulWidget {
+  final BarkadApi api;
+  final SessionStore store;
+
+  const BarkadApp({super.key, required this.api, required this.store});
+
+  @override
+  State<BarkadApp> createState() => _BarkadAppState();
+}
+
+class _BarkadAppState extends State<BarkadApp> {
+  Json? contextData;
+  bool restoring = true;
+  String? restoreError;
+
+  @override
+  void initState() {
+    super.initState();
+    restore();
+  }
+
+  Future<void> restore() async {
+    try {
+      final token = await widget.store.read();
+      if (token == null) return;
+      widget.api.token = token;
+      final result = await widget.api.get('/me/contexts');
+      if (mounted) setState(() => contextData = result);
+    } on ApiFailure catch (error) {
+      if (error.status == 401) {
+        widget.api.token = null;
+        await widget.store.write(null);
+      } else {
+        if (mounted) setState(() => restoreError = error.message);
+      }
+    } catch (error) {
+      if (mounted) setState(() => restoreError = errorMessage(error));
+    } finally {
+      if (mounted) setState(() => restoring = false);
+    }
+  }
+
+  Future<void> switchAccount() async {
+    try {
+      await widget.api.post('/auth/logout', {});
+    } catch (_) {
+      // The local session can still be erased when the device is offline.
+    }
+    widget.api.token = null;
+    await widget.store.write(null);
+    if (mounted) {
+      setState(() {
+        restoreError = null;
+        contextData = null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Barkad Digital',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff9e252a)),
+        scaffoldBackgroundColor: const Color(0xfffffbf6),
+      ),
+      home: restoring
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : restoreError != null
+              ? Scaffold(
+                  body: SafeArea(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(restoreError!),
+                          FilledButton(
+                            onPressed: () {
+                              setState(() {
+                                restoring = true;
+                                restoreError = null;
+                              });
+                              restore();
+                            },
+                            child: const Text('Повторить'),
+                          ),
+                          TextButton(
+                            onPressed: switchAccount,
+                            child: const Text('Выйти'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : contextData == null
+                  ? StartScreen(
+                      api: widget.api,
+                      onLogin: (session) async {
+                        final token = session['token'] as String;
+                        await widget.store.write(token);
+                        widget.api.token = token;
+                        if (mounted) setState(() => contextData = session);
+                      },
+                    )
+                  : Workspace(
+                      api: widget.api,
+                      profile: contextData!,
+                      logout: switchAccount,
+                    ),
+    );
+  }
+}
+
+class StartScreen extends StatelessWidget {
+  final BarkadApi api;
+  final Future<void> Function(Json) onLogin;
+
+  const StartScreen({super.key, required this.api, required this.onLogin});
+
+  Future<void> openLogin(BuildContext context, String title,
+      {bool byPhone = false}) async {
+    final result = await Navigator.of(context).push<Json>(
+      MaterialPageRoute(
+          builder: (_) =>
+              LoginScreen(api: api, title: title, byPhone: byPhone)),
+    );
+    if (result == null || !context.mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    try {
+      await onLogin(result);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Не удалось сохранить сессию на устройстве.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('BARKAD',
+                      style:
+                          Theme.of(context).textTheme.displayMedium?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                color: Theme.of(context).colorScheme.primary,
+                              )),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                      onPressed: () =>
+                          openLogin(context, 'Вход покупателя', byPhone: true),
+                      child: const Text('Войти или начать')),
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                          builder: (_) => BusinessScreen(openLogin: openLogin)),
+                    ),
+                    child: const Text('Для бизнеса'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BusinessScreen extends StatelessWidget {
+  final Future<void> Function(BuildContext, String) openLogin;
+
+  const BusinessScreen({super.key, required this.openLogin});
+
+  @override
+  Widget build(BuildContext context) {
+    const modes = {
+      'Магазины и HoReCa': 'Оптовые закупки',
+      'Курьер': 'Розничная доставка',
+      'Экспедитор': 'Оптовые поставки',
+    };
+    return Scaffold(
+      appBar: AppBar(title: const Text('Для бизнеса')),
+      body: ListView(
+        children: [
+          for (final mode in modes.entries)
+            ListTile(
+              title: Text(mode.key),
+              subtitle: Text(mode.value),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openLogin(context, mode.key),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class LoginScreen extends StatefulWidget {
+  final BarkadApi api;
+  final String title;
+  final bool byPhone;
+
+  const LoginScreen(
+      {super.key,
+      required this.api,
+      required this.title,
+      required this.byPhone});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final user = TextEditingController();
+  final secret = TextEditingController();
+  String? challenge;
+  String? message;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    user.dispose();
+    secret.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit({bool resend = false}) async {
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      if (widget.byPhone && (challenge == null || resend)) {
+        final result =
+            await widget.api.post('/auth/challenges', {'phone': user.text});
+        if (!mounted) return;
+        challenge = result['id'] as String;
+        final demo = result['demo_code'] as String?;
+        setState(() =>
+            message = demo == null ? 'Код отправлен.' : 'Тестовый код: $demo');
+        return;
+      }
+      final result = widget.byPhone
+          ? await widget.api
+              .post('/auth/verify', {'id': challenge, 'code': secret.text})
+          : await widget.api.post(
+              '/auth/login', {'username': user.text, 'password': secret.text});
+      if (mounted) Navigator.of(context).pop(result);
+    } catch (error) {
+      if (mounted) setState(() => message = errorMessage(error));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enteringCode = widget.byPhone && challenge != null;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          TextField(
+            controller: user,
+            readOnly: enteringCode,
+            keyboardType:
+                widget.byPhone ? TextInputType.phone : TextInputType.text,
+            decoration: InputDecoration(
+                labelText: widget.byPhone ? 'Телефон +996…' : 'Логин'),
+          ),
+          if (!widget.byPhone || enteringCode)
+            TextField(
+              controller: secret,
+              obscureText: !enteringCode,
+              keyboardType:
+                  enteringCode ? TextInputType.number : TextInputType.text,
+              autofillHints: [
+                enteringCode
+                    ? AutofillHints.oneTimeCode
+                    : AutofillHints.password
+              ],
+              decoration: InputDecoration(
+                  labelText: enteringCode ? 'Код подтверждения' : 'Пароль'),
+            ),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: busy ? null : () => submit(),
+            child: Text(
+                widget.byPhone && !enteringCode ? 'Запросить код' : 'Войти'),
+          ),
+          if (enteringCode)
+            TextButton(
+                onPressed: busy ? null : () => submit(resend: true),
+                child: const Text('Отправить снова')),
+          if (message != null)
+            Semantics(liveRegion: true, child: Text(message!)),
+        ],
+      ),
+    );
+  }
+}
