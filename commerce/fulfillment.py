@@ -2,9 +2,9 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from .access import staff_role
-from .contracts import Problem, check_version, forbidden, identity, missing, natural, text_field
+from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
 from .models import Delivery, Order, Picking
-from .sales import audit, require_user, visible_orders
+from .sales import audit, order_view, require_user, visible_orders
 
 
 def require_role(user, *roles):
@@ -19,8 +19,6 @@ def conflict(message):
 
 @transaction.atomic
 def order_action(user, order_id, data):
-    from .sales import order_view
-
     require_role(user, "manager")
     order = Order.objects.select_for_update().filter(pk=identity(order_id)).first()
     if order is None:
@@ -38,18 +36,38 @@ def order_action(user, order_id, data):
     return order_view(order)
 
 
-PICKING_LABELS = {"pending": "Ожидает сборки", "working": "В работе", "ready": "Готово", "handed_off": "Передано"}
+PICKING_LABELS = {"pending": "Ожидает сборки", "working": "В работе", "ready": "Готово",
+                  "handed_off": "Передано", "discrepancy": "Расхождение"}
 DELIVERY_ACTIONS = {
     "assigned": ("collect",),
     "collected": ("depart",),
-    "in_transit": ("deliver", "fail"),
+    "in_transit": ("deliver", "partial", "fail"),
 }
-DELIVERY_STATES = {"collect": "collected", "depart": "in_transit", "deliver": "delivered", "fail": "failed"}
+DELIVERY_STATES = {"collect": "collected", "depart": "in_transit", "deliver": "delivered",
+                   "partial": "partial", "fail": "failed"}
+
+
+def confirmed_quantities(order, data):
+    expected = dict(order.lines.values_list("sku", "quantity"))
+    rows = data.get("actual_lines")
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise bad_input("actual_lines")
+    actual = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise bad_input("actual_lines")
+        sku = text_field(row, "sku", 64)
+        if sku not in expected or sku in actual:
+            raise bad_input("actual_lines")
+        actual[sku] = natural(row, "quantity", 0, expected[sku])
+    if actual == expected:
+        raise bad_input("actual_lines")
+    return actual
 
 
 def picking_view(task):
     return {"id": str(task.pk), "order_id": str(task.order_id), "status": task.status,
-            "status_label": PICKING_LABELS[task.status], "version": task.version,
+            "status_label": PICKING_LABELS[task.status], "version": task.version, "actual_lines": task.actual_lines,
             "lines": list(task.order.lines.order_by("sku").values("sku", "name", "quantity", "unit"))}
 
 
@@ -61,23 +79,34 @@ def picking_action(user, order_id, data):
         raise missing()
     check_version(task, data)
     action = text_field(data, "action", 32)
-    transitions = {("pending", "start"): "working", ("working", "ready"): "ready"}
+    transitions = {
+        ("pending", "start"): "working", ("working", "ready"): "ready",
+        ("working", "discrepancy"): "discrepancy",
+    }
     status = transitions.get((task.status, action))
     if status is None:
         raise conflict("Действие недоступно для текущего состояния сборки.")
+    reason = ""
+    if action == "discrepancy":
+        task.actual_lines = confirmed_quantities(task.order, data)
+        reason = text_field(data, "reason", 400)
     previous = task.status
     task.status = status
     task.version += 1
-    task.save(update_fields=("status", "version"))
-    audit(task.order, user, "picking_" + action, previous, status)
+    task.save(update_fields=("status", "version", "actual_lines"))
+    audit(task.order, user, "picking_" + action, previous, status, reason)
     return picking_view(task)
 
 
 def delivery_view(delivery):
+    order = delivery.order
     return {
         "id": str(delivery.pk), "order_id": str(delivery.order_id), "status": delivery.status,
-        "version": delivery.version, "address": delivery.order.address, "contact": delivery.order.contact,
-        "actions": list(DELIVERY_ACTIONS.get(delivery.status, ())),
+        "version": delivery.version, "address": order.address, "contact": order.contact,
+        "actions": [action for action in DELIVERY_ACTIONS.get(delivery.status, ())
+                    if action != "partial" or order.site_id],
+        "actual_lines": delivery.actual_lines,
+        "lines": list(order.lines.order_by("sku").values("sku", "name", "quantity", "unit")),
     }
 
 
@@ -91,15 +120,40 @@ def create_delivery(user, data):
         raise missing()
     if order.status != "confirmed":
         raise conflict("Назначение доступно для подтверждённого заказа.")
+    assignee = eligible_assignee(order, assignee_id)
+    if Delivery.objects.filter(order=order).exists():
+        raise conflict("Исполнитель уже назначен.")
+    delivery = Delivery.objects.create(order=order, assignee=assignee)
+    audit(order, user, "delivery_assign", "", delivery.status, f"assignee_id={assignee.pk}")
+    return delivery_view(delivery)
+
+
+def eligible_assignee(order, assignee_id):
     assignee = get_user_model().objects.filter(
         pk=assignee_id, is_active=True, staff_profile__role="expediter" if order.site_id else "courier",
     ).first()
     if assignee is None:
         raise missing()
-    if Delivery.objects.filter(order=order).exists():
-        raise conflict("Исполнитель уже назначен.")
-    delivery = Delivery.objects.create(order=order, assignee=assignee)
-    audit(order, user, "delivery_assign", "", delivery.status, f"assignee_id={assignee.pk}")
+    return assignee
+
+
+@transaction.atomic
+def reassign(user, delivery_id, data):
+    require_role(user, "logist")
+    delivery = Delivery.objects.select_for_update().filter(pk=identity(delivery_id)).first()
+    if delivery is None:
+        raise missing()
+    check_version(delivery, data)
+    if delivery.status != "assigned":
+        raise conflict("Переназначение доступно до получения товара со склада.")
+    reason = text_field(data, "reason", 320)
+    old_id = delivery.assignee_id
+    delivery.assignee = eligible_assignee(delivery.order, natural(data, "assignee_id"))
+    if old_id == delivery.assignee_id:
+        raise conflict("Этот исполнитель уже назначен.")
+    delivery.version += 1
+    delivery.save(update_fields=("assignee", "version"))
+    audit(delivery.order, user, "delivery_reassign", str(old_id), str(delivery.assignee_id), reason)
     return delivery_view(delivery)
 
 
@@ -115,10 +169,14 @@ def delivery_action(user, delivery_id, data):
         raise missing()
     check_version(delivery, data)
     action = text_field(data, "action", 32)
-    if action not in DELIVERY_ACTIONS.get(delivery.status, ()):
+    if action not in DELIVERY_ACTIONS.get(delivery.status, ()) or (action == "partial" and not delivery.order.site_id):
         raise conflict("Действие недоступно для текущего состояния доставки.")
-    reason = text_field(data, "reason", 400, required=action in {"deliver", "fail"})
+    reason = text_field(data, "reason", 400, required=action in {"deliver", "fail", "partial"})
     order = Order.objects.select_for_update().get(pk=delivery.order_id)
+    if action == "partial":
+        delivery.actual_lines = confirmed_quantities(order, data)
+        if not any(delivery.actual_lines.values()):
+            raise bad_input("actual_lines")
     if action == "collect":
         task = Picking.objects.select_for_update().filter(order=order, status="ready").first()
         if task is None:
@@ -130,11 +188,12 @@ def delivery_action(user, delivery_id, data):
     previous = delivery.status
     delivery.status = DELIVERY_STATES[action]
     delivery.version += 1
-    delivery.save(update_fields=("status", "version"))
+    delivery.save(update_fields=("status", "version", "actual_lines"))
     audit(order, user, "delivery_" + action, previous, delivery.status, reason)
-    if action in {"collect", "deliver", "fail"}:
+    if action in {"collect", "deliver", "fail", "partial"}:
         previous = order.status
-        order.status = {"collect": "in_progress", "deliver": "fulfilled", "fail": "exception"}[action]
+        order.status = {"collect": "in_progress", "deliver": "fulfilled", "fail": "exception",
+                        "partial": "exception"}[action]
         order.version += 1
         order.save(update_fields=("status", "version"))
         audit(order, user, "order_" + action, previous, order.status)
@@ -142,8 +201,6 @@ def delivery_action(user, delivery_id, data):
 
 
 def order_details(user, order_id):
-    from .sales import order_view
-
     order = visible_orders(user).filter(pk=identity(order_id)).first()
     if order is None:
         raise missing()

@@ -1,0 +1,54 @@
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Sum
+
+from .access import staff_role
+from .contracts import Problem, forbidden, identity, missing, natural, operation_key, text_field
+from .models import Claim, Delivery
+from .sales import audit, visible_orders
+
+
+def claim_view(claim):
+    return {
+        "id": str(claim.pk), "order_id": str(claim.line.order_id), "sku": claim.line.sku,
+        "quantity": claim.quantity, "reason": claim.reason, "status": claim.status,
+        "created_at": claim.created_at.isoformat(),
+    }
+
+
+def visible_claims(user):
+    orders = visible_orders(user)
+    return Claim.objects.filter(line__order__in=orders).select_related("line").order_by("-created_at", "pk")
+
+
+@transaction.atomic
+def create_claim(user, data, key):
+    if staff_role(user):
+        raise forbidden()
+    operation_key(key)
+    order_id = identity(data.get("order_id"))
+    sku = text_field(data, "sku", 64)
+    quantity = natural(data, "quantity", maximum=10000)
+    reason = text_field(data, "reason", 400)
+    get_user_model().objects.select_for_update().get(pk=user.pk)
+    order = visible_orders(user).select_for_update().filter(pk=order_id).first()
+    if order is None:
+        raise missing()
+    line = order.lines.filter(sku=sku).first()
+    if line is None:
+        raise missing()
+    replay = Claim.objects.filter(user=user, idempotency_key=key).select_related("line").first()
+    if replay:
+        if (replay.line_id, replay.quantity, replay.reason) != (line.pk, quantity, reason):
+            raise Problem("idempotency_conflict", "Ключ уже использован для другой претензии.", 409)
+        return claim_view(replay), 200
+    delivery = Delivery.objects.filter(order=order, status__in=["delivered", "partial"]).first()
+    if delivery is None:
+        raise Problem("delivery_unconfirmed", "Ожидается подтверждение приёмки.", 409)
+    accepted = delivery.actual_lines.get(sku, 0) if delivery.status == "partial" else line.quantity
+    claimed = Claim.objects.filter(line=line).aggregate(total=Sum("quantity"))["total"] or 0
+    if quantity > accepted - claimed:
+        raise Problem("claim_quantity", "Количество превышает доступное для обращения.", 409)
+    claim = Claim.objects.create(line=line, user=user, quantity=quantity, reason=reason, idempotency_key=key)
+    audit(order, user, "claim_open", "", "open", f"claim_id={claim.pk}")
+    return claim_view(claim), 201

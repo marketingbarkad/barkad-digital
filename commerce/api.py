@@ -9,7 +9,7 @@ from django.http import JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, fulfillment, sales
+from . import access, claims, fulfillment, sales
 from .contracts import Problem, bad_input, text_field
 from .models import ApiSession, Outbox, Picking
 
@@ -178,6 +178,22 @@ def order_action(request, user, data, order_id):
 
 
 @api("GET")
+def claim_list(request, user, data):
+    return listing(request, claims.visible_claims(user), claims.claim_view)
+
+
+@api("POST")
+def claim_create(request, user, data):
+    return claims.create_claim(user, data, request.headers.get("Idempotency-Key", ""))
+
+
+@csrf_exempt
+def claim_collection(request):
+    endpoint = claim_create if request.method == "POST" else claim_list
+    return endpoint(request)
+
+
+@api("GET")
 def picking(request, user, data):
     fulfillment.require_role(user, "warehouse")
     queryset = Picking.objects.select_related("order").order_by("order__created_at", "pk")
@@ -203,6 +219,11 @@ def deliveries(request, user, data):
 @api("POST")
 def delivery_action(request, user, data, delivery_id):
     return fulfillment.delivery_action(user, delivery_id, data)
+
+
+@api("POST")
+def reassign(request, user, data, delivery_id):
+    return fulfillment.reassign(user, delivery_id, data)
 
 
 @api("POST", exchange=True)

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Audit, Company, Delivery, Membership, Order, Outbox, Picking, Product, Site, SitePrice
+from .models import Audit, Claim, Company, Delivery, Membership, Order, Outbox, Picking, Product, Site, SitePrice
 
 
 @admin.register(Product)
@@ -48,5 +48,5 @@ class IntegrationAdmin(ReadOnlyAdmin):
 
 
 admin.site.register([Company, Site, SitePrice, Membership])
-admin.site.register([Delivery, Picking, Audit], ReadOnlyAdmin)
+admin.site.register([Delivery, Picking, Audit, Claim], ReadOnlyAdmin)
 admin.site.register(Outbox, IntegrationAdmin)

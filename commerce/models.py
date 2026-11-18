@@ -118,6 +118,7 @@ class Picking(Identified):
     order = models.OneToOneField(Order, related_name="picking", on_delete=models.PROTECT)
     status = models.CharField(max_length=24, default="pending")
     version = models.PositiveIntegerField(default=1)
+    actual_lines = models.JSONField(default=dict, blank=True)
 
 
 class Delivery(Identified):
@@ -126,6 +127,22 @@ class Delivery(Identified):
     status = models.CharField(max_length=24, default="assigned")
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
+    actual_lines = models.JSONField(default=dict, blank=True)
+
+
+class Claim(Identified):
+    line = models.ForeignKey(OrderLine, on_delete=models.PROTECT)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField()
+    reason = models.CharField(max_length=400)
+    status = models.CharField(max_length=24, default="open")
+    idempotency_key = models.CharField(max_length=80)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "idempotency_key"], name="unique_claim_replay"),
+        ]
 
 
 class Outbox(Identified):

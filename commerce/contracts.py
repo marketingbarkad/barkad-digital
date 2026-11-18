@@ -55,3 +55,9 @@ def check_version(record, data):
     if version != record.version:
         raise Problem("version_conflict", "Обновите карточку и повторите действие.", 409,
                       current_version=record.version)
+
+
+def operation_key(value):
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", value):
+        raise bad_input("Idempotency-Key")
+    return value

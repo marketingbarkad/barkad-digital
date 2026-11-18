@@ -1,16 +1,15 @@
 import hashlib
 import json
-import re
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
-from django.db import transaction
-from django.db.models import Sum
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import sites_for, staff_role
-from .contracts import Problem, bad_input, forbidden, identity, missing, natural, phone_number, text_field
+from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, SitePrice
 
 
@@ -57,18 +56,13 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
         products = products.filter(category=category)
     if query:
         # SQLite's case-insensitive comparison does not casefold Cyrillic.
-        if products.db == "default" and Product.objects.db == "default":
-            from django.db import connection
-
-            if connection.vendor == "sqlite":
-                needle = query.casefold()
-                ids = [pk for pk, sku, name in products.values_list("pk", "sku", "name").iterator()
-                       if needle in name.casefold() or needle in sku.casefold()]
-                products = products.filter(pk__in=ids)
-            else:
-                from django.db.models import Q
-
-                products = products.filter(Q(name__icontains=query) | Q(sku__icontains=query))
+        if connection.vendor == "sqlite":
+            needle = query.casefold()
+            ids = [pk for pk, sku, name in products.values_list("pk", "sku", "name").iterator()
+                   if needle in name.casefold() or needle in sku.casefold()]
+            products = products.filter(pk__in=ids)
+        else:
+            products = products.filter(Q(name__icontains=query) | Q(sku__icontains=query))
     page = list(products[offset:offset + limit + 1])
     page, has_next = page[:limit], len(page) > limit
     prices = {row.product_id: row for row in SitePrice.objects.filter(
@@ -181,8 +175,7 @@ def checkout(user, data, key):
     require_user(user)
     if staff_role(user):
         raise forbidden()
-    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", key):
-        raise bad_input("Idempotency-Key")
+    operation_key(key)
     normalized = {
         "quote": text_field(data, "quote", 32000), "contact": phone_number(data, "contact"),
         "address": text_field(data, "address", 400),
@@ -271,8 +264,6 @@ def acknowledge(order_event, data):
         return {"acknowledged": True, "external_id": external_id}
     if event.external_id or Outbox.objects.filter(external_id=external_id).exists():
         raise Problem("exchange_conflict", "Сообщение уже связано с документом 1С.", 409)
-    from django.db import IntegrityError
-
     try:
         with transaction.atomic():
             event.external_id = external_id
