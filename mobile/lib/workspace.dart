@@ -5,14 +5,6 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'market.dart';
 
-const orderLabels = {
-  'accepted': 'Принят',
-  'confirmed': 'Подтверждён',
-  'in_progress': 'В работе',
-  'fulfilled': 'Выполнен',
-  'exception': 'Исключение',
-};
-
 class Workspace extends StatelessWidget {
   final BarkadApi api;
   final Json profile;
@@ -70,18 +62,24 @@ class _DeliveryListState extends State<DeliveryList> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      String? reason;
-      if (action == 'deliver' || action == 'fail') {
-        reason = await showDialog<String>(
+      Json evidence = {};
+      if (action == 'deliver' || action == 'fail' || action == 'partial') {
+        final result = await showDialog<Json>(
           context: context,
-          builder: (context) => ReasonDialog(failed: action == 'fail'),
+          builder: (context) => DeliveryConfirmation(
+            action: action,
+            lines: action == 'partial'
+                ? (item['lines'] as List).cast<Json>()
+                : const [],
+          ),
         );
-        if (reason == null) return;
+        if (result == null || !mounted) return;
+        evidence = result;
       }
       await widget.api.post('/deliveries/${item['id']}/actions', {
         'version': item['version'],
         'action': action,
-        if (reason != null) 'reason': reason,
+        ...evidence,
       });
       if (mounted) refresh();
     } catch (error) {
@@ -103,6 +101,7 @@ class _DeliveryListState extends State<DeliveryList> {
       'collect': 'Получить со склада',
       'depart': 'Выехать',
       'deliver': 'Подтвердить доставку',
+      'partial': 'Частичная приёмка',
       'fail': 'Доставить не удалось'
     };
     const states = {
@@ -110,6 +109,7 @@ class _DeliveryListState extends State<DeliveryList> {
       'collected': 'Получено со склада',
       'in_transit': 'В пути',
       'delivered': 'Доставлено',
+      'partial': 'Частично принято',
       'failed': 'Неуспешная попытка'
     };
     return FutureBuilder<Json>(
@@ -160,38 +160,84 @@ class _DeliveryListState extends State<DeliveryList> {
   }
 }
 
-class ReasonDialog extends StatefulWidget {
-  final bool failed;
+class DeliveryConfirmation extends StatefulWidget {
+  final String action;
+  final List<Json> lines;
 
-  const ReasonDialog({super.key, required this.failed});
+  const DeliveryConfirmation(
+      {super.key, required this.action, required this.lines});
 
   @override
-  State<ReasonDialog> createState() => _ReasonDialogState();
+  State<DeliveryConfirmation> createState() => _DeliveryConfirmationState();
 }
 
-class _ReasonDialogState extends State<ReasonDialog> {
+class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
   String reason = '';
+  late final quantities = {
+    for (final row in widget.lines)
+      row['sku'] as String: row['quantity'] as int,
+  };
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.failed
-            ? 'Причина неуспешной доставки'
-            : 'Кто принял заказ?'),
-        content: TextField(
-          onChanged: (value) => setState(() => reason = value.trim()),
-          maxLength: 400,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Назад')),
-          FilledButton(
-              onPressed:
-                  reason.isEmpty ? null : () => Navigator.pop(context, reason),
-              child: const Text('Подтвердить')),
+  Widget build(BuildContext context) {
+    final title = switch (widget.action) {
+      'fail' => 'Причина неуспешной доставки',
+      'partial' => 'Фактически принято',
+      _ => 'Кто принял заказ?',
+    };
+    final valid = reason.isNotEmpty &&
+        (widget.lines.isEmpty ||
+            (quantities.values.any((quantity) => quantity > 0) &&
+                widget.lines.every((row) =>
+                    quantities[row['sku']]! >= 0 &&
+                    quantities[row['sku']]! <= (row['quantity'] as int)) &&
+                widget.lines
+                    .any((row) => quantities[row['sku']] != row['quantity'])));
+    return AlertDialog(
+      title: Text(title),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final row in widget.lines)
+            TextFormField(
+              initialValue: row['quantity'].toString(),
+              decoration: InputDecoration(
+                labelText:
+                    "${row['name']} (до ${row['quantity']} ${row['unit']})",
+              ),
+              keyboardType: TextInputType.number,
+              onChanged: (value) => setState(() {
+                quantities[row['sku'] as String] = int.tryParse(value) ?? -1;
+              }),
+            ),
+          TextField(
+            decoration: InputDecoration(
+                labelText: widget.lines.isEmpty ? 'Подтверждение' : 'Причина'),
+            onChanged: (value) => setState(() => reason = value.trim()),
+            maxLength: 400,
+          ),
         ],
-      );
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Назад')),
+        FilledButton(
+            onPressed: !valid
+                ? null
+                : () => Navigator.pop(context, {
+                      'reason': reason,
+                      if (widget.lines.isNotEmpty)
+                        'actual_lines': [
+                          for (final entry in quantities.entries)
+                            {'sku': entry.key, 'quantity': entry.value},
+                        ],
+                    }),
+            child: const Text('Подтвердить')),
+      ],
+    );
+  }
 }
 
 class RetryPanel extends StatelessWidget {

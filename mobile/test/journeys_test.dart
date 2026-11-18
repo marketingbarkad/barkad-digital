@@ -175,6 +175,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '3');
     await tester.enterText(find.byType(TextField).last, 'Повреждена коробка');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Подтвердить'));
     await tester.pumpAndSettle();
     expect(sent, isTrue);
