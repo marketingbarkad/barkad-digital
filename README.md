@@ -1,0 +1,68 @@
+# Barkad Digital
+
+Единый сервер Django и Python обслуживает каталог, веб-витрину, Back Office и одно приложение Flutter. Приложение использует ролевые режимы покупателя, партнёра, курьера и экспедитора. В 1С остаётся учётный остаток. Сервер хранит его версионированную проекцию и временные блокировки цифрового заказа.
+
+Текущая версия — локальный пилот коммерческого контура. [Матрица ТЗ](docs/scope.md) указывает, какие действия можно проверить сейчас и где требуются данные или решения BARKAD. [Контракт API](docs/openapi.json) описывает реализованные маршруты. [Проверки TDD](docs/tdd.md) связывают их с приёмкой.
+
+## Локальный запуск в Windows
+
+Требуются Python 3.12+, Git и PowerShell. Команды выполняются в корне репозитория. Для локального запуска достаточно SQLite.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+$env:BARKAD_DEMO='1'
+$env:DJANGO_DEBUG='1'
+$env:DJANGO_ALLOWED_HOSTS='localhost,127.0.0.1,10.0.2.2'
+$env:BARKAD_DEMO_PASSWORD='choose-a-local-password'
+$env:BARKAD_1C_TOKEN='choose-a-separate-local-token'
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py seed_demo
+.\.venv\Scripts\python.exe manage.py runserver 0.0.0.0:8000
+```
+
+Откройте [витрину](http://127.0.0.1:8000/) или [Back Office](http://127.0.0.1:8000/office/). Для проверки покупателя используйте тестовый номер формата `+996XXXXXXXXX`. В локальном режиме интерфейс показывает одноразовый код. Учётные записи `demo-manager`, `demo-warehouse`, `demo-logist`, `demo-partner`, `demo-courier` и `demo-expediter` созданы командой `seed_demo` и используют заданный локальный пароль. Повторный запуск команды сохраняет существующие пароли и остатки. Для администрирования справочников заведите отдельного суперпользователя через `manage.py createsuperuser`.
+
+## Сквозная проверка заказа
+
+1. Оформите заказ на витрине или в приложении и сохраните его ID.
+2. Имитируйте регистрацию в 1С через API. Пример ниже использует только локальную учебную базу.
+3. Подтвердите заказ под `demo-manager`. Под `demo-warehouse` возьмите задание и подтвердите готовность. Под `demo-logist` назначьте курьера для розницы или экспедитора для закупки.
+4. Войдите в соответствующий режим Flutter. Получите заказ, выезжайте и зафиксируйте факт вручения. Заказ меняет состояние, а оплата остаётся отдельным фактом.
+5. Для B2B войдите как `demo-partner`, выберите тестовую точку и добавляйте товар кратно указанной фасовке.
+
+```powershell
+$base = 'http://127.0.0.1:8000/api/v1/integration/1c'
+$headers = @{ Authorization = "Bearer $env:BARKAD_1C_TOKEN" }
+$event = (Invoke-RestMethod -Uri "$base/orders" -Headers $headers).items[0]
+if ($null -ne $event) {
+  $ack = @{ external_id = "demo-$($event.id)" } | ConvertTo-Json
+  Invoke-RestMethod -Method Post -Uri "$base/orders/$($event.id)/ack" -Headers $headers -ContentType 'application/json' -Body $ack
+}
+```
+
+## Flutter
+
+Проверено с Flutter 3.50.0 и Dart 3.14. Android-эмулятор видит Windows-хост по адресу `10.0.2.2`. На реальном устройстве используйте доступный ему сервер с HTTPS. Сборкам release требуется HTTPS-адрес API. Для установки подписанной сборки нужны аккаунты и ключи BARKAD.
+
+```powershell
+cd mobile
+flutter pub get
+flutter analyze
+flutter test
+flutter run --dart-define=BARKAD_API=http://10.0.2.2:8000/api/v1
+```
+
+## Автоматические проверки
+
+```powershell
+python -m coverage run --source=commerce manage.py test --settings=barkad.test_settings
+python -m coverage report --fail-under=80
+cd mobile
+flutter analyze
+flutter test --coverage
+```
+
+Сквозной браузерный тест запускается на локальной демонстрационной базе. Установите `npm install --no-save playwright` и `npx playwright install chromium`, запустите Django и выполните `node tests/browser_checkout.cjs` из корня. Если сервер слушает другой порт, задайте `BARKAD_TEST_URL`. Шаблон проверок для GitHub Actions находится в [docs/github-actions-ci.yml](docs/github-actions-ci.yml).
+
+У машинных маршрутов общий префикс `/api/v1`. Для рабочих окружений потребуются PostgreSQL, TLS, управление секретами, ограничение запросов на прокси и согласованный договор обмена с тестовой 1С. SQLite и экран с тестовым OTP предназначены для локального сценария. Промышленный checkout по умолчанию выключен. [Настройка окружения и интеграции](docs/setup.md).

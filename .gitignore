@@ -7,10 +7,12 @@ htmlcov/
 .env.*
 !.env.example
 .venv/
+node_modules/
 staticfiles/
 mobile/.dart_tool/
 mobile/.flutter-plugins*
 mobile/build/
+mobile/coverage/
 mobile/android/.gradle/
 mobile/android/local.properties
 mobile/ios/Flutter/ephemeral/
