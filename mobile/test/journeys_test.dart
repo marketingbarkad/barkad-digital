@@ -1,0 +1,203 @@
+import 'dart:convert';
+
+import 'package:barkad_digital/api.dart';
+import 'package:barkad_digital/main.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class MemorySession implements SessionStore {
+  String? token;
+
+  MemorySession([this.token]);
+
+  @override
+  Future<String?> read() async => token;
+
+  @override
+  Future<void> write(String? token) async => this.token = token;
+}
+
+http.Response respond(Json body, [int status = 200]) =>
+    http.Response.bytes(utf8.encode(jsonEncode(body)), status);
+
+BarkadApi fakeApi(Future<http.Response> Function(http.Request) handler) =>
+    BarkadApi(Uri.parse('https://test.example/api/v1'),
+        client: MockClient(handler));
+
+const retail = {
+  'username': 'customer:+996555010105',
+  'role': 'customer',
+  'sites': []
+};
+const item = {
+  'sku': 'TEST',
+  'name': 'Манты',
+  'category': 'Заморозка',
+  'description': 'На пару',
+  'unit': 'уп.',
+  'unit_price_minor': 12990,
+  'multiple': 1,
+  'available': 4,
+};
+
+void main() {
+  testWidgets('OTP buyer quotes, confirms and opens order history',
+      (tester) async {
+    final store = MemorySession();
+    final hits = <String>[];
+    final api = fakeApi((request) async {
+      final path = request.url.path;
+      hits.add('${request.method} $path');
+      switch (path) {
+        case '/api/v1/auth/challenges':
+          return respond({'id': 'challenge', 'demo_code': '042100'});
+        case '/api/v1/auth/verify':
+          expect(jsonDecode(request.body)['code'], '042100');
+          return respond({...retail, 'token': 'local-session'});
+        case '/api/v1/catalog/products':
+          expect(request.headers['authorization'], 'Bearer local-session');
+          return respond({
+            'items': [item]
+          });
+        case '/api/v1/cart/quote':
+          return respond({'quote': 'signed', 'total_minor': 12990});
+        case '/api/v1/orders':
+          if (request.method == 'GET') {
+            return respond({
+              'items': [
+                {'id': 'order-abc', 'status': 'accepted', 'total_minor': 12990}
+              ]
+            });
+          }
+          expect(request.headers['idempotency-key'], isNotEmpty);
+          expect(jsonDecode(request.body)['address'], 'Бишкек, тест');
+          return respond({'id': 'order-abc'}, 201);
+        case '/api/v1/orders/order-abc':
+          return respond({
+            'address': 'Бишкек, тест',
+            'total_minor': 12990,
+            'lines': [
+              {'name': 'Манты', 'quantity': 1}
+            ]
+          });
+        case '/api/v1/auth/logout':
+          return respond({'signed_out': true});
+      }
+      throw StateError('Unexpected request: $path');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(BarkadApp(api: api, store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Войти или начать'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '+996555010105');
+    await tester.tap(find.text('Запросить код'));
+    await tester.pumpAndSettle();
+    expect(find.text('Тестовый код: 042100'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '042100');
+    await tester.tap(find.text('Войти'));
+    await tester.pumpAndSettle();
+    expect(store.token, 'local-session');
+    expect(find.text('Манты'), findsOneWidget);
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.tap(find.byTooltip('Найти'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Корзина (1)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Бишкек, тест');
+    await tester.tap(find.text('Рассчитать'));
+    await tester.pumpAndSettle();
+    expect(find.text('К оплате 129,90 сом'), findsOneWidget);
+    await tester.tap(find.text('Подтвердить заказ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Заказ принят'), findsOneWidget);
+    await tester.tap(find.text('Готово'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Заказы'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('order-abc'));
+    await tester.pumpAndSettle();
+    expect(find.text('Бишкек, тест'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Выйти'));
+    await tester.pumpAndSettle();
+    expect(store.token, isNull);
+    expect(hits, contains('POST /api/v1/orders'));
+  });
+
+  testWidgets('server restores role and shows partial receipt for an expediter',
+      (tester) async {
+    var sent = false;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({'role': 'expediter', 'sites': []});
+        case '/api/v1/my/deliveries':
+          return respond({
+            'items': [
+              {
+                'id': 'delivery',
+                'address': 'Тестовая точка',
+                'contact': '+996555010106',
+                'status': sent ? 'partial' : 'in_transit',
+                'version': 3,
+                'lines': [
+                  {'sku': 'test', 'name': 'Манты', 'quantity': 4, 'unit': 'уп.'}
+                ],
+                'actions': sent ? [] : ['partial'],
+              }
+            ]
+          });
+        case '/api/v1/deliveries/delivery/actions':
+          final body = jsonDecode(request.body);
+          expect(body['action'], 'partial');
+          expect(body['version'], 3);
+          expect(body['actual_lines'], [
+            {'sku': 'test', 'quantity': 3}
+          ]);
+          sent = true;
+          return respond({'status': 'partial'});
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester
+        .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
+    await tester.pumpAndSettle();
+    expect(find.text('Экспедитор'), findsOneWidget);
+    await tester.tap(find.text('Частичная приёмка'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '3');
+    await tester.enterText(find.byType(TextField).last, 'Повреждена коробка');
+    await tester.tap(find.text('Подтвердить'));
+    await tester.pumpAndSettle();
+    expect(sent, isTrue);
+    expect(find.text('Частично принято'), findsOneWidget);
+  });
+
+  test('API preserves server errors and converts non-JSON responses', () async {
+    final api = fakeApi((request) async {
+      if (request.url.path.endsWith('/conflict')) {
+        return respond(
+            {'code': 'version_conflict', 'message': 'Обновите карточку.'}, 409);
+      }
+      return http.Response('No response from upstream', 502);
+    });
+    addTearDown(api.close);
+    await expectLater(
+        api.get('/conflict'),
+        throwsA(isA<ApiFailure>()
+            .having((failure) => failure.status, 'status', 409)
+            .having((failure) => failure.code, 'code', 'version_conflict')));
+    await expectLater(
+        api.get('/unavailable'),
+        throwsA(isA<ApiFailure>()
+            .having((failure) => failure.status, 'status', 502)));
+  });
+}
