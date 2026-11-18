@@ -1,0 +1,131 @@
+import hashlib
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib.auth import authenticate, get_user_model
+from django.core.cache import cache
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
+
+from .contracts import Problem, bad_input, phone_number, identity, text_field
+from .models import ApiSession, Membership, PhoneChallenge, StaffProfile
+
+
+User = get_user_model()
+
+
+def staff_role(user):
+    profile = getattr(user, "staff_profile", None)
+    return profile.role if profile else None
+
+
+def sites_for(user):
+    return Membership.objects.filter(
+        user=user, active=True, site__active=True, site__company__active=True,
+    ).select_related("site__company")
+
+
+def context(user):
+    sites = list(sites_for(user))
+    return {"role": staff_role(user) or ("partner" if sites else "customer"), "username": user.username,
+            "sites": [{"id": str(link.site_id), "name": link.site.name, "company": link.site.company.name}
+                      for link in sites]}
+
+
+def token_digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def token_user(request):
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.casefold() != "bearer" or not token or len(token) > 128:
+        return None
+    session = ApiSession.objects.select_related("user__staff_profile").filter(
+        digest=token_digest(token), expires_at__gt=timezone.now(), user__is_active=True,
+    ).first()
+    return session.user if session else None
+
+
+def new_session(user):
+    token = secrets.token_urlsafe(32)
+    expires = timezone.now() + timedelta(hours=12)
+    ApiSession.objects.create(digest=token_digest(token), user=user, expires_at=expires)
+    return {**context(user), "token": token, "expires_at": expires.isoformat()}
+
+
+def password_login(request, data):
+    username = text_field(data, "username", 150)
+    password = text_field(data, "password", 300)
+    client_ip = request.META.get("REMOTE_ADDR", "")
+    key = "login:" + token_digest(client_ip + "|" + username.casefold())
+    cache.add(key, 0, timeout=300)
+    try:
+        attempts = cache.incr(key)
+    except ValueError:
+        cache.add(key, 1, timeout=300)
+        attempts = 1
+    if attempts > 10:
+        raise Problem("rate_limited", "Повторите попытку через несколько минут.", 429)
+    user = authenticate(request, username=username, password=password)
+    if user is None:
+        raise Problem("invalid_credentials", "Проверьте логин и пароль.", 401)
+    cache.delete(key)
+    return new_session(user)
+
+
+def otp_digest(phone, code):
+    return salted_hmac("barkad-phone", phone + ":" + code, algorithm="sha256").hexdigest()
+
+
+@transaction.atomic
+def start_phone(data):
+    if not settings.BARKAD_DEMO:
+        raise Problem("sms_unavailable", "Подтверждение телефона пока недоступно.", 503)
+    phone = phone_number(data)
+    now = timezone.now()
+    challenge, created = PhoneChallenge.objects.select_for_update().get_or_create(
+        phone=phone, defaults={"issued_at": now, "window_started_at": now},
+    )
+    if not created and (now < challenge.issued_at + timedelta(seconds=60) or
+                        (challenge.attempts >= 5 and now < challenge.window_started_at + timedelta(minutes=15))):
+        raise Problem("rate_limited", "Подождите перед повторной отправкой.", 429)
+    if now >= challenge.window_started_at + timedelta(minutes=15):
+        challenge.attempts = 0
+        challenge.window_started_at = now
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    challenge.issued_at = now
+    challenge.digest = otp_digest(phone, code)
+    challenge.used = False
+    challenge.save()
+    return {"id": str(challenge.pk), "expires_in": 300, "resend_in": 60, "demo_code": code}
+
+
+def verify_phone(data):
+    if not settings.BARKAD_DEMO:
+        raise Problem("sms_unavailable", "Подтверждение телефона пока недоступно.", 503)
+    challenge_id = identity(data.get("id"))
+    code = text_field(data, "code", 6)
+    if len(code) != 6 or not code.isascii() or not code.isdigit():
+        raise bad_input("code")
+    with transaction.atomic():
+        challenge = PhoneChallenge.objects.select_for_update().filter(pk=challenge_id).first()
+        if not challenge or challenge.used:
+            raise Problem("challenge_closed", "Запросите новый код.", 409)
+        if timezone.now() >= challenge.issued_at + timedelta(minutes=5):
+            raise Problem("code_expired", "Срок действия кода истёк.", 400)
+        if challenge.attempts >= 5:
+            raise Problem("rate_limited", "Попробуйте позже.", 429)
+        challenge.attempts += 1
+        valid = constant_time_compare(challenge.digest, otp_digest(challenge.phone, code))
+        challenge.used = valid
+        challenge.save(update_fields=("attempts", "used"))
+        if valid:
+            user, _ = User.objects.get_or_create(
+                username="customer:" + challenge.phone,
+                defaults={"password": "!phone-only"},
+            )
+            if user.is_active and not staff_role(user) and not sites_for(user).exists() and not user.is_staff:
+                return new_session(user)
+    raise Problem("invalid_code", "Неверный код.", 400)

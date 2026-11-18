@@ -1,0 +1,57 @@
+{% extends "commerce/base.html" %}
+{% load static %}
+{% block content %}
+<main class="bound" id="storefront">
+  <section class="intro">
+    <h1>Продукция Barkad</h1>
+    <p>Выберите продукты и оформите доставку по Бишкеку.</p>
+    <a class="button" href="#catalog">Смотреть каталог</a>
+  </section>
+  <div class="store-layout">
+    <section id="catalog" aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Каталог</h2>
+      <form class="search" method="get" action="/">
+        <label for="search">Название или артикул</label>
+        <div class="inline"><input id="search" name="q" value="{{ q }}" maxlength="100"><button>Найти</button></div>
+      </form>
+      <div class="products">
+        {% for item in products %}
+        <article class="product">
+          <p class="category">{{ item.category }}</p>
+          <h3>{{ item.name }}</h3>
+          {% if item.description %}<p>{{ item.description }}</p>{% endif %}
+          <p><strong><span data-minor="{{ item.unit_price_minor }}"></span></strong> / {{ item.unit }}</p>
+          <p>{{ item.available }} {{ item.unit }} доступно</p>
+          <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" {% if not item.available %}disabled{% endif %}>В корзину</button>
+        </article>
+        {% empty %}
+        <p>Товары не найдены.</p>
+        {% endfor %}
+      </div>
+    </section>
+    <aside class="checkout" aria-labelledby="basket-title">
+      <h2 id="basket-title">Корзина</h2>
+      <ul id="basket"></ul>
+      <form id="phone-form">
+        <label for="phone">Телефон</label>
+        <input id="phone" type="tel" autocomplete="tel" placeholder="+996…" required>
+        <button>Запросить код</button>
+      </form>
+      <form id="code-form" hidden>
+        <label for="code">Код подтверждения</label>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required>
+        <button>Войти</button>
+      </form>
+      <form id="order-form" hidden>
+        <label for="address">Адрес доставки</label>
+        <input id="address" maxlength="400" required>
+        <p>Оплата при получении</p>
+        <button type="button" id="get-quote">Рассчитать</button>
+        <button type="submit" id="confirm" disabled>Подтвердить заказ</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </aside>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'commerce/store.js' %}"></script>{% endblock %}

@@ -1,0 +1,57 @@
+import re
+import uuid
+
+
+class Problem(Exception):
+    def __init__(self, code, message, status=400, **details):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.details = details
+
+
+def bad_input(field):
+    return Problem("invalid_input", "Проверьте значение поля.", field_errors={field: "invalid"})
+
+
+def missing():
+    return Problem("not_found", "Объект не найден.", 404)
+
+
+def forbidden():
+    return Problem("forbidden", "Недостаточно прав.", 403)
+
+
+def text_field(data, field, limit, *, required=True):
+    value = data.get(field, "" if not required else None)
+    if not isinstance(value, str) or len(value.strip()) > limit or (required and not value.strip()):
+        raise bad_input(field)
+    return value.strip()
+
+
+def natural(data, field, minimum=1, maximum=2_147_483_647):
+    value = data.get(field)
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise bad_input(field)
+    return value
+
+
+def identity(value):
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        raise missing() from None
+
+
+def phone_number(data, field="phone"):
+    phone = re.sub(r"[ ()-]", "", text_field(data, field, 32))
+    if not re.fullmatch(r"\+996[0-9]{9}", phone):
+        raise bad_input(field)
+    return phone
+
+
+def check_version(record, data):
+    version = natural(data, "version")
+    if version != record.version:
+        raise Problem("version_conflict", "Обновите карточку и повторите действие.", 409,
+                      current_version=record.version)

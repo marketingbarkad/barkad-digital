@@ -1,0 +1,224 @@
+import json
+import secrets
+import uuid
+from functools import wraps
+
+from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
+from django.http import JsonResponse
+from django.middleware.csrf import CsrfViewMiddleware
+from django.views.decorators.csrf import csrf_exempt
+
+from . import access, fulfillment, sales
+from .contracts import Problem, bad_input, text_field
+from .models import ApiSession, Outbox, Picking
+
+
+def error_response(problem):
+    response = JsonResponse({"code": problem.code, "message": str(problem),
+                             "correlation_id": str(uuid.uuid4()), **problem.details}, status=problem.status)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def require_csrf(request):
+    def protected_view(request):
+        return None
+
+    check = CsrfViewMiddleware(protected_view)
+    if check.process_view(request, protected_view, (), {}) is not None:
+        raise Problem("csrf_failed", "Обновите страницу и повторите действие.", 403)
+
+
+def api(method, *, public=False, exchange=False):
+    def decorate(view):
+        @csrf_exempt
+        @wraps(view)
+        def endpoint(request, *args, **kwargs):
+            try:
+                if request.method != method:
+                    response = error_response(Problem("method_not_allowed", "Метод не поддерживается.", 405))
+                    response["Allow"] = method
+                    return response
+                if exchange:
+                    token = settings.BARKAD_1C_TOKEN
+                    supplied = request.headers.get("Authorization", "")
+                    if not token or not secrets.compare_digest(supplied.encode(), ("Bearer " + token).encode()):
+                        raise Problem("authentication_required", "Требуется ключ обмена.", 401)
+                    user = None
+                elif request.headers.get("Authorization"):
+                    user = access.token_user(request)
+                    sales.require_user(user)
+                else:
+                    user = request.user
+                    if request.method != "GET" and user.is_authenticated:
+                        require_csrf(request)
+                if not public and not exchange:
+                    sales.require_user(user)
+                data = {}
+                if method == "POST":
+                    if request.content_type != "application/json":
+                        raise Problem("unsupported_media_type", "Ожидается application/json.", 415)
+                    try:
+                        data = json.loads(request.body)
+                    except (ValueError, RequestDataTooBig):
+                        raise bad_input("body") from None
+                    if not isinstance(data, dict):
+                        raise bad_input("body")
+                result = view(request, user, data, *args, **kwargs)
+                body, status = result if isinstance(result, tuple) else (result, 200)
+                response = JsonResponse(body, status=status)
+                response["Cache-Control"] = "no-store"
+                return response
+            except Problem as problem:
+                return error_response(problem)
+        return endpoint
+    return decorate
+
+
+def paging(request):
+    try:
+        offset = int(request.GET.get("offset", "0"))
+        limit = int(request.GET.get("limit", "30"))
+    except ValueError:
+        raise bad_input("offset/limit") from None
+    if not 0 <= offset <= 50000 or not 1 <= limit <= 100:
+        raise bad_input("offset/limit")
+    return offset, limit
+
+
+def listing(request, queryset, serialize):
+    offset, limit = paging(request)
+    rows = list(queryset[offset:offset + limit + 1])
+    return {"items": [serialize(row) for row in rows[:limit]],
+            "next_offset": offset + limit if len(rows) > limit else None}
+
+
+@api("GET", public=True)
+def health(request, user, data):
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1")
+    return {"status": "ok"}
+
+
+@api("POST", public=True)
+def login(request, user, data):
+    return access.password_login(request, data)
+
+
+@api("POST", public=True)
+def challenge(request, user, data):
+    return access.start_phone(data)
+
+
+@api("POST", public=True)
+def verify(request, user, data):
+    return access.verify_phone(data)
+
+
+@api("GET")
+def me(request, user, data):
+    return access.context(user)
+
+
+@api("POST")
+def logout(request, user, data):
+    _, _, token = request.headers.get("Authorization", "").partition(" ")
+    if token:
+        ApiSession.objects.filter(digest=access.token_digest(token), user=user).delete()
+    else:
+        from django.contrib.auth import logout as logout_user
+
+        logout_user(request)
+    return {"signed_out": True}
+
+
+@api("GET", public=True)
+def catalog(request, user, data):
+    return sales.catalog(
+        user, request.GET.get("site_id"), text_field(request.GET, "q", 100, required=False),
+        text_field(request.GET, "category", 120, required=False), *paging(request),
+    )
+
+
+@api("POST")
+def quote(request, user, data):
+    return sales.quote(user, data)
+
+
+@api("POST")
+def checkout(request, user, data):
+    return sales.checkout(user, data, request.headers.get("Idempotency-Key", ""))
+
+
+@api("GET")
+def orders(request, user, data):
+    queryset = sales.visible_orders(user).prefetch_related("lines").order_by("-created_at", "pk")
+    return listing(request, queryset, sales.order_view)
+
+
+def order_collection(request):
+    endpoint = checkout if request.method == "POST" else orders
+    return endpoint(request)
+
+
+order_collection = csrf_exempt(order_collection)
+
+
+@api("GET")
+def detail(request, user, data, order_id):
+    return fulfillment.order_details(user, order_id)
+
+
+@api("POST")
+def order_action(request, user, data, order_id):
+    return fulfillment.order_action(user, order_id, data)
+
+
+@api("GET")
+def picking(request, user, data):
+    fulfillment.require_role(user, "warehouse")
+    queryset = Picking.objects.select_related("order").order_by("order__created_at", "pk")
+    return listing(request, queryset, fulfillment.picking_view)
+
+
+@api("POST")
+def picking_action(request, user, data, order_id):
+    return fulfillment.picking_action(user, order_id, data)
+
+
+@api("POST")
+def route(request, user, data):
+    return fulfillment.create_delivery(user, data), 201
+
+
+@api("GET")
+def deliveries(request, user, data):
+    queryset = fulfillment.own_deliveries(user).select_related("order").order_by("-created_at", "pk")
+    return listing(request, queryset, fulfillment.delivery_view)
+
+
+@api("POST")
+def delivery_action(request, user, data, delivery_id):
+    return fulfillment.delivery_action(user, delivery_id, data)
+
+
+@api("POST", exchange=True)
+def stock(request, user, data):
+    return sales.apply_stock(data)
+
+
+@api("GET", exchange=True)
+def exchange_orders(request, user, data):
+    queryset = Outbox.objects.filter(acknowledged_at__isnull=True).order_by("created_at", "pk")
+    def event_view(event):
+        return {"id": str(event.pk), "type": "order.accepted", "schema_version": 1, "payload": event.payload}
+
+    return listing(request, queryset, event_view)
+
+
+@api("POST", exchange=True)
+def exchange_ack(request, user, data, event_id):
+    return sales.acknowledge(event_id, data)

@@ -1,0 +1,66 @@
+import os
+from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+BARKAD_DEMO = os.environ.get("BARKAD_DEMO") == "1"
+DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not BARKAD_DEMO:
+        raise ImproperlyConfigured("Set DJANGO_SECRET_KEY.")
+    SECRET_KEY = "barkad-local-demo-key-not-for-production"
+ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+ROOT_URLCONF = "barkad.urls"
+WSGI_APPLICATION = "barkad.wsgi.application"
+INSTALLED_APPS = [
+    "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
+    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
+    "commerce",
+]
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware", "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True,
+    "OPTIONS": {"context_processors": [
+        "django.template.context_processors.request", "django.contrib.auth.context_processors.auth",
+        "django.contrib.messages.context_processors.messages",
+    ]},
+}]
+DATABASES = {"default": {
+    "ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3",
+    "OPTIONS": {"transaction_mode": "IMMEDIATE"},
+}}
+if os.environ.get("BARKAD_POSTGRES_DB"):
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ["BARKAD_POSTGRES_DB"],
+        "USER": os.environ["BARKAD_POSTGRES_USER"],
+        "PASSWORD": os.environ["BARKAD_POSTGRES_PASSWORD"],
+        "HOST": os.environ.get("BARKAD_POSTGRES_HOST", "localhost"),
+        "PORT": os.environ.get("BARKAD_POSTGRES_PORT", "5432"),
+    }
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+     "OPTIONS": {"min_length": 12}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+]
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+LANGUAGE_CODE = "ru"
+TIME_ZONE = "Asia/Bishkek"
+USE_TZ = True
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+LOGIN_URL = "/admin/login/"
+DATA_UPLOAD_MAX_MEMORY_SIZE = 64 * 1024
+SESSION_COOKIE_SECURE = not BARKAD_DEMO
+CSRF_COOKIE_SECURE = not BARKAD_DEMO
+SECURE_SSL_REDIRECT = not BARKAD_DEMO
+BARKAD_1C_TOKEN = os.environ.get("BARKAD_1C_TOKEN", "")
+BARKAD_ENABLE_CHECKOUT = os.environ.get("BARKAD_ENABLE_CHECKOUT") == "1"

@@ -1,0 +1,29 @@
+{% extends "commerce/base.html" %}
+{% load static %}
+{% block title %}Back Office · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office" id="office" data-role="{{ role }}">
+  <h1>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h1>
+  {% if role == 'logist' %}
+  <form id="assignment" class="checkout">
+    <label for="order-id">Номер заказа из реестра продаж</label>
+    <input id="order-id" name="order_id" maxlength="36" required>
+    <label for="assignee">Исполнитель</label>
+    <select id="assignee" name="assignee_id" required>
+      <option value="">Выберите исполнителя</option>
+      {% for user in assignees %}
+      <option value="{{ user.pk }}">{{ user.username }} · {{ user.staff_profile.get_role_display }}</option>
+      {% endfor %}
+    </select>
+    <button>Назначить</button>
+  </form>
+  {% else %}
+  <button type="button" id="refresh">Обновить</button>
+  <div id="work-items"></div>
+  <button type="button" id="next-page" hidden>Следующая страница</button>
+  {% endif %}
+  <p id="office-status" role="status" aria-live="polite"></p>
+  <p><a href="{% url 'admin:index' %}">Справочники и журнал обмена</a></p>
+</main>
+{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'commerce/office.js' %}"></script>{% endblock %}

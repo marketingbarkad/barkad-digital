@@ -1,0 +1,35 @@
+:root { color-scheme: light; --ink: #261918; --cream: #fbf5ea; --red: #9e252a; --line: #e6d8d1; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: #fffdf9; color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; margin: 0; }
+.bound { max-width: 70rem; padding-inline: clamp(1rem, 4vw, 3rem); margin-inline: auto; }
+.masthead { border-bottom: 1px solid var(--line); background: #fffdf9; }
+.header-inner, nav { display: flex; gap: 1.5rem; align-items: center; }
+.header-inner { justify-content: space-between; padding-block: 1.15rem; }
+a { color: var(--red); }
+.wordmark { font-size: 1.65rem; font-weight: 900; text-decoration: none; letter-spacing: .08em; }
+.intro { margin-block: 2rem; background: var(--cream); border-radius: 1.5rem; padding: clamp(1.5rem, 5vw, 4rem); }
+h1, h2, h3, p { margin-block-start: 0; }
+h1 { font: 650 clamp(2.65rem, 7vw, 4.7rem)/.98 Georgia, serif; margin-bottom: 1.1rem; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1.15rem; overflow-wrap: anywhere; }
+.intro p { font-size: 1.13rem; max-width: 28rem; }
+.store-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, .48fr); gap: 2rem; }
+.products { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
+.product, .checkout, .work-item { border: 1px solid var(--line); border-radius: 1rem; padding: 1.25rem; background: white; }
+.checkout { align-self: start; }
+.category { color: #67433d; font-size: .85rem; }
+form { display: grid; gap: .55rem; margin-bottom: 1rem; }
+label { font-weight: 560; }
+input, select { border: 1px solid #9f8983; border-radius: .5rem; padding: .6rem; width: 100%; min-width: 0; font: inherit; }
+button, .button { font: inherit; font-weight: 650; cursor: pointer; border: 0; border-radius: .55rem; padding: .6rem 1rem; background: var(--red); color: white; display: inline-block; text-decoration: none; }
+button:disabled { cursor: default; color: #624e49; background: #f0e6e2; }
+:focus-visible { outline: 3px solid #156839; outline-offset: 3px; }
+.inline { display: flex; gap: .5rem; }
+#basket { padding-left: 0; list-style: none; }
+#basket li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .5rem; }
+#basket button { padding: .2rem .65rem; }
+.office { padding-block: 2.5rem; }
+.work-item { margin-block: .8rem; }
+.footer { margin-top: 3rem; padding-block: 1.6rem; border-top: 1px solid var(--line); color: #67433d; }
+@media (max-width: 48rem) { .store-layout { grid-template-columns: 1fr; } }
