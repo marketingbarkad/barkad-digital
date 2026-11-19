@@ -21,6 +21,17 @@ def event_view(event):
             "version": event.version, "payload": event.payload}
 
 
+@transaction.atomic
+def exported_page(offset, limit):
+    rows = list(pending_messages().select_for_update()[offset:offset + limit + 1])
+    page = rows[:limit]
+    new_ids = [row.pk for row in page if row.first_exposed_at is None]
+    if new_ids:
+        Outbox.objects.filter(pk__in=new_ids).update(first_exposed_at=timezone.now())
+    return {"items": [event_view(row) for row in page],
+            "next_offset": offset + limit if len(rows) > limit else None}
+
+
 def operator_queue(user, state=None):
     if not user or not user.has_perm("commerce.operate_exchange"):
         raise forbidden()

@@ -290,6 +290,7 @@ def checkout(user, data, key):
         "order_id": str(order.pk), "site_id": result["site_id"], "currency": CURRENCY,
         "total_minor": order.total_minor, "pricing": terms, "lines": lines, "contact": order.contact,
         "address": order.address, "payment_method": order.payment_method,
+        "comment": order.comment,
         "created_at": result["created_at"],
     })
     audit(order, user, "accept", "", order.status)

@@ -74,6 +74,10 @@ async function refresh(offset = 0) {
       const stage = managerLabels[item.status] || item.status;
       const exchange = item.exchange_status === 'acknowledged' ? 'в 1С' : 'ожидает 1С';
       const article = row(item.id, stage + ' · ' + exchange + ' · ' + som(item.total_minor));
+      const detail = document.createElement('a');
+      detail.href = '/office/orders/' + item.id + '/';
+      detail.textContent = 'Карточка заказа';
+      article.append(detail);
       if (item.status === 'accepted' && item.exchange_status === 'acknowledged') {
         action(article, 'Подтвердить', '/orders/' + item.id + '/actions', { action: 'confirm', version: item.version });
       }

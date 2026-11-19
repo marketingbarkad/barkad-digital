@@ -9,6 +9,7 @@ admin.site.site_title = "Barkad Digital"
 urlpatterns = [
     path("", web.storefront, name="storefront"),
     path("office/", web.office, name="office"),
+    path("office/orders/<uuid:order_id>/", registry_web.sales_order, name="sales_order"),
     path("office/content/", web.content_office, name="content_office"),
     path("office/partners/", business_web.office, name="partner_office"),
     path("office/returns/", operations_web.returns, name="return_office"),
@@ -71,6 +72,7 @@ urlpatterns = [
     path("api/v1/orders/<uuid:order_id>/payment", api.payment_collection),
     path("api/v1/orders/<uuid:order_id>/payment/refresh", api.payment_refresh),
     path("api/v1/orders/<uuid:order_id>/actions", api.order_action),
+    path("api/v1/orders/<uuid:order_id>/corrections", api.correct_order),
     path("api/v1/partner/sites/<uuid:site_id>/finance", api.partner_financials),
     path("api/v1/partner/sites/<uuid:site_id>/finance/documents/<uuid:document_id>/file", api.partner_document_file,
          name="partner_document_download"),

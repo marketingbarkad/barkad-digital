@@ -12,7 +12,8 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay,
-    operations, partner_finance, partners, pricing, redelivery, refunds, reporting, sales, site_options, staff,
+    operations, order_corrections, partner_finance, partners, pricing, redelivery, refunds, reporting, sales,
+    site_options, staff,
     stock_monitor,
 )
 from .contracts import Problem, bad_input, forbidden, missing, text_field
@@ -570,6 +571,11 @@ def order_action(request, user, data, order_id):
 
 
 @api("POST")
+def correct_order(request, user, data, order_id):
+    return order_corrections.amend(user, order_id, data)
+
+
+@api("POST")
 def cancel_order(request, user, data, order_id):
     return operations.request_cancellation(user, order_id, data, request.headers.get("Idempotency-Key", ""))
 
@@ -717,7 +723,7 @@ def stock(request, user, data):
 
 @api("GET", exchange=True)
 def exchange_orders(request, user, data):
-    return listing(request, exchange.pending_messages(), exchange.event_view)
+    return exchange.exported_page(*paging(request))
 
 
 @api("POST", exchange=True)

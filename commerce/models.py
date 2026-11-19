@@ -241,6 +241,7 @@ class Outbox(Identified):
     external_id = models.CharField(max_length=160, unique=True, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
+    first_exposed_at = models.DateTimeField(null=True, blank=True)
     state = models.CharField(max_length=20, default="pending")
     version = models.PositiveIntegerField(default=1)
     failures = models.PositiveIntegerField(default=0)
@@ -260,6 +261,19 @@ class Audit(models.Model):
     current = models.CharField(max_length=40)
     reason = models.CharField(max_length=400, blank=True)
     happened_at = models.DateTimeField(auto_now_add=True)
+
+
+class OrderCorrection(models.Model):
+    order = models.ForeignKey(Order, related_name="corrections", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    before = models.JSONField()
+    after = models.JSONField()
+    reason = models.CharField(max_length=400)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order", "version"], name="unique_order_correction_version")]
 
 
 class ApiSession(models.Model):

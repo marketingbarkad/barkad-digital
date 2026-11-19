@@ -10,7 +10,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import bulk_crm, crm, delivery_monitor, gopay, redelivery, refunds, reporting, site_options, stock_monitor
+from . import (
+    bulk_crm, crm, delivery_monitor, gopay, order_corrections, redelivery, refunds, reporting, site_options,
+    stock_monitor,
+)
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
@@ -109,6 +112,26 @@ def delivery_control(request):
         return {**rows, "statuses": delivery_monitor.STATUSES, "employees": employees,
                 "can_dispatch": can_dispatch, "dispatchers": dispatchers}
     return register_page(request, "commerce/delivery_monitor.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def sales_order(request, order_id):
+    try:
+        if request.method == "POST":
+            data = request.POST.dict()
+            data.pop("csrfmiddlewaretoken", None)
+            try:
+                data["version"] = int(data.get("version", ""))
+            except ValueError:
+                raise bad_input("version") from None
+            order_corrections.amend(request.user, order_id, data)
+            return redirect("sales_order", order_id=order_id)
+        record = order_corrections.details(request.user, order_id)
+    except Problem as problem:
+        return render(request, "commerce/sales_order.html", {"error": str(problem)}, status=problem.status)
+    return render(request, "commerce/sales_order.html", {"record": record})
 
 
 @never_cache

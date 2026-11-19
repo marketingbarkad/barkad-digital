@@ -1,0 +1,37 @@
+{% extends "commerce/base.html" %}
+{% block title %}Карточка заказа · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Карточка заказа</h1>
+  <p><a href="{% url 'office' %}">К реестру</a></p>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <p>{{ record.id }} · версия {{ record.version }}</p>
+  <section class="work-item">
+    <h2>Поставка</h2>
+    <p>{{ record.address }}</p>
+    {% if record.comment %}<p>{{ record.comment }}</p>{% endif %}
+    <ul>{% for item in record.lines %}<li>{{ item.name }} × {{ item.quantity }} {{ item.unit }}</li>{% endfor %}</ul>
+  </section>
+  {% if record.can_correct %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<input name="version" type="hidden" value="{{ record.version }}">
+    <label>Адрес <textarea name="address" maxlength="400" required>{{ record.address }}</textarea></label>
+    <label>Комментарий <textarea name="comment" maxlength="500">{{ record.comment }}</textarea></label>
+    <label>Причина <input name="reason" maxlength="400" required></label>
+    <button>Сохранить уточнение</button>
+  </form>
+  {% endif %}
+  <section class="work-item">
+    <h2>История уточнений</h2>
+    {% for row in record.corrections %}
+    <article>
+      <h3>Версия {{ row.version }} · {{ row.actor }}</h3>
+      <p>{{ row.created_at|date:"d.m.Y H:i" }} · {{ row.reason }}</p>
+      {% if row.before.address != row.after.address %}<p>Адрес: {{ row.before.address }} → {{ row.after.address }}</p>{% endif %}
+      {% if row.before.comment != row.after.comment %}<p>Комментарий: {{ row.before.comment|default:"—" }} → {{ row.after.comment|default:"—" }}</p>{% endif %}
+    </article>
+    {% empty %}<p>Уточнений пока нет.</p>{% endfor %}
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
