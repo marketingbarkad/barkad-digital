@@ -108,7 +108,7 @@ def start_phone(data):
     return {"id": str(challenge.pk), "expires_in": 300, "resend_in": 60, "demo_code": code}
 
 
-def verify_phone(data):
+def verify_phone(data, establish_session=new_session):
     if not settings.BARKAD_DEMO:
         raise Problem("sms_unavailable", "Подтверждение телефона пока недоступно.", 503)
     challenge_id = identity(data.get("id"))
@@ -133,5 +133,10 @@ def verify_phone(data):
                 defaults={"password": "!phone-only"},
             )
             if user.is_active and not staff_role(user) and not sites_for(user).exists() and not user.is_staff:
-                return new_session(user)
+                return establish_session(user)
     raise Problem("invalid_code", "Неверный код.", 400)
+
+
+def buyer_browser(user):
+    return (user.is_authenticated and not user.is_staff and user.username.startswith("customer:")
+            and not staff_role(user) and not sites_for(user).exists())

@@ -3,7 +3,7 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <main class="bound office">
-  <p><a href="{% url 'partner_cabinet' %}{% if details.site_id %}?site={{ details.site_id }}{% endif %}">Вернуться в кабинет</a></p>
+  <p><a href="{{ cabinet_url }}">Вернуться в кабинет</a></p>
   <h1>Заказ</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if details %}

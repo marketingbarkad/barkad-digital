@@ -1,0 +1,27 @@
+{% extends "commerce/base.html" %}
+{% block title %}Кабинет покупателя · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Кабинет покупателя</h1>
+  <p>{{ profile.name }} · {{ profile.phone }}</p>
+  <form method="post" action="{% url 'buyer_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  <section class="work-item">
+    <h2>Мои заказы</h2>
+    <ul>{% for row in orders %}
+      <li><a href="{% url 'buyer_order' row.pk %}">{{ row.pk }}</a> · {{ row.created_at|date:"d.m.Y H:i" }}</li>
+    {% empty %}<li>Заказов пока нет.</li>{% endfor %}</ul>
+  </section>
+  <section class="work-item">
+    <h2>Уведомления</h2>
+    <ul>{% for row in notifications %}
+      <li><a href="{% url 'buyer_order' row.order_id %}">{{ row.label }}</a></li>
+    {% empty %}<li>Уведомлений пока нет.</li>{% endfor %}</ul>
+  </section>
+  <section class="work-item">
+    <h2>Сохранённые адреса</h2>
+    <ul>{% for row in addresses %}<li>{{ row.label }} · {{ row.address }}</li>
+    {% empty %}<li>Адресов пока нет.</li>{% endfor %}</ul>
+  </section>
+</main>
+{% endblock %}

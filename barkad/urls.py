@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, business_web, operations_web, registry_web, staff_web, web
+from commerce import api, business_web, buyer_web, operations_web, registry_web, staff_web, web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -23,6 +23,9 @@ urlpatterns = [
     path("business/sign-out/", business_web.sign_out, name="partner_logout"),
     path("business/account/", business_web.cabinet, name="partner_cabinet"),
     path("business/account/orders/<uuid:order_id>/", business_web.order_page, name="partner_order"),
+    path("account/", buyer_web.cabinet, name="buyer_account"),
+    path("account/logout/", buyer_web.logout_browser, name="buyer_logout"),
+    path("account/orders/<uuid:order_id>/", buyer_web.order_page, name="buyer_order"),
     path("pages/<slug:language>/<slug:slug>/", web.company_page, name="company_page"),
     path("media/content/<uuid:image_id>/", web.content_image, name="content_image"),
     path("office/content/assets/<uuid:image_id>/", web.content_preview_image, name="content_preview_image"),
@@ -33,6 +36,7 @@ urlpatterns = [
     path("api/v1/auth/login", api.login),
     path("api/v1/auth/challenges", api.challenge),
     path("api/v1/auth/verify", api.verify),
+    path("api/v1/auth/web-verify", api.web_verify),
     path("api/v1/auth/logout", api.logout),
     path("api/v1/me/contexts", api.me),
     path("api/v1/staff", api.staff_list),

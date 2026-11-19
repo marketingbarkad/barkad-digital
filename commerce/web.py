@@ -8,7 +8,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
 from . import content, media, reporting
-from .access import staff_role
+from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute
 from .sales import catalog
@@ -21,6 +21,7 @@ def storefront(request):
     navigation = content.public_queryset("web", "ru").filter(page__kind="page")
     return render(request, "commerce/store.html", {
         "products": result["items"], "q": request.GET.get("q", "")[:100], "navigation": navigation[:12],
+        "buyer_phone": request.user.username.removeprefix("customer:") if buyer_browser(request.user) else "",
     })
 
 
@@ -78,7 +79,7 @@ def robots(request):
     sitemap_url = request.build_absolute_uri(reverse("sitemap"))
     return HttpResponse(
         "User-agent: *\nDisallow: /admin/\nDisallow: /office/\nDisallow: /api/\n"
-        f"Disallow: /business/account/\nSitemap: {sitemap_url}\n",
+        f"Disallow: /business/account/\nDisallow: /account/\nSitemap: {sitemap_url}\n",
         content_type="text/plain; charset=utf-8",
     )
 

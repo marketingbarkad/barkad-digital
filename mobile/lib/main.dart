@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'partner_application.dart';
 import 'workspace.dart';
 
 void main() {
@@ -185,7 +186,8 @@ class StartScreen extends StatelessWidget {
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                          builder: (_) => BusinessScreen(openLogin: openLogin)),
+                          builder: (_) =>
+                              BusinessScreen(api: api, openLogin: openLogin)),
                     ),
                     child: const Text('Для бизнеса'),
                   ),
@@ -200,9 +202,10 @@ class StartScreen extends StatelessWidget {
 }
 
 class BusinessScreen extends StatelessWidget {
+  final BarkadApi api;
   final Future<void> Function(BuildContext, String) openLogin;
 
-  const BusinessScreen({super.key, required this.openLogin});
+  const BusinessScreen({super.key, required this.api, required this.openLogin});
 
   @override
   Widget build(BuildContext context) {
@@ -222,6 +225,13 @@ class BusinessScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openLogin(context, mode.key),
             ),
+          ListTile(
+            title: const Text('Стать партнёром'),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                  builder: (_) => PartnerApplicationScreen(api: api)),
+            ),
+          ),
         ],
       ),
     );

@@ -27,6 +27,12 @@ async function run() {
     await status.filter({ hasText: /К оплате/ }).waitFor();
     await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
     await status.filter({ hasText: /Заказ принят/ }).waitFor();
+    const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];
+    await page.getByRole('link', { name: 'Кабинет покупателя' }).click();
+    await page.getByRole('link', { name: id, exact: true }).click();
+    await page.getByText(/учебный адрес/).waitFor();
+    await page.getByRole('link', { name: 'Вернуться в кабинет' }).click();
+    await page.getByRole('button', { name: 'Выйти' }).click();
     assert.deepEqual(errors, []);
     await page.goto(base + '/office/');
     assert.match(page.url(), /\/admin\/login\//);

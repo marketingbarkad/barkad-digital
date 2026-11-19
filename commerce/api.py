@@ -120,6 +120,19 @@ def verify(request, user, data):
     return access.verify_phone(data)
 
 
+@api("POST", public=True)
+def web_verify(request, user, data):
+    from django.contrib.auth import login
+
+    require_csrf(request)
+
+    def establish_session(customer):
+        login(request, customer)
+        return access.context(customer)
+
+    return access.verify_phone(data, establish_session)
+
+
 @api("GET")
 def me(request, user, data):
     return access.context(user)

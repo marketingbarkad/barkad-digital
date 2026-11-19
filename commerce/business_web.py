@@ -9,7 +9,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
 from . import claims, fulfillment, operations, partners, sales
-from .access import password_user, sites_for, staff_role
+from .access import buyer_browser, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing
 from .models import PartnerApplication
 
@@ -82,14 +82,28 @@ def cabinet(request):
 @login_required(login_url="partner_login")
 @require_http_methods(["GET", "POST"])
 def order_page(request, order_id):
+    return customer_order(request, order_id, partner=True)
+
+
+def customer_order(request, order_id, *, partner):
     error, status, details, cases = "", 200, None, []
     key = uuid.uuid4().hex
+    order_page_name = "partner_order" if partner else "buyer_order"
+    cabinet_url = reverse("partner_cabinet" if partner else "buyer_account")
     try:
-        if request.user.is_staff or staff_role(request.user) or not sites_for(request.user).exists():
+        if partner:
+            allowed = not (request.user.is_staff or staff_role(request.user)) and sites_for(request.user).exists()
+        else:
+            allowed = buyer_browser(request.user)
+        if not allowed:
             raise forbidden()
         details = fulfillment.order_details(request.user, order_id)
-        if not details["site_id"]:
+        if bool(details["site_id"]) != partner:
+            details = None
             raise missing()
+        if partner:
+            cabinet_url += "?site=" + details["site_id"]
+        cases = claims.visible_claims(request.user).filter(line__order_id=order_id)[:60]
         if request.method == "POST":
             data = request.POST.dict()
             key = data.get("key", "")
@@ -105,15 +119,14 @@ def order_page(request, order_id):
                 claims.create_claim(request.user, data | {"order_id": str(order_id)}, key)
             else:
                 operations.request_cancellation(request.user, order_id, data, key)
-            return redirect("partner_order", order_id=order_id)
-        cases = claims.visible_claims(request.user).filter(line__order_id=order_id)[:60]
+            return redirect(order_page_name, order_id=order_id)
     except Problem as problem:
         error, status = str(problem), problem.status
     lines = [] if details is None else [
         line for line in details["lines"] if details["claim_eligible_lines"].get(line["sku"], 0) > 0
     ]
     return render(request, "commerce/partner_order.html", {
-        "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error,
+        "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
     }, status=status)
 
 

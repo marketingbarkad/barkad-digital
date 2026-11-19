@@ -14,7 +14,7 @@ const changesList = document.querySelector('#repeat-items');
 const promoCode = document.querySelector('#promo-code');
 const windowPicker = document.querySelector('#delivery-window');
 let challenge;
-let token;
+let buyerPhone = document.querySelector('#storefront')?.dataset.buyerPhone || '';
 let quote;
 let submission;
 let busy = false;
@@ -26,7 +26,7 @@ function clearQuote() {
 
 async function loadWindows() {
   const query = site ? '?site_id=' + encodeURIComponent(site) : '';
-  const { items: windows } = await request('/delivery/windows' + query, { token });
+  const { items: windows } = await request('/delivery/windows' + query);
   const empty = new Option('Без выбора интервала', '');
   const format = new Intl.DateTimeFormat('ru-KG', {
     timeZone: 'Asia/Bishkek', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -89,7 +89,7 @@ for (const button of document.querySelectorAll('[data-sku]')) {
 renderBasket();
 windowPicker?.addEventListener('change', clearQuote);
 promoCode?.addEventListener('input', clearQuote);
-if (site) {
+if (site || buyerPhone) {
   loadWindows().catch((error) => { status.textContent = error.message; });
 }
 
@@ -139,11 +139,12 @@ codeForm?.addEventListener('submit', (event) => {
   event.preventDefault();
   act(async () => {
     const code = document.querySelector('#code').value;
-    const result = await request('/auth/verify', { data: { id: challenge.id, code } });
-    token = result.token;
+    await request('/auth/web-verify', { data: { id: challenge.id, code } });
+    buyerPhone = challenge.phone;
     phoneForm.hidden = true;
     codeForm.hidden = true;
     orderForm.hidden = false;
+    document.querySelector('#buyer-account').hidden = false;
     status.textContent = 'Телефон подтверждён.';
     address.focus();
     await loadWindows();
@@ -165,7 +166,7 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
   if (site) data.site_id = site;
   if (promoCode?.value.trim()) data.promo_code = promoCode.value.trim();
   if (windowPicker?.value) data.delivery_window_id = windowPicker.value;
-  const checked = await request('/cart/quote', { token, data });
+  const checked = await request('/cart/quote', { data });
   if ((promoCode?.value.trim() || '') !== (data.promo_code || '') ||
       (windowPicker?.value || '') !== (data.delivery_window_id || '')) {
     status.textContent = 'Условия изменились. Рассчитайте корзину снова.';
@@ -186,7 +187,7 @@ orderForm.addEventListener('submit', (event) => {
     if (!quote && !submission) return;
     if (!submission) {
       submission = { key: crypto.randomUUID(), data: {
-        quote: quote.quote, contact: partnerPhone ? partnerPhone.value : challenge.phone,
+        quote: quote.quote, contact: partnerPhone ? partnerPhone.value : buyerPhone,
         address: address.value, payment_method: 'cash_on_delivery',
       }};
     }
@@ -195,7 +196,7 @@ orderForm.addEventListener('submit', (event) => {
     if (promoCode) promoCode.readOnly = true;
     windowPicker.disabled = true;
     try {
-      const order = await request('/orders', { token, ...submission });
+      const order = await request('/orders', submission);
       submission = undefined;
       address.readOnly = false;
       if (partnerPhone) partnerPhone.readOnly = false;

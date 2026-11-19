@@ -1,0 +1,38 @@
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
+
+async function run() {
+  const password = process.env.BARKAD_DEMO_PASSWORD;
+  if (!password) throw new Error('Set BARKAD_DEMO_PASSWORD to the seeded local demo password.');
+  const browser = await chromium.launch({ executablePath: process.env.BARKAD_BROWSER_PATH, headless: true });
+  try {
+    const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
+    const page = await browser.newPage({ viewport: { width: 412, height: 820 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(base + '/business/sign-in/');
+    await page.getByLabel('Логин').fill('demo-partner');
+    await page.getByLabel('Пароль').fill(password);
+    await page.getByRole('button', { name: 'Войти' }).click();
+    await page.waitForURL('**/business/account/');
+    await page.getByRole('button', { name: 'В корзину' }).first().click();
+    await page.getByLabel('Телефон для доставки').fill('+996555010312');
+    await page.getByLabel('Адрес доставки').fill('Бишкек, тестовая торговая точка');
+    await page.getByRole('button', { name: 'Рассчитать' }).click();
+    const status = page.getByRole('status');
+    await status.filter({ hasText: /К оплате/ }).waitFor();
+    await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
+    await status.filter({ hasText: /Заказ принят/ }).waitFor();
+    const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];
+    await page.goto(base + '/business/account/orders/' + id + '/');
+    await page.getByLabel('Причина отмены').fill('Учебный запрос');
+    await page.getByRole('button', { name: 'Запросить отмену' }).click();
+    await page.getByText('Запрос на отмену · На рассмотрении').waitFor();
+    assert.deepEqual(errors, []);
+    console.log('PASS: B2B session, wholesale quote, checkout and cancellation request');
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch((error) => { console.error(error); process.exitCode = 1; });
