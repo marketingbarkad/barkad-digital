@@ -7,12 +7,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_http_methods
 
-from . import content, media, reporting, word_campaign
+from . import account, content, media, reporting, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
-from .models import ContentImage, ContentPage, ContentRoute, Product
+from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
 from .sales import available_for, catalog, repeat_order
 
 
@@ -20,8 +20,9 @@ from .sales import available_for, catalog, repeat_order
 @ensure_csrf_cookie
 def storefront(request):
     draft = None
+    buyer = buyer_browser(request.user)
     if "repeat" in request.GET:
-        if not buyer_browser(request.user):
+        if not buyer:
             raise Http404
         try:
             draft = repeat_order(request.user, request.GET["repeat"])
@@ -33,7 +34,8 @@ def storefront(request):
     navigation = content.public_queryset("web", "ru").filter(page__kind="page")
     return render(request, "commerce/store.html", {
         "products": result["items"], "q": request.GET.get("q", "")[:100], "navigation": navigation[:12],
-        "buyer_phone": request.user.username.removeprefix("customer:") if buyer_browser(request.user) else "",
+        "buyer_phone": request.user.username.removeprefix("customer:") if buyer else "",
+        "buyer_addresses": account.address_queryset(request.user) if buyer else [],
         "published_word_campaign": word_campaign.published(), "repeat_draft": draft,
     })
 
@@ -97,11 +99,22 @@ def company_page(request, language, slug):
 
 
 @never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
 def product_page(request, product_id):
+    buyer = buyer_browser(request.user)
+    if request.method == "POST" and not buyer:
+        return HttpResponseForbidden("Войдите с подтверждённым номером покупателя.")
     product = get_object_or_404(Product.objects.select_related("image").defer("image__body"),
                                 pk=product_id, active=True)
+    if request.method == "POST":
+        mode = request.POST.get("favorite")
+        if mode not in {"add", "remove"}:
+            return HttpResponseBadRequest("Выберите действие для избранного.")
+        account.favorite_write(request.user, {"sku": product.sku, "selected": mode == "add"})
+        return redirect("product_page", product_id=product.pk)
     whole, fraction = divmod(product.retail_price_minor, 100)
     return render(request, "commerce/product_page.html", {
+        "can_favorite": buyer, "favorite": buyer and Favorite.objects.filter(user=request.user, product=product).exists(),
         "product": product, "price": f"{whole},{fraction:02} сом",
         "image": media.describe(product.image) if product.image_id else None,
         "available": available_for([product])[product.pk],

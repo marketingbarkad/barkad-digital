@@ -45,6 +45,13 @@ async function loadWindows() {
   document.querySelector('#interval-field').hidden = windows.length === 0;
 }
 
+async function loadSavedAddresses() {
+  const choices = document.querySelector('#saved-addresses');
+  if (!choices) return;
+  const { items: addresses } = await request('/me/addresses');
+  choices.replaceChildren(...addresses.map((row) => new Option(row.label, row.address)));
+}
+
 async function loadPaymentMethods() {
   const requestVersion = ++paymentRefresh;
   const options = await request('/checkout/capabilities');
@@ -184,8 +191,7 @@ codeForm?.addEventListener('submit', (event) => {
     document.querySelector('#buyer-account').hidden = false;
     status.textContent = 'Телефон подтверждён.';
     address.focus();
-    await loadWindows();
-    await loadPaymentMethods();
+    await Promise.all([loadWindows(), loadPaymentMethods(), loadSavedAddresses()]);
   });
 });
 

@@ -54,7 +54,10 @@
           <input id="bonus-amount" inputmode="decimal" maxlength="12">
         </div>
         <label for="address">Адрес доставки</label>
-        <input id="address" maxlength="400" required>
+        <input id="address" maxlength="400" list="saved-addresses" required>
+        <datalist id="saved-addresses">
+          {% for saved in buyer_addresses %}<option value="{{ saved.address }}" label="{{ saved.label }}">{% endfor %}
+        </datalist>
         <label id="interval-field" hidden>Интервал доставки <select id="delivery-window"></select></label>
         <label>Способ оплаты <select id="payment-method"><option value="cash_on_delivery">При получении</option></select></label>
         <button type="button" id="get-quote">Рассчитать</button>

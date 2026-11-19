@@ -15,6 +15,13 @@
     <p><strong>{{ price }}</strong> / {{ product.unit }}</p>
     <p>{% if available %}Доступно {{ available }} {{ product.unit }}{% else %}Временно нет в наличии{% endif %}</p>
     <a class="button" href="{{ catalog_url }}">Открыть в каталоге</a>
+    {% if can_favorite %}
+    <form method="post">
+      {% csrf_token %}
+      {% if favorite %}<button name="favorite" value="remove">Убрать из избранного</button>
+      {% else %}<button name="favorite" value="add">В избранное</button>{% endif %}
+    </form>
+    {% endif %}
   </article>
 </main>
 {% endblock %}

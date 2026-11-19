@@ -6,7 +6,8 @@
   <h1>Кабинет покупателя</h1>
   <p><a href="{% url 'word_campaign_store' %}">Акция «Собери слово БАРКАД»</a></p>
   <p><a href="{% url 'referral_web_account' %}">Пригласить друга и мои бонусы</a></p>
-  <p>{{ profile.name }} · {{ profile.phone }}</p>
+  <p>{{ profile.phone }}</p>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="{% url 'buyer_logout' %}">{% csrf_token %}<button>Выйти</button></form>
   <section class="work-item">
     <h2>Мои заказы</h2>
@@ -21,9 +22,51 @@
     {% empty %}<li>Уведомлений пока нет.</li>{% endfor %}</ul>
   </section>
   <section class="work-item">
+    <h2>Профиль</h2>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="version" value="{{ profile.version }}">
+      <label>Имя <input name="name" maxlength="120" autocomplete="name" value="{{ profile.name }}"></label>
+      <label>Язык общения <select name="language">
+        {% for value, label in languages %}<option value="{{ value }}"{% if profile.language == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+      <label class="check"><input name="marketing_opt_in" type="checkbox"{% if profile.marketing_opt_in %} checked{% endif %}> Получать предложения</label>
+      <button name="flow" value="profile">Сохранить профиль</button>
+    </form>
+  </section>
+  <section class="work-item">
     <h2>Сохранённые адреса</h2>
-    <ul>{% for row in addresses %}<li>{{ row.label }} · {{ row.address }}</li>
-    {% empty %}<li>Адресов пока нет.</li>{% endfor %}</ul>
+    {% for row in addresses %}
+    <details>
+      <summary>{{ row.label }} · {{ row.address }}{% if row.is_default %} · основной{% endif %}</summary>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ row.version }}">
+        <input type="hidden" name="address_id" value="{{ row.pk }}">
+        <label>Название <input name="label" maxlength="80" value="{{ row.label }}" required></label>
+        <label>Адрес <input name="address" maxlength="400" value="{{ row.address }}" required></label>
+        <label class="check"><input name="is_default" type="checkbox"{% if row.is_default %} checked{% endif %}> Основной адрес</label>
+        <button name="flow" value="address_edit">Сохранить адрес</button>
+        <button name="flow" value="address_archive" formnovalidate>Убрать адрес</button>
+      </form>
+    </details>
+    {% empty %}<p>Адресов пока нет.</p>{% endfor %}
+    <details>
+      <summary>Добавить адрес</summary>
+      <form method="post">
+        {% csrf_token %}
+        <label>Название <input name="label" maxlength="80" required></label>
+        <label>Адрес <input name="address" maxlength="400" required></label>
+        <label class="check"><input name="is_default" type="checkbox"> Основной адрес</label>
+        <button name="flow" value="address_create">Добавить адрес</button>
+      </form>
+    </details>
+  </section>
+  <section class="work-item" id="favorites">
+    <h2>Избранное</h2>
+    <ul>{% for row in favorites %}<li><a href="{% url 'product_page' row.id %}">{{ row.name }}</a></li>
+    {% empty %}<li>На этой странице нет избранных товаров.</li>{% endfor %}</ul>
+    {% if previous_favorites %}<a href="?{{ previous_favorites }}#favorites">Назад</a>{% endif %}
+    {% if next_favorites %}<a href="?{{ next_favorites }}#favorites">Дальше</a>{% endif %}
   </section>
 </main>
 {% endblock %}

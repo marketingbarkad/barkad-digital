@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
@@ -7,19 +9,57 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from . import account, business_web, operations, sales
 from .access import buyer_browser
+from .api import paging
+from .contracts import Problem, bad_input, identity
+from .models import ContentPage
+
+
+def save_preferences(user, values):
+    flow = values.get("flow")
+    if flow not in {"profile", "address_create", "address_edit", "address_archive"}:
+        raise bad_input("flow")
+    data = values.dict()
+    if flow != "address_create":
+        try:
+            data["version"] = int(values.get("version", ""))
+        except ValueError:
+            raise bad_input("version") from None
+    if flow == "profile":
+        data["marketing_opt_in"] = values.get("marketing_opt_in") == "on"
+        account.update_profile(user, data)
+        return
+    data["is_default"] = values.get("is_default") == "on"
+    address_id = None if flow == "address_create" else identity(values.get("address_id"))
+    account.address_write(user, data, address_id, archive=flow == "address_archive")
 
 
 @never_cache
 @login_required(login_url="storefront")
+@require_http_methods(["GET", "POST"])
 def cabinet(request):
     if not buyer_browser(request.user):
         return HttpResponseForbidden("Войдите с подтверждённым номером покупателя.")
     user = request.user
+    error, status = "", 200
+    try:
+        if request.method == "POST":
+            save_preferences(user, request.POST)
+            return redirect("buyer_account")
+        offset, limit = paging(request)
+    except Problem as problem:
+        error, status = str(problem), problem.status
+        offset, limit = 0, 30
+    favorites = account.favorite_feed(user, offset, limit)
+    next_offset = favorites["next_offset"]
     return render(request, "commerce/buyer_account.html", {
         "profile": account.profile(user), "orders": sales.visible_orders(user).order_by("-created_at", "pk")[:30],
         "notifications": [operations.notification_view(row) for row in operations.notifications(user)[:15]],
-        "addresses": account.address_queryset(user),
-    })
+        "addresses": account.address_queryset(user), "languages": ContentPage.Language.choices,
+        "favorites": favorites["items"],
+        "previous_favorites": urlencode({"offset": max(0, offset - limit), "limit": limit}) if offset else "",
+        "next_favorites": urlencode({"offset": next_offset, "limit": limit}) if next_offset is not None else "",
+        "error": error,
+    }, status=status)
 
 
 @never_cache
