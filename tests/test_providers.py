@@ -57,7 +57,7 @@ class NikitaTests(TestCase):
                    BARKAD_GOPAY_TEST_SECRET="request-demo", BARKAD_GOPAY_WEBHOOK_SECRET="webhook-demo")
 class GoPayTests(TestCase):
     def setUp(self):
-        self.buyer = get_user_model().objects.create_user("buyer")
+        self.buyer = get_user_model().objects.create_user("customer:+996555021168")
         self.other = get_user_model().objects.create_user("other")
         self.order = Order.objects.create(user=self.buyer, address="Учебный адрес", contact="+996555021168",
                                           total_minor=12123, payment_method="gopay", idempotency_key="test",
@@ -135,3 +135,11 @@ class GoPayTests(TestCase):
             self.assertEqual(result.status_code, 200, result.content)
             self.assertEqual(result.json()["status"], "committed")
             self.assertEqual(transport.call_args.args[1], "/v1/payments/query")
+
+    def test_website_displays_only_the_validated_hosted_checkout(self):
+        self.prepare()
+        path = f"/account/orders/{self.order.pk}/"
+        self.assertContains(self.client.get(path), "Открыть тестовую оплату GoPay")
+        with patch("commerce.provider_http.post", return_value=self.provider_result()):
+            self.assertRedirects(self.client.post(path, {"flow": "payment_start"}), path)
+        self.assertContains(self.client.get(path), f"https://pay.gopay.kg/p/{self.payment_id}/")
