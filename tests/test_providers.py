@@ -136,6 +136,34 @@ class GoPayTests(TestCase):
             self.assertEqual(result.json()["status"], "committed")
             self.assertEqual(transport.call_args.args[1], "/v1/payments/query")
 
+    def test_finance_register_separates_signed_discrepancies_from_test_payments(self):
+        self.prepare()
+        with patch("commerce.provider_http.post", return_value=self.provider_result()):
+            self.assertEqual(self.request(self.uri).status_code, 201)
+        self.assertEqual(self.webhook("COMMITTED", signature=False).status_code, 401)
+        self.assertEqual(self.webhook("COMMITTED", testing_mode=False).status_code, 409)
+        for nonce in ("one", "two"):
+            self.assertEqual(self.webhook("COMMITTED", nonce=nonce, amount="121.22").status_code, 409)
+        self.assertEqual(self.webhook("COMMITTED", order_id="91" * 16).status_code, 404)
+        self.assertEqual(self.webhook("COMMITTED").status_code, 200)
+        path = "/office/finance/verification"
+        self.assertEqual(self.client.get(API + path).status_code, 403)
+        self.assertEqual(self.client.get(path + "/").status_code, 403)
+        admin = get_user_model().objects.create_superuser("finance-admin")
+        self.client.force_login(admin)
+        response = self.client.get(API + path)
+        self.assertEqual(response.status_code, 200, response.content)
+        result = response.json()
+        self.assertEqual(result["mode"], "test")
+        self.assertEqual([(row["provider_id"], row["status"]) for row in result["payments"]],
+                         [(self.payment_id, "committed")])
+        self.assertEqual({row["reason"] for row in result["discrepancies"]}, {"amount_mismatch", "unknown_order"})
+        self.assertEqual(len(result["discrepancies"]), 2)
+        difference = next(row for row in result["discrepancies"] if row["reason"] == "amount_mismatch")
+        self.assertEqual((difference["amount_minor"], difference["expected_minor"]), (12122, 12123))
+        self.assertNotIn(self.buyer.username, response.content.decode())
+        self.assertContains(self.client.get(path + "/"), "GoPay")
+
     def test_website_displays_only_the_validated_hosted_checkout(self):
         self.prepare()
         path = f"/account/orders/{self.order.pk}/"
