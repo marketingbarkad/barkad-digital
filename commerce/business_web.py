@@ -1,0 +1,118 @@
+import uuid
+
+from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_http_methods, require_POST
+
+from . import claims, partners, sales
+from .access import password_user, sites_for, staff_role
+from .contracts import Problem, bad_input, forbidden, identity
+from .models import PartnerApplication
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def apply(request):
+    key = uuid.uuid4().hex
+    if request.method == "POST":
+        key = request.POST.get("key", "")
+        try:
+            receipt, _ = partners.submit(request.POST, key, request.META.get("REMOTE_ADDR", ""))
+        except Problem as problem:
+            return render(request, "commerce/partner_apply.html", {
+                "fields": request.POST, "key": key, "kinds": partners.BusinessType.choices, "error": str(problem),
+            }, status=problem.status)
+        return render(request, "commerce/partner_apply.html", {"receipt": receipt, "kinds": partners.BusinessType.choices})
+    return render(request, "commerce/partner_apply.html", {"key": key, "kinds": partners.BusinessType.choices})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def sign_in(request):
+    error = ""
+    if request.method == "POST":
+        try:
+            user = password_user(request, request.POST)
+            if user.is_staff or staff_role(user) or not sites_for(user).exists():
+                raise Problem("invalid_credentials", "Этот аккаунт не может войти в кабинет партнёра.", 401)
+        except Problem as problem:
+            error, status = str(problem), problem.status
+        else:
+            login(request, user)
+            return redirect("partner_cabinet")
+    else:
+        status = 200
+    return render(request, "commerce/partner_login.html", {"error": error}, status=status)
+
+
+@never_cache
+@require_POST
+def sign_out(request):
+    logout(request)
+    return redirect("partner_login")
+
+
+@never_cache
+@login_required(login_url="partner_login")
+@ensure_csrf_cookie
+def cabinet(request):
+    memberships = list(sites_for(request.user).order_by("site__company__name", "site__name", "site_id"))
+    try:
+        if request.user.is_staff or staff_role(request.user) or not memberships:
+            raise forbidden()
+        requested = request.GET.get("site", str(memberships[0].site_id))
+        site = sales.scoped_site(request.user, requested)
+    except Problem as error:
+        return render(request, "commerce/partner_cabinet.html", {"error": str(error)}, status=error.status)
+    query = request.GET.get("q", "")[:100]
+    product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
+    rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
+    claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
+    return render(request, "commerce/partner_cabinet.html", {
+        "site": site, "memberships": memberships, "products": product_feed["items"],
+        "orders": rows[:30], "claims": claims_feed[:30], "q": query,
+    })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def office(request):
+    error = ""
+    selected = None
+    status = 200
+    rows = []
+    history = []
+    try:
+        queryset = partners.applications(request.user)
+        application_id = request.POST.get("id") if request.method == "POST" else request.GET.get("id")
+        if application_id:
+            selected = partners.application_detail(request.user, identity(application_id))
+        if request.method == "POST" and selected:
+            data = request.POST.dict()
+            try:
+                data["version"] = int(data.get("version", ""))
+            except ValueError:
+                raise bad_input("version") from None
+            updated = partners.review(request.user, identity(application_id), data)
+            return redirect(reverse("partner_office") + "?id=" + updated["id"])
+        state = request.GET.get("status", "")
+        if state in PartnerApplication.Status.values:
+            queryset = queryset.filter(status=state)
+        rows = list(queryset[:100])
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    allowed = [(code, states[1]) for code, states in partners.TRANSITIONS.items()
+               if selected and selected["status"] in states[0]]
+    labels = dict(PartnerApplication.Status.choices)
+    if selected:
+        selected["status_label"] = labels[selected["status"]]
+        history = selected["history"]
+    return render(request, "commerce/partner_office.html", {
+        "error": error, "rows": rows, "selected": selected, "history": history,
+        "allowed": [(code, labels[state]) for code, state in allowed], "status_choices": labels.items(),
+    }, status=status)

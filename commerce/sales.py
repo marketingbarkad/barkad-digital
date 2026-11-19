@@ -170,6 +170,42 @@ def visible_orders(user):
     return Order.objects.filter(user=user, site__isnull=True)
 
 
+def repeat_order(user, order_id):
+    order = visible_orders(user).filter(pk=identity(order_id)).first()
+    if order is None:
+        raise missing()
+    if staff_role(user):
+        raise forbidden()
+    lines = list(order.lines.order_by("sku"))
+    products = Product.objects.filter(pk__in=[line.product_id for line in lines], active=True).in_bulk()
+    available = available_for(list(products.values()))
+    prices = {row.product_id: row for row in SitePrice.objects.filter(site_id=order.site_id, product_id__in=products)}
+    result = []
+    for line in lines:
+        product = products.get(line.product_id)
+        site_price = prices.get(line.product_id)
+        item = {"sku": line.sku, "name": line.name, "quantity": line.quantity,
+                "unit": line.unit, "unit_price_minor": None, "available": 0, "multiple": 1, "changes": []}
+        if product is None:
+            item["changes"].append("product_unavailable")
+        elif order.site_id and site_price is None:
+            item["changes"].append("price_unavailable")
+        else:
+            price = site_price.amount_minor if site_price else product.retail_price_minor
+            multiple = site_price.multiple if site_price else 1
+            stock = available[product.pk]
+            item.update(name=product.name, sku=product.sku, unit=product.unit, unit_price_minor=price,
+                        available=stock, multiple=multiple)
+            if price != line.unit_price_minor:
+                item["changes"].append("price_changed")
+            if multiple > 1 and line.quantity % multiple:
+                item["changes"].append("multiple_changed")
+            if line.quantity > stock:
+                item["changes"].append("insufficient_stock")
+        result.append(item)
+    return {"site_id": str(order.site_id) if order.site_id else None, "currency": CURRENCY, "items": result}
+
+
 @transaction.atomic
 def checkout(user, data, key):
     require_user(user)

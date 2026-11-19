@@ -1,0 +1,69 @@
+{% extends "commerce/base.html" %}
+{% load static %}
+{% block title %}Кабинет партнёра · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
+  {% if error %}<p role="alert">{{ error }}</p><a href="{% url 'partner_cabinet' %}">Открыть кабинет</a>{% endif %}
+  <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  {% if site %}
+  <section class="work-item">
+    <h2>Торговая точка</h2>
+    {% if site.company.tax_id %}<p>ИНН {{ site.company.tax_id }}{% if site.company.legal_address %} · {{ site.company.legal_address }}{% endif %}</p>{% endif %}
+    {% if site.address %}<p>{{ site.address }}</p>{% endif %}
+    <form method="get" class="filters">
+      <label>Точка <select name="site">{% for link in memberships %}
+        <option value="{{ link.site_id }}" {% if link.site_id == site.pk %}selected{% endif %}>{{ link.site.company.name }} · {{ link.site.name }}</option>
+      {% endfor %}</select></label>
+      <label>Название или артикул <input name="q" maxlength="100" value="{{ q }}"></label>
+      <button>Применить</button>
+    </form>
+  </section>
+  <div class="store-layout">
+    <section>
+      <h2>Оптовый каталог</h2>
+      <div class="products">
+        {% for item in products %}
+          <article class="product">
+            <p class="category">{{ item.category }}</p><h3>{{ item.name }}</h3>
+            <p><strong data-minor="{{ item.unit_price_minor }}"></strong> / {{ item.unit }}</p>
+            <p>Доступно {{ item.available }} · кратность {{ item.multiple }}</p>
+            <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" data-step="{{ item.multiple }}"
+              {% if item.available < item.multiple %}disabled{% endif %}>В корзину</button>
+          </article>
+        {% empty %}<p>Для точки не найдено товаров с согласованными ценами.</p>{% endfor %}
+      </div>
+    </section>
+    <aside class="checkout" id="partner-cart" data-site="{{ site.pk }}">
+      <h2>Корзина</h2><ul id="basket"></ul>
+      <form id="order-form">
+        <label>Телефон для доставки <input id="partner-phone" type="tel" value="{{ site.company.phone }}" placeholder="+996…" required></label>
+        <label>Адрес доставки <input id="address" maxlength="400" value="{{ site.address }}" required></label>
+        <p>Оплата при получении</p>
+        <button type="button" id="get-quote">Рассчитать</button>
+        <button type="submit" id="confirm" disabled>Подтвердить заказ</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <ul id="repeat-items" aria-label="Изменения в повторном заказе"></ul>
+    </aside>
+  </div>
+  <section class="work-item">
+    <h2>Последние заказы</h2>
+    {% for row in orders %}
+      <article>
+        <h3>{{ row.pk }}</h3>
+        <p>{{ row.created_at|date:"d.m.Y H:i" }} · <strong data-minor="{{ row.total_minor }}"></strong></p>
+        <button type="button" data-repeat="{{ row.pk }}">Заменить корзину этим заказом</button>
+      </article>
+    {% empty %}<p>Заказов пока нет.</p>{% endfor %}
+  </section>
+  <section class="work-item">
+    <h2>Претензии</h2>
+    <ol>{% for row in claims %}<li>{{ row.line.name }} · {{ row.quantity }} · {{ row.reason }} · {{ row.get_status_display|default:row.status }}</li>
+    {% empty %}<li>Претензий пока нет.</li>{% endfor %}</ol>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}{% if site %}<script type="module" src="{% static 'commerce/store.js' %}"></script>{% endif %}{% endblock %}

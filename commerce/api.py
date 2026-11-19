@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, claims, content, fulfillment, reporting, sales
+from . import access, claims, content, fulfillment, partners, reporting, sales
 from .contracts import Problem, bad_input, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
@@ -214,6 +214,42 @@ order_collection = csrf_exempt(order_collection)
 @api("GET")
 def detail(request, user, data, order_id):
     return fulfillment.order_details(user, order_id)
+
+
+@api("GET")
+def repeat_order(request, user, data, order_id):
+    return sales.repeat_order(user, order_id)
+
+
+@api("GET")
+def partner_site(request, user, data, site_id):
+    return partners.site_view(sales.scoped_site(user, site_id))
+
+
+@api("POST", public=True)
+def partner_submit(request, user, data):
+    return partners.submit(data, request.headers.get("Idempotency-Key", ""), request.META.get("REMOTE_ADDR", ""))
+
+
+@api("GET")
+def partner_list(request, user, data):
+    return listing(request, partners.applications(user), partners.application_view)
+
+
+@csrf_exempt
+def partner_collection(request):
+    endpoint = partner_submit if request.method == "POST" else partner_list
+    return endpoint(request)
+
+
+@api("GET")
+def partner_detail(request, user, data, application_id):
+    return partners.application_detail(user, application_id)
+
+
+@api("POST")
+def partner_review(request, user, data, application_id):
+    return partners.review(user, application_id, data)
 
 
 @api("POST")

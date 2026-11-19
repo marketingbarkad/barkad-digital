@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, web
+from commerce import api, business_web, web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -10,6 +10,11 @@ urlpatterns = [
     path("", web.storefront, name="storefront"),
     path("office/", web.office, name="office"),
     path("office/content/", web.content_office, name="content_office"),
+    path("office/partners/", business_web.office, name="partner_office"),
+    path("business/", business_web.apply, name="partner_apply"),
+    path("business/sign-in/", business_web.sign_in, name="partner_login"),
+    path("business/sign-out/", business_web.sign_out, name="partner_logout"),
+    path("business/account/", business_web.cabinet, name="partner_cabinet"),
     path("pages/<slug:language>/<slug:slug>/", web.company_page, name="company_page"),
     path("sitemap.xml", web.sitemap, name="sitemap"),
     path("robots.txt", web.robots, name="robots"),
@@ -24,8 +29,13 @@ urlpatterns = [
     path("api/v1/cart/quote", api.quote),
     path("api/v1/orders", api.order_collection),
     path("api/v1/orders/<uuid:order_id>", api.detail),
+    path("api/v1/orders/<uuid:order_id>/repeat", api.repeat_order),
     path("api/v1/orders/<uuid:order_id>/actions", api.order_action),
     path("api/v1/claims", api.claim_collection),
+    path("api/v1/partners/sites/<uuid:site_id>", api.partner_site),
+    path("api/v1/partner-applications", api.partner_collection),
+    path("api/v1/partner-applications/<uuid:application_id>", api.partner_detail),
+    path("api/v1/partner-applications/<uuid:application_id>/review", api.partner_review),
     path("api/v1/office/dashboard", api.dashboard),
     path("api/v1/office/orders.csv", api.orders_export),
     path("api/v1/content/public", api.public_content),

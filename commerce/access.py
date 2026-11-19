@@ -55,9 +55,11 @@ def new_session(user):
     return {**context(user), "token": token, "expires_at": expires.isoformat()}
 
 
-def password_login(request, data):
+def password_user(request, data):
     username = text_field(data, "username", 150)
-    password = text_field(data, "password", 300)
+    password = data.get("password")
+    if not isinstance(password, str) or not password or len(password) > 300:
+        raise bad_input("password")
     client_ip = request.META.get("REMOTE_ADDR", "")
     key = "login:" + token_digest(client_ip + "|" + username.casefold())
     cache.add(key, 0, timeout=300)
@@ -72,7 +74,11 @@ def password_login(request, data):
     if user is None:
         raise Problem("invalid_credentials", "Проверьте логин и пароль.", 401)
     cache.delete(key)
-    return new_session(user)
+    return user
+
+
+def password_login(request, data):
+    return new_session(password_user(request, data))
 
 
 def otp_digest(phone, code):

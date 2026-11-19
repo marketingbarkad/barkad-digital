@@ -14,6 +14,13 @@ class Identified(models.Model):
 class Company(Identified):
     name = models.CharField(max_length=180)
     active = models.BooleanField(default=True)
+    tax_id = models.CharField(max_length=14, unique=True, null=True, blank=True)
+    business_type = models.CharField(max_length=16, blank=True)
+    contact_name = models.CharField(max_length=160, blank=True)
+    phone = models.CharField(max_length=16, blank=True)
+    email = models.EmailField(blank=True)
+    legal_address = models.CharField(max_length=400, blank=True)
+    manager = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
 
     def __str__(self):
         return self.name
@@ -23,6 +30,7 @@ class Site(Identified):
     company = models.ForeignKey(Company, on_delete=models.PROTECT)
     name = models.CharField(max_length=180)
     active = models.BooleanField(default=True)
+    address = models.CharField(max_length=400, blank=True)
 
     def __str__(self):
         return f"{self.company} · {self.name}"
@@ -223,3 +231,49 @@ class ContentRevision(Identified):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["page", "version"], name="unique_publication_version")]
+
+
+class PartnerApplication(Identified):
+    class BusinessType(models.TextChoices):
+        STORE = "store", "Магазин"
+        CHAIN = "chain", "Торговая сеть"
+        HORECA = "horeca", "HoReCa"
+        DISTRIBUTOR = "distributor", "Дистрибьютор"
+        OTHER = "other", "Другое"
+
+    class Status(models.TextChoices):
+        NEW = "new", "Новая"
+        REVIEWING = "reviewing", "В обработке"
+        CLARIFICATION = "clarification", "Ожидает уточнения"
+        REJECTED = "rejected", "Отклонена"
+        APPROVED = "approved", "Одобрена"
+
+    company_name = models.CharField(max_length=180)
+    tax_id = models.CharField(max_length=14, db_index=True)
+    kind = models.CharField(max_length=16, choices=BusinessType.choices)
+    contact_name = models.CharField(max_length=160)
+    phone = models.CharField(max_length=16, db_index=True)
+    email = models.EmailField(blank=True)
+    legal_address = models.CharField(max_length=400, blank=True)
+    site_name = models.CharField(max_length=180)
+    delivery_address = models.CharField(max_length=400)
+    expected_volume = models.CharField(max_length=180, blank=True)
+    comment = models.CharField(max_length=1000, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
+    version = models.PositiveIntegerField(default=1)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    site = models.ForeignKey(Site, null=True, on_delete=models.PROTECT)
+    idempotency_key = models.CharField(max_length=80, unique=True)
+    request_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PartnerDecision(models.Model):
+    application = models.ForeignKey(PartnerApplication, related_name="decisions", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    action = models.CharField(max_length=16)
+    before = models.CharField(max_length=16)
+    after = models.CharField(max_length=16)
+    reason = models.CharField(max_length=400)
+    created_at = models.DateTimeField(auto_now_add=True)

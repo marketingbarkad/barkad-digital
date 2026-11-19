@@ -14,6 +14,7 @@
     <a class="wordmark" href="{% url 'storefront' %}">BARKAD</a>
     <nav aria-label="Основная навигация">
       <a href="{% url 'storefront' %}#catalog">Каталог</a>
+      <a href="{% url 'partner_apply' %}">Для бизнеса</a>
       {% for item in navigation %}
       <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>
       {% endfor %}

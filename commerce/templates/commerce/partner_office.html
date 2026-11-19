@@ -1,0 +1,40 @@
+{% extends "commerce/base.html" %}
+{% block title %}Заявки партнёров · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Заявки партнёров</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if selected %}
+  <article class="work-item">
+    <h2>{{ selected.company_name }}</h2>
+    <p>{{ selected.status_label }} · версия {{ selected.version }} · {{ selected.reviewer|default:"Без ответственного" }}</p>
+    {% if selected.duplicate and selected.status != 'approved' %}<p>Совпадает ИНН или телефон. Проверьте связанные записи.</p>{% endif %}
+    <p>ИНН {{ selected.tax_id }} · {{ selected.contact_name }} · {{ selected.phone }} · {{ selected.email }}</p>
+    <p>Точка {{ selected.site_name }} · {{ selected.delivery_address }}</p>
+    <p>{{ selected.expected_volume }} {{ selected.comment }}</p>
+    {% if allowed %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
+      <label>Решение <select name="action">{% for code, label in allowed %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+      <label>Причина или результат проверки <input name="reason" maxlength="400" required></label>
+      <label>Логин проверенной учётной записи при одобрении <input name="username" maxlength="150"></label>
+      <button>Сохранить решение</button>
+    </form>
+    {% endif %}
+    <h3>История</h3>
+    <ol>{% for event in history %}<li>{{ event.actor }} · {{ event.action }} · {{ event.reason }}</li>
+      {% empty %}<li>Решений пока нет.</li>{% endfor %}</ol>
+  </article>
+  {% endif %}
+  <form method="get" class="filters">
+    <label>Статус <select name="status"><option value="">Все</option>
+       {% for value, label in status_choices %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <button>Фильтровать</button>
+  </form>
+  <ul>{% for row in rows %}<li><a href="?id={{ row.pk }}">{{ row.company_name }} · {{ row.get_status_display }}</a>{% if row.duplicate and row.status != 'approved' %} · проверить дубль{% endif %}</li>
+    {% empty %}<li>Заявок пока нет.</li>{% endfor %}</ul>
+</main>
+{% endblock %}

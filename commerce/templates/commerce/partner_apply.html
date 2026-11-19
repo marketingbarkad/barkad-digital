@@ -1,0 +1,32 @@
+{% extends "commerce/base.html" %}
+{% block title %}Стать партнёром · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Для бизнеса</h1>
+  <p><a href="{% url 'partner_login' %}">Войти в кабинет партнёра</a></p>
+  {% if receipt %}
+    <section class="work-item" role="status">
+      <h2>Заявка принята</h2><p>Номер {{ receipt.id }}. Менеджер проверит данные для подключения.</p>
+    </section>
+  {% else %}
+    <h2>Заявка на сотрудничество</h2>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    <form method="post" class="work-item">
+      {% csrf_token %}
+      <input type="hidden" name="key" value="{{ key }}">
+      <label>Название компании <input name="company_name" maxlength="180" value="{{ fields.company_name }}" required></label>
+      <label>ИНН <input name="tax_id" inputmode="numeric" pattern="[0-9]{14}" maxlength="14" value="{{ fields.tax_id }}" required></label>
+      <label>Тип бизнеса <select name="kind">{% for value, label in kinds %}<option value="{{ value }}" {% if fields.kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Контактное лицо <input name="contact_name" maxlength="160" value="{{ fields.contact_name }}" required></label>
+      <label>Телефон <input name="phone" type="tel" placeholder="+996…" autocomplete="tel" value="{{ fields.phone }}" required></label>
+      <label>Email <input name="email" type="email" value="{{ fields.email }}"></label>
+      <label>Юридический адрес <input name="legal_address" maxlength="400" value="{{ fields.legal_address }}"></label>
+      <label>Торговая точка <input name="site_name" maxlength="180" value="{{ fields.site_name }}" required></label>
+      <label>Адрес доставки <input name="delivery_address" maxlength="400" value="{{ fields.delivery_address }}" required></label>
+      <label>Ожидаемый объём закупок <input name="expected_volume" maxlength="180" value="{{ fields.expected_volume }}"></label>
+      <label>Запрос условий сотрудничества <textarea name="comment" rows="4" maxlength="1000">{{ fields.comment }}</textarea></label>
+      <button>Отправить заявку</button>
+    </form>
+  {% endif %}
+</main>
+{% endblock %}

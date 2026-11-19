@@ -1,0 +1,16 @@
+{% extends "commerce/base.html" %}
+{% block title %}Вход партнёра · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Вход партнёра</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="post" class="checkout login-card">
+    {% csrf_token %}
+    <label>Логин <input name="username" autocomplete="username" maxlength="150" required></label>
+    <label>Пароль <input type="password" name="password" autocomplete="current-password" maxlength="300" required></label>
+    <button>Войти</button>
+  </form>
+  <p><a href="{% url 'partner_apply' %}">Подать заявку на сотрудничество</a></p>
+</main>
+{% endblock %}
