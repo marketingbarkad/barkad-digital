@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'inbox.dart';
 
 class Market extends StatefulWidget {
   final BarkadApi api;
@@ -59,6 +60,31 @@ class _MarketState extends State<Market> {
     if (!mounted || submitted != true) return;
     setState(() {
       cart.clear();
+      feed = load();
+    });
+  }
+
+  Future<void> history() async {
+    final draft = await Navigator.of(context).push<Json>(
+      MaterialPageRoute(builder: (_) => OrderHistory(api: widget.api)),
+    );
+    if (!mounted || draft == null) return;
+    final target = draft['site_id'] as String?;
+    if (target != null && !sites.any((outlet) => outlet['id'] == target)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Торговая точка больше недоступна.')),
+      );
+      return;
+    }
+    setState(() {
+      site = target;
+      cart.clear();
+      products.clear();
+      for (final row in jsonItems(draft).where(canRepeat)) {
+        final sku = row['sku'] as String;
+        products[sku] = row;
+        cart[sku] = row['quantity'] as int;
+      }
       feed = load();
     });
   }
@@ -187,11 +213,15 @@ class _MarketState extends State<Market> {
             spacing: 12,
             children: [
               OutlinedButton(
+                onPressed: history,
+                child: const Text('Заказы'),
+              ),
+              OutlinedButton(
                 onPressed: () => Navigator.of(context).push<void>(
                   MaterialPageRoute(
-                      builder: (_) => OrderHistory(api: widget.api)),
+                      builder: (_) => InboxScreen(api: widget.api)),
                 ),
-                child: const Text('Заказы'),
+                child: const Text('Уведомления'),
               ),
               FilledButton(
                 onPressed: cart.isEmpty ? null : checkout,
@@ -376,11 +406,12 @@ class _OrderHistoryState extends State<OrderHistory> {
 
   Future<void> showDetails(Json row) async {
     final id = row['id'] as String;
-    await Navigator.of(context).push<void>(MaterialPageRoute(
+    final details = widget.api.get('/orders/$id');
+    final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
       builder: (context) => Scaffold(
         appBar: AppBar(title: const Text('Карточка заказа')),
         body: FutureBuilder<Json>(
-          future: widget.api.get('/orders/$id'),
+          future: details,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
@@ -398,12 +429,70 @@ class _OrderHistoryState extends State<OrderHistory> {
                   ListTile(
                       title: Text(line['name'] as String),
                       trailing: Text('× ${line['quantity']}')),
+                OutlinedButton(
+                  onPressed: () => showRepeat(context, id),
+                  child: const Text('Повторить заказ'),
+                ),
               ],
             );
           },
         ),
       ),
     ));
+    if (mounted && draft != null) Navigator.of(context).pop(draft);
+  }
+
+  Future<void> showRepeat(BuildContext screen, String id) async {
+    const labels = {
+      'price_changed': 'изменилась цена',
+      'product_unavailable': 'товар снят с продажи',
+      'price_unavailable': 'нет согласованной цены',
+      'multiple_changed': 'изменилась кратность',
+      'insufficient_stock': 'доступно меньше товара',
+    };
+    final request = widget.api.get('/orders/$id/repeat');
+    final draft = await showDialog<Json>(
+      context: screen,
+      builder: (context) => FutureBuilder<Json>(
+        future: request,
+        builder: (context, snapshot) {
+          final draft = snapshot.data;
+          final items = draft == null ? <Json>[] : jsonItems(draft);
+          return AlertDialog(
+            title: const Text('Позиции повторного заказа'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (snapshot.connectionState != ConnectionState.done)
+                  const CircularProgressIndicator(),
+                if (snapshot.hasError) Text(errorMessage(snapshot.error!)),
+                for (final row in items) ...[
+                  Text('${row['name']} × ${row['quantity']}'),
+                  if (row['unit_price_minor'] case final int price)
+                    Text(formatSom(price)),
+                  for (final change in (row['changes'] as List))
+                    Text(labels[change] ?? change.toString()),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Назад')),
+              FilledButton(
+                onPressed: items.any(canRepeat)
+                    ? () => Navigator.pop(context, draft)
+                    : null,
+                child: const Text('Заменить корзину'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (screen.mounted && draft != null) Navigator.pop(screen, draft);
   }
 
   @override
@@ -447,6 +536,13 @@ class _OrderHistoryState extends State<OrderHistory> {
       ),
     );
   }
+}
+
+bool canRepeat(Json row) {
+  final quantity = row['quantity'] as int;
+  return row['unit_price_minor'] != null &&
+      quantity <= (row['available'] as int) &&
+      quantity % (row['multiple'] as int) == 0;
 }
 
 class _LoadError extends StatelessWidget {
