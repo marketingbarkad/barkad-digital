@@ -1,4 +1,6 @@
 import uuid
+from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -151,6 +153,23 @@ def reports(request):
         error, status = str(problem), problem.status
     return render(request, "commerce/reports.html", {"error": error, "specs": specs, "period": period,
                   "states": sorted(reporting.WORKFLOW_STATES)}, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def assortment(request):
+    def load_rows():
+        metadata, rows = reporting.assortment(request.user, request.GET)
+        filters = metadata["period"] | {name: metadata[name] for name in ("status", "ranking", "category")}
+        items = listing(request, rows, lambda row: row | {"line_value_som": Decimal(row["line_value_minor"]) / 100})
+        return metadata | items | {
+            "channels": (("all", "Все"), ("b2c", "Розница"), ("b2b", "Опт")),
+            "statuses": [("all", "Все"), *reporting.STATUS_LABELS.items()],
+            "rankings": reporting.ASSORTMENT_RANKINGS.items(), "export_query": urlencode(filters),
+        }
+
+    return register_page(request, "commerce/assortment.html", load_rows)
 
 
 @never_cache

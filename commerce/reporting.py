@@ -4,19 +4,26 @@ from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, Sum
+from django.db.models import BigIntegerField, Count, F, Sum
+from django.db.models.functions import Cast
 from django.http import HttpResponse
 from django.utils import timezone
 
 from .access import staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
-from .models import Delivery, Order, ReportPreset
+from .models import Delivery, Order, OrderLine, ReportPreset
 
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
 REPORT_ROLES = {"manager", "warehouse", "logist", "director"}
-WORKFLOW_STATES = frozenset({"accepted", "confirmed", "in_progress", "fulfilled", "exception", "cancelled"})
+STATUS_LABELS = {
+    "accepted": "Принят", "confirmed": "Подтверждён", "in_progress": "В работе",
+    "fulfilled": "Доставлен", "exception": "С отклонением", "cancelled": "Отменён",
+}
+WORKFLOW_STATES = frozenset(STATUS_LABELS)
+ASSORTMENT_RANKINGS = {"quantity": "По количеству", "value": "По стоимости", "orders": "По числу заказов"}
+ASSORTMENT_FIELDS = ("sku", "name", "category", "unit", "orders", "quantity", "line_value_minor")
 
 
 def date_field(params, key, default):
@@ -118,6 +125,52 @@ def export_orders(user, params):
     for order_id, created_at, site_id, status, total in dataset:
         writer.writerow([order_id, created_at.astimezone(BISHKEK).isoformat(), "b2b" if site_id else "b2c",
                          status if status in WORKFLOW_STATES else "unknown", total, "KGS"])
+    return response
+
+
+def assortment(user, params):
+    require_role(user, "manager", "director")
+    period = Period.read(params)
+    status = params.get("status", "fulfilled")
+    if status not in WORKFLOW_STATES | {"all"}:
+        raise bad_input("status")
+    ranking = params.get("ranking", "quantity")
+    if ranking not in ASSORTMENT_RANKINGS:
+        raise bad_input("ranking")
+    category = text_field(params, "category", 120, required=False)
+    rows = period.filter(OrderLine.objects.all(), "order__")
+    if status != "all":
+        rows = rows.filter(order__status=status)
+    if category:
+        rows = rows.filter(product__category__iexact=category)
+    sort = {"quantity": "-quantity", "value": "-line_value_minor", "orders": "-orders"}[ranking]
+    line_value = Cast("unit_price_minor", BigIntegerField()) * F("quantity")
+    rows = rows.values("sku", "name", "unit", category=F("product__category")).annotate(
+        orders=Count("order_id", distinct=True), line_value_minor=Sum(line_value), quantity=Sum("quantity"),
+    ).order_by(sort, "sku", "name", "unit", "category")
+    return {"source": "digital_order_lines", "time_zone": str(BISHKEK), "period": period.params(),
+            "status": status, "ranking": ranking, "category": category, "currency": "KGS"}, rows
+
+
+def csv_text(value):
+    if isinstance(value, str) and (value.startswith(("\t", "\r", "\n")) or
+                                  value.lstrip().startswith(("=", "+", "-", "@"))):
+        return "'" + value
+    return value
+
+
+def export_assortment(user, params):
+    _, rows = assortment(user, params)
+    dataset = list(rows.values_list(*ASSORTMENT_FIELDS)[:10001])
+    if len(dataset) > 10000:
+        raise Problem("export_too_large", "Сузьте период или выберите категорию.", 422)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="barkad-assortment.csv"'
+    response["Cache-Control"] = "no-store"
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow((*ASSORTMENT_FIELDS, "currency"))
+    writer.writerows((*map(csv_text, row), "KGS") for row in dataset)
     return response
 
 

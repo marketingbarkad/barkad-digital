@@ -6,6 +6,7 @@
   <h1>Отчёты по заказам</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
+  <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
   <form method="post" class="work-item">
     {% csrf_token %}
     <h2>Сохранить фильтр</h2>

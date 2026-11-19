@@ -451,6 +451,17 @@ def orders_export(request, user, data):
 
 
 @api("GET")
+def assortment_report(request, user, data):
+    metadata, rows = reporting.assortment(user, request.GET)
+    return metadata | listing(request, rows, dict)
+
+
+@api("GET")
+def assortment_export(request, user, data):
+    return reporting.export_assortment(user, request.GET)
+
+
+@api("GET")
 def saved_report_list(request, user, data):
     return listing(request, reporting.saved_reports(user), reporting.preset_view)
 

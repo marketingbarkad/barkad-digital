@@ -174,7 +174,7 @@ def customer_order(request, order_id, *, partner):
     ]
     return render(request, "commerce/partner_order.html", {
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
-        "payment": payment, "can_pay": can_pay, "payment_available": payment_available,
+        "payment": payment, "can_pay": can_pay, "payment_available": payment_available, "retail": not partner,
     }, status=status)
 
 

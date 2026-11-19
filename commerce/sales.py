@@ -205,7 +205,8 @@ def repeat_order(user, order_id):
         product = products.get(line.product_id)
         site_price = prices.get(line.product_id)
         item = {"sku": line.sku, "name": line.name, "quantity": line.quantity,
-                "unit": line.unit, "unit_price_minor": None, "available": 0, "multiple": 1, "changes": []}
+                "unit": line.unit, "unit_price_minor": None, "previous_unit_price_minor": line.unit_price_minor,
+                "available": 0, "multiple": 1, "changes": []}
         if product is None:
             item["changes"].append("product_unavailable")
         elif order.site_id and site_price is None:

@@ -5,6 +5,7 @@
 <main class="bound office">
   <h1>Контент и сайт</h1>
   {% if errors %}<p role="alert">{{ errors }}</p>{% endif %}
+  {% if dependencies %}<ul>{% for link in dependencies %}<li>{{ link }}</li>{% endfor %}</ul>{% endif %}
   <div class="store-layout cms-layout">
     <section aria-label="Редактирование и публикация">
       {% if can_edit %}
@@ -95,6 +96,27 @@
         <label>Подпись <input name="alt" maxlength="160" required></label>
         <button>Загрузить</button>
       </form>
+      <form class="search" method="get">
+        {% if selected %}<input type="hidden" name="page" value="{{ selected.pk }}">{% endif %}
+        <label>Поиск по подписи <input name="asset_q" value="{{ asset_query }}" maxlength="100"></label>
+        <button>Найти</button>
+      </form>
+      <ul>
+        {% for image in library %}
+        <li><a href="{% url 'content_preview_image' image.pk %}">{{ image.alt }}</a> · {{ image.width }} × {{ image.height }}
+          {% if can_remove_asset %}
+          <details><summary>Удаление файла</summary>
+            <form method="post">
+              {% csrf_token %}
+              {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}">{% endif %}
+              <input type="hidden" name="asset_id" value="{{ image.pk }}">
+              <button name="action" value="remove_asset">Удалить файл</button>
+            </form>
+          </details>
+          {% endif %}
+        </li>
+        {% empty %}<li>Изображения не найдены.</li>{% endfor %}
+      </ul>
       {% endif %}
     </aside>
   </div>

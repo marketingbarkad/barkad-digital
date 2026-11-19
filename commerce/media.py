@@ -2,12 +2,14 @@ from io import BytesIO
 
 from PIL import Image, ImageOps
 
+from django.db import IntegrityError, transaction
+from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.urls import reverse
 
 from .content import public_queryset, require_permission
-from .contracts import Problem, bad_input, missing, text_field
-from .models import ContentImage, Product
+from .contracts import Problem, bad_input, forbidden, missing, text_field
+from .models import ContentImage, ContentPage, ContentRevision, Product
 
 
 MAX_INPUT = 3 * 1024 * 1024
@@ -44,6 +46,31 @@ def upload(user, data, file):
         alt=alt, body=body, width=clean.width, height=clean.height, uploaded_by=user,
     )
     return describe(row)
+
+
+def remove(user, image_id):
+    require_permission(user, "change")
+    if not user.has_perm("commerce.delete_contentimage"):
+        raise forbidden()
+    try:
+        with transaction.atomic():
+            row = ContentImage.objects.select_for_update().filter(pk=image_id).first()
+            if row is None:
+                raise missing()
+            row.delete()
+    except ProtectedError as exc:
+        labels = set()
+        for obj in exc.protected_objects:
+            if isinstance(obj, Product):
+                labels.add(f"Товар {obj.name} ({obj.sku})")
+            elif isinstance(obj, ContentPage):
+                labels.add(f"Черновик {obj.title}")
+            elif isinstance(obj, ContentRevision):
+                labels.add(f"История публикации «{obj.title}», версия {obj.version}")
+        raise Problem("image_in_use", "Изображение связано с товарами или контентом.", 409,
+                      dependencies=sorted(labels)[:30]) from None
+    except IntegrityError:
+        raise Problem("image_in_use", "Изображение связано с товарами или контентом.", 409) from None
 
 
 def describe(row):

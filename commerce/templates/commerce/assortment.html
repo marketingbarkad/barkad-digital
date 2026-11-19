@@ -1,0 +1,41 @@
+{% extends "commerce/base.html" %}
+{% block title %}Ассортимент цифровых заказов · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'report_office' %}">Отчёты по заказам</a></p>
+  <h1>Ассортимент цифровых заказов</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <p>Количество и стоимость позиций по снимкам заказов. Период определяется по дате оформления в Бишкеке. Для частичных поставок показано заказанное количество. Суммы приведены до скидок и доставки.</p>
+  <form method="get" class="work-item filters">
+    <label>С <input name="start" type="date" value="{{ period.start }}" required></label>
+    <label>По <input name="end" type="date" value="{{ period.end }}" required></label>
+    <label>Канал <select name="channel">
+      {% for value, label in channels %}<option value="{{ value }}"{% if period.channel == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Статус <select name="status">
+      {% for value, label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Категория <input name="category" maxlength="120" value="{{ category }}"></label>
+    <label>Рейтинг <select name="ranking">
+      {% for value, label in rankings %}<option value="{{ value }}"{% if ranking == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <button>Показать</button>
+  </form>
+  <p><a href="{% url 'assortment_export' %}?{{ export_query }}">Скачать CSV</a></p>
+  {% if items %}
+  <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th scope="col">Товар</th><th scope="col">Категория</th><th scope="col">Заказов</th><th scope="col">Количество</th><th scope="col">Стоимость, сом</th></tr></thead>
+      <tbody>{% for row in items %}
+        <tr><th scope="row">{{ row.name }} · {{ row.sku }}</th><td>{{ row.category }}</td>
+          <td>{{ row.orders }}</td><td>{{ row.quantity }} {{ row.unit }}</td><td>{{ row.line_value_som|floatformat:2 }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p>За выбранный период позиций нет.</p>{% endif %}
+  {% if prev_query %}<a href="?{{ prev_query }}">Назад</a>{% endif %}
+  {% if next_query %}<a href="?{{ next_query }}">Дальше</a>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

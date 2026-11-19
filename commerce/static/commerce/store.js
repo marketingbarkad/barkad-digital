@@ -127,26 +127,37 @@ const changeLabels = {
   insufficient_stock: 'доступно меньше товара',
 };
 
+function useRepeat(draft) {
+  if ((site || null) !== draft.site_id) throw new Error('Выберите торговую точку исходного заказа.');
+  items.clear();
+  changesList.replaceChildren();
+  for (const item of draft.items) {
+    if (item.unit_price_minor !== null && item.quantity <= item.available && item.quantity % item.multiple === 0) {
+      items.set(item.sku, { name: item.name, quantity: item.quantity, step: item.multiple });
+    }
+    if (item.changes.length) {
+      const row = document.createElement('li');
+      const labels = item.changes.map((code) => {
+        if (code === 'price_changed' && Number.isInteger(item.previous_unit_price_minor)) {
+          return 'цена ' + som(item.previous_unit_price_minor) + ' → ' + som(item.unit_price_minor);
+        }
+        return changeLabels[code] || code;
+      });
+      row.textContent = item.name + ' · ' + labels.join(', ');
+      changesList.append(row);
+    }
+  }
+  clearQuote();
+  renderBasket();
+  status.textContent = items.size ? 'Корзина обновлена. Рассчитайте заказ.' : 'В исходном заказе нет доступных позиций.';
+}
+
+const repeatDraft = document.querySelector('#repeat-draft');
+if (repeatDraft) useRepeat(JSON.parse(repeatDraft.textContent));
+
 for (const button of document.querySelectorAll('[data-repeat]')) {
   button.addEventListener('click', () => act(async () => {
-    if (submission) return;
-    const draft = await request('/orders/' + button.dataset.repeat + '/repeat');
-    if (site !== draft.site_id) throw new Error('Выберите торговую точку исходного заказа.');
-    items.clear();
-    changesList.replaceChildren();
-    for (const item of draft.items) {
-      if (item.unit_price_minor !== null && item.quantity <= item.available && item.quantity % item.multiple === 0) {
-        items.set(item.sku, { name: item.name, quantity: item.quantity, step: item.multiple });
-      }
-      if (item.changes.length) {
-        const row = document.createElement('li');
-        row.textContent = item.name + ' · ' + item.changes.map((code) => changeLabels[code] || code).join(', ');
-        changesList.append(row);
-      }
-    }
-    clearQuote();
-    renderBasket();
-    status.textContent = items.size ? 'Корзина обновлена. Рассчитайте заказ.' : 'В исходном заказе нет доступных позиций.';
+    if (!submission) useRepeat(await request('/orders/' + button.dataset.repeat + '/repeat'));
   }));
 }
 

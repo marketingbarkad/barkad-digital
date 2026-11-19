@@ -13,18 +13,28 @@ from . import content, media, reporting, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Product
-from .sales import available_for, catalog
+from .sales import available_for, catalog, repeat_order
 
 
 @never_cache
 @ensure_csrf_cookie
 def storefront(request):
+    draft = None
+    if "repeat" in request.GET:
+        if not buyer_browser(request.user):
+            raise Http404
+        try:
+            draft = repeat_order(request.user, request.GET["repeat"])
+        except Problem as problem:
+            raise Http404 from problem
+        if draft["site_id"] is not None:
+            raise Http404
     result = catalog(request.user, query=request.GET.get("q", "")[:100])
     navigation = content.public_queryset("web", "ru").filter(page__kind="page")
     return render(request, "commerce/store.html", {
         "products": result["items"], "q": request.GET.get("q", "")[:100], "navigation": navigation[:12],
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer_browser(request.user) else "",
-        "published_word_campaign": word_campaign.published(),
+        "published_word_campaign": word_campaign.published(), "repeat_draft": draft,
     })
 
 
@@ -157,6 +167,9 @@ def content_office(request):
     selected = None
     status = 200
     errors = ""
+    dependencies = []
+    asset_query = request.GET.get("asset_q", "").strip()[:100]
+    assets = ContentImage.objects.only("alt", "width", "height").order_by("-created_at", "pk")
     draft = None
     try:
         if page_id:
@@ -166,6 +179,10 @@ def content_office(request):
             action = data.get("action")
             if action == "asset":
                 media.upload(request.user, request.POST, request.FILES.get("file"))
+                target = "?page=" + str(selected.pk) if selected else ""
+                return redirect(reverse("content_office") + target)
+            if action == "remove_asset":
+                media.remove(request.user, content.identity(data.get("asset_id")))
                 target = "?page=" + str(selected.pk) if selected else ""
                 return redirect(reverse("content_office") + target)
             try:
@@ -187,6 +204,7 @@ def content_office(request):
             return redirect(reverse("content_office") + "?page=" + str(page_id))
     except Problem as problem:
         errors = str(problem)
+        dependencies = problem.details.get("dependencies", [])
         status = problem.status
     if draft is None:
         draft = content.draft_view(selected) if selected else {"indexable": True, "language": "ru", "kind": "page"}
@@ -195,7 +213,10 @@ def content_office(request):
         "can_publish": can_publish, "errors": errors, "languages": ContentPage.Language.choices,
         "kinds": ContentPage.Kind.choices,
         "history": selected.revisions.select_related("actor").order_by("-version")[:12] if selected else [],
-        "assets": ContentImage.objects.only("alt").order_by("-created_at", "pk")[:100] if can_edit else [],
+        "assets": assets[:100] if can_edit else [],
+        "library": assets.filter(alt__icontains=asset_query)[:100] if can_edit else [],
+        "asset_query": asset_query, "dependencies": dependencies,
+        "can_remove_asset": can_edit and request.user.has_perm("commerce.delete_contentimage"),
         "selected_image_id": str(selected.image_id) if selected and selected.image_id else "",
         "addresses": ContentRoute.objects.filter(page=selected).select_related("actor").order_by("-created_at")[:30]
         if selected else [],
