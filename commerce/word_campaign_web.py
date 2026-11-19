@@ -26,7 +26,7 @@ def handle(request):
     mode = data.get("action")
     if mode == "confirm_cash":
         award, _ = retail_rewards.confirm_cash(request.user, identity(data.get("order_id")), data)
-        messages.success(request, "Оплата подтверждена. Начисления проведены.")
+        messages.success(request, "Оплата по чеку подтверждена.")
         return award.campaign_id if award else None
     if mode in ("create", "save"):
         for field in ("rare_every", "rarest_every"):

@@ -49,12 +49,9 @@ def confirm_cash(actor, order_id, data):
     reference = text_field(data, "receipt", 100)
     try:
         with transaction.atomic():
-            saved, _ = RetailReceipt.objects.get_or_create(order=order, defaults={"reference": reference, "actor": actor})
+            saved, created = RetailReceipt.objects.get_or_create(order=order, defaults={"reference": reference, "actor": actor})
     except IntegrityError:
         raise Problem("duplicate_receipt", "Номер чека уже использован.", 409) from None
     if saved.reference != reference:
         raise Problem("duplicate_receipt", "По заказу уже записан другой чек.", 409)
-    award, credit = apply_rewards(order)
-    if award is None and credit is None:
-        raise Problem("rewards_ineligible", "По этому заказу нет начислений по условиям действующих программ.", 409)
-    return award, credit
+    return apply_rewards(order) if created else (None, None)

@@ -28,7 +28,7 @@ def office(request):
             data = request.POST.dict()
             if data.get("action") == "confirm_cash":
                 retail_rewards.confirm_cash(request.user, identity(data.get("order_id")), data)
-                messages.success(request, "Оплата подтверждена. Начисления проведены.")
+                messages.success(request, "Оплата по чеку подтверждена.")
             else:
                 try:
                     data["version"] = int(data.get("version", ""))
