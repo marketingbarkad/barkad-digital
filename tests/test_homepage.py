@@ -110,3 +110,14 @@ class HomepageTests(TestCase):
         kyrgyz = self.client.get("/", {"language": "ky"})
         self.assertContains(kyrgyz, "Манты жумалыгы")
         self.assertContains(kyrgyz, 'name="language" value="ky"')
+
+
+    def test_publishers_can_reach_home_placements_from_system_settings(self):
+        editor = get_user_model().objects.create_user("publisher-settings")
+        editor.user_permissions.add(Permission.objects.get(codename="publish_contentpage"))
+        self.client.force_login(editor)
+        settings = "/office/settings/"
+        page = self.client.get(settings)
+        self.assertContains(page, 'href="/office/content/home/"')
+        self.assertNotContains(page, "Публичные реквизиты")
+        self.assertEqual(self.client.post(settings, {"action": "change", "version": 1}).status_code, 403)
