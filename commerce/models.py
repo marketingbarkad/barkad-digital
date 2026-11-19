@@ -44,6 +44,7 @@ class Membership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     site = models.ForeignKey(Site, on_delete=models.PROTECT)
     active = models.BooleanField(default=True)
+    finance_access = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "site"], name="unique_user_site")]
@@ -197,6 +198,41 @@ class Claim(Identified):
         constraints = [
             models.UniqueConstraint(fields=["user", "idempotency_key"], name="unique_claim_replay"),
         ]
+
+
+class AccountSnapshot(models.Model):
+    site = models.ForeignKey(Site, related_name="account_snapshots", on_delete=models.PROTECT)
+    version = models.PositiveBigIntegerField()
+    as_of = models.DateTimeField()
+    amounts = models.JSONField()
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "version"], name="unique_site_balance_version")]
+
+
+class AccountingDocument(Identified):
+    site = models.ForeignKey(Site, on_delete=models.PROTECT)
+    external_id = models.CharField(max_length=100)
+    order = models.ForeignKey(Order, null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "external_id"], name="unique_site_accounting_document")]
+
+
+class AccountingDocumentRevision(models.Model):
+    document = models.ForeignKey(AccountingDocument, related_name="revisions", on_delete=models.PROTECT)
+    version = models.PositiveBigIntegerField()
+    kind = models.CharField(max_length=20)
+    number = models.CharField(max_length=100)
+    status = models.CharField(max_length=16)
+    issued_on = models.DateField(null=True)
+    file_sha256 = models.CharField(max_length=64, blank=True)
+    payload = models.BinaryField(null=True, editable=False)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["document", "version"], name="unique_accounting_document_version")]
 
 
 class Outbox(Identified):

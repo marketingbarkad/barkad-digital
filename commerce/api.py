@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay,
-    operations, partners, pricing, redelivery, reporting, sales, site_options, staff, stock_monitor,
+    operations, partner_finance, partners, pricing, redelivery, reporting, sales, site_options, staff, stock_monitor,
 )
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
@@ -34,7 +34,7 @@ def require_csrf(request):
         raise Problem("csrf_failed", "Обновите страницу и повторите действие.", 403)
 
 
-def api(method, *, public=False, exchange=False):
+def api(method, *, public=False, exchange=False, multipart=False):
     def decorate(view):
         @csrf_exempt
         @wraps(view)
@@ -61,14 +61,19 @@ def api(method, *, public=False, exchange=False):
                     sales.require_user(user)
                 data = {}
                 if method == "POST":
-                    if request.content_type != "application/json":
-                        raise Problem("unsupported_media_type", "Ожидается application/json.", 415)
                     try:
-                        data = json.loads(request.body)
+                        if multipart:
+                            if request.content_type != "multipart/form-data":
+                                raise Problem("unsupported_media_type", "Ожидается multipart/form-data.", 415)
+                            data = request.POST
+                        else:
+                            if request.content_type != "application/json":
+                                raise Problem("unsupported_media_type", "Ожидается application/json.", 415)
+                            data = json.loads(request.body)
+                            if not isinstance(data, dict):
+                                raise bad_input("body")
                     except (ValueError, RequestDataTooBig):
                         raise bad_input("body") from None
-                    if not isinstance(data, dict):
-                        raise bad_input("body")
                 result = view(request, user, data, *args, **kwargs)
                 if isinstance(result, HttpResponse):
                     return result
@@ -332,6 +337,26 @@ def delivery_monitoring(request, user, data):
 @api("POST")
 def delivery_retry(request, user, data, delivery_id):
     return redelivery.retry(user, delivery_id, data)
+
+
+@api("GET")
+def partner_financials(request, user, data, site_id):
+    return partner_finance.overview(user, site_id, *paging(request))
+
+
+@api("GET")
+def partner_document_file(request, user, data, site_id, document_id):
+    return partner_finance.download(user, site_id, document_id)
+
+
+@api("POST", exchange=True)
+def financial_balance(request, user, data, site_id):
+    return partner_finance.import_balance(site_id, data)
+
+
+@api("POST", exchange=True, multipart=True)
+def financial_document(request, user, data, site_id):
+    return partner_finance.import_document(site_id, data, request.FILES.get("file"))
 
 
 @api("GET")

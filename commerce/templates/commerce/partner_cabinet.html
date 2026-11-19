@@ -7,6 +7,7 @@
   <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
   {% if error %}<p role="alert">{{ error }}</p><a href="{% url 'partner_cabinet' %}">Открыть кабинет</a>{% endif %}
   <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  {% if has_finance %}<p><a href="{% url 'partner_finance' %}">Финансы и документы</a></p>{% endif %}
   {% if site %}
   <section class="work-item">
     <h2>Торговая точка</h2>
