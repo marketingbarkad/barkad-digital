@@ -33,6 +33,7 @@ class CatalogProductCard extends StatelessWidget {
     required this.change,
     this.onFavorite,
     this.compact = false,
+    this.updatingCart = false,
   });
 
   final BarkadApi api;
@@ -41,6 +42,7 @@ class CatalogProductCard extends StatelessWidget {
   final ValueChanged<int> change;
   final VoidCallback? onFavorite;
   final bool compact;
+  final bool updatingCart;
 
   @override
   Widget build(BuildContext context) {
@@ -80,14 +82,17 @@ class CatalogProductCard extends StatelessWidget {
               children: [
                 IconButton(
                   tooltip: 'Уменьшить количество',
-                  onPressed: quantity == 0 ? null : () => change(-step),
+                  onPressed: updatingCart || quantity == 0
+                      ? null
+                      : () => change(-step),
                   icon: const Icon(Icons.remove_circle_outline),
                 ),
                 Text('$quantity'),
                 IconButton(
                   tooltip: 'Добавить в корзину',
-                  onPressed:
-                      quantity + step > stock ? null : () => change(step),
+                  onPressed: updatingCart || quantity + step > stock
+                      ? null
+                      : () => change(step),
                   icon: const Icon(Icons.add_circle_outline),
                 ),
                 if (onFavorite != null)

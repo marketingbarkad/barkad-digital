@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show mapEquals;
+
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'address_book.dart';
 import 'api.dart';
 import 'buyer_home.dart';
+import 'cart_storage.dart';
 import 'customer.dart';
 import 'gopay_panel.dart';
 import 'inbox.dart';
@@ -37,6 +40,64 @@ class _MarketState extends State<Market> {
   String? category;
   String deliveryAddress = '';
   int tab = 0;
+  int restoreVersion = 0;
+  bool restoringCart = false;
+
+  String? get cartKey => switch (widget.profile['account_id']) {
+        final int id => CartStorage.key(widget.api.base, id, site),
+        _ => null,
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    restoreCart();
+  }
+
+  Future<void> restoreCart() async {
+    final key = cartKey;
+    final version = ++restoreVersion;
+    if (key == null) return;
+    setState(() => restoringCart = true);
+    final lines = await CartStorage.read(key);
+    if (!mounted || version != restoreVersion) return;
+    setState(() {
+      for (final line in lines) {
+        cart[line.sku] = line.quantity;
+        products[line.sku] = {
+          'sku': line.sku,
+          'name': line.name,
+          'multiple': line.multiple
+        };
+      }
+      restoringCart = false;
+    });
+  }
+
+  Future<void> saveCart() {
+    final key = cartKey;
+    if (key == null) return Future.value();
+    return CartStorage.write(key, [
+      for (final entry in cart.entries)
+        (
+          sku: entry.key,
+          name: products[entry.key]!['name'] as String,
+          quantity: entry.value,
+          multiple: products[entry.key]!['multiple'] as int,
+        ),
+    ]);
+  }
+
+  void switchSite(String? value) {
+    if (site == value) return;
+    setState(() {
+      site = value;
+      cart.clear();
+      products.clear();
+      feed = null;
+    });
+    restoreCart();
+  }
 
   bool get buyer => widget.buyerLogout != null;
 
@@ -92,6 +153,7 @@ class _MarketState extends State<Market> {
         product: row,
         quantity: cart[row['sku']] ?? 0,
         change: (amount) => change(row, amount),
+        updatingCart: restoringCart,
         onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
         compact: compact,
       );
@@ -119,40 +181,53 @@ class _MarketState extends State<Market> {
       });
 
   void change(Json product, int delta) {
+    if (restoringCart) return;
     final sku = product['sku'] as String;
     final quantity = (cart[sku] ?? 0) + delta;
-    if (quantity > (product['available'] as int)) return;
+    if (delta > 0 &&
+        (quantity > (product['available'] as int) ||
+            quantity > CartStorage.maxQuantity ||
+            (!cart.containsKey(sku) && cart.length >= CartStorage.maxLines)))
+      return;
     setState(() {
-      products[sku] = product;
       if (quantity > 0) {
+        products[sku] = product;
         cart[sku] = quantity;
       } else {
+        products.remove(sku);
         cart.remove(sku);
       }
     });
+    saveCart();
   }
 
   Future<void> checkout() async {
-    final submitted = await Navigator.of(context).push<bool>(MaterialPageRoute(
+    final checkoutSite = site;
+    final submittedCart = Map.of(cart);
+    final submittedProducts = Map.of(products);
+    await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => CheckoutScreen(
         api: widget.api,
-        site: site,
-        cart: Map.of(cart),
-        products: Map.of(products),
+        site: checkoutSite,
+        cart: submittedCart,
+        products: submittedProducts,
         initialAddress: deliveryAddress,
         initialContact: (widget.profile['username'] as String? ?? '')
             .replaceFirst(RegExp(r'^customer:'), ''),
+        onAccepted: () async {
+          if (!mounted ||
+              site != checkoutSite ||
+              !mapEquals(cart, submittedCart)) return;
+          setState(() {
+            cart.clear();
+            products.clear();
+            feed = null;
+            homeCatalog = null;
+          });
+          await saveCart();
+        },
       ),
     ));
-    if (!mounted || submitted != true) return;
-    setState(() {
-      cart.clear();
-      products.clear();
-      feed = null;
-      if (buyer) {
-        homeCatalog = null;
-      }
-    });
   }
 
   Future<void> history() async {
@@ -169,6 +244,8 @@ class _MarketState extends State<Market> {
     }
     setState(() {
       site = target;
+      restoreVersion++;
+      restoringCart = false;
       if (buyer) tab = 2;
       cart.clear();
       products.clear();
@@ -179,6 +256,7 @@ class _MarketState extends State<Market> {
       }
       feed = null;
     });
+    await saveCart();
   }
 
   @override
@@ -189,7 +267,7 @@ class _MarketState extends State<Market> {
 
   @override
   Widget build(BuildContext context) {
-    if (!buyer) return catalogPane();
+    if (!buyer) return tab == 2 ? cartPane() : catalogPane();
     return Scaffold(
       appBar: AppBar(
         title: const Text('BARKAD',
@@ -257,17 +335,39 @@ class _MarketState extends State<Market> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (!buyer)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => tab = 1),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('К оптовому каталогу'),
+            ),
+          ),
         Text('Корзина (${cart.length})', style: theme.textTheme.headlineSmall),
         const SizedBox(height: 10),
-        if (cart.isEmpty) ...[
+        if (restoringCart)
+          const LinearProgressIndicator()
+        else if (cart.isEmpty) ...[
           const Text('Корзина пуста.'),
           const SizedBox(height: 16),
           OutlinedButton(
               onPressed: () => openCatalog(null),
               child: const Text('Перейти в каталог')),
         ] else ...[
-          for (final sku in cart.keys)
-            productCard(products[sku]!, compact: true),
+          for (final entry in cart.entries)
+            if (products[entry.key]!['unit_price_minor'] is int)
+              productCard(products[entry.key]!, compact: true)
+            else
+              ListTile(
+                title: Text(products[entry.key]!['name'] as String),
+                subtitle: Text('Количество: ${entry.value} · цена при расчёте'),
+                trailing: IconButton(
+                  tooltip: 'Убрать товар',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => change(products[entry.key]!, -entry.value),
+                ),
+              ),
           FilledButton(
               onPressed: checkout, child: const Text('Оформить заказ')),
         ],
@@ -328,11 +428,7 @@ class _MarketState extends State<Market> {
                 DropdownButton<String>(
                   value: site,
                   isExpanded: true,
-                  onChanged: (value) => setState(() {
-                    site = value;
-                    cart.clear();
-                    feed = null;
-                  }),
+                  onChanged: switchSite,
                   items: [
                     for (final outlet in sites)
                       DropdownMenuItem(
@@ -423,7 +519,9 @@ class _MarketState extends State<Market> {
                   child: const Text('Новости и рецепты'),
                 ),
                 FilledButton(
-                  onPressed: cart.isEmpty ? null : checkout,
+                  onPressed: restoringCart || cart.isEmpty
+                      ? null
+                      : () => setState(() => tab = 2),
                   child: Text('Корзина (${cart.length})'),
                 ),
               ],
@@ -446,6 +544,7 @@ class CheckoutScreen extends StatefulWidget {
   final Map<String, Json> products;
   final String initialContact;
   final String initialAddress;
+  final Future<void> Function()? onAccepted;
 
   const CheckoutScreen({
     super.key,
@@ -455,6 +554,7 @@ class CheckoutScreen extends StatefulWidget {
     required this.products,
     required this.initialContact,
     this.initialAddress = '',
+    this.onAccepted,
   });
 
   @override
@@ -639,6 +739,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'payment_method': paymentMethod,
           };
         }
+        final onAccepted = widget.onAccepted;
         final Json order;
         try {
           order = await widget.api.post('/orders', pending!, key: key);
@@ -649,6 +750,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           }
           rethrow;
         }
+        await onAccepted?.call();
         if (!mounted) return;
         pending = null;
         await showDialog<void>(
