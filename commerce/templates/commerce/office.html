@@ -37,7 +37,9 @@
     <small>Период определяется по дате создания заказа, время Бишкека.</small>
   </section>
   {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<p><a href="{% url 'content_office' %}">Контент и сайт</a></p>{% endif %}
-  {% if role == 'manager' %}<p><a href="{% url 'partner_office' %}">Заявки партнёров</a></p>{% endif %}
+  {% if role == 'manager' %}
+  <p><a href="{% url 'partner_office' %}">Заявки партнёров</a> · <a href="{% url 'support_office' %}">Претензии и отмены</a></p>
+  {% elif role == 'warehouse' %}<p><a href="{% url 'return_office' %}">Возвраты на склад</a></p>{% endif %}
   <div id="office-filter" data-query="{{ export_query }}"></div>
   {% if role != 'director' %}
   <h2>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h2>

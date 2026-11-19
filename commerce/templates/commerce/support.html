@@ -1,0 +1,43 @@
+{% extends "commerce/base.html" %}
+{% block title %}Претензии и отмены · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Претензии и отмены</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <h2>Претензии</h2>
+  {% for row in claims %}
+  <article class="work-item">
+    <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
+    <p>{{ row.reason }} · {{ row.status }}</p>
+    {% if row.status == 'open' or row.status == 'reviewing' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
+      <input type="hidden" name="flow" value="claim">
+      <label>Решение <select name="action">
+        {% if row.status == 'open' %}<option value="review">Взять на рассмотрение</option>{% else %}<option value="accept">Одобрить претензию</option>{% endif %}
+        <option value="reject">Отклонить</option></select></label>
+      <label>Обоснование для клиента <input name="reason" maxlength="400" required></label>
+      <button>Сохранить решение</button>
+    </form>
+    {% endif %}
+  </article>
+  {% empty %}<p>Претензий пока нет.</p>{% endfor %}
+  <h2>Запросы на отмену</h2>
+  {% for row in cancellations %}
+  <article class="work-item">
+    <p>Заказ {{ row.order_id }} · {{ row.status }}</p>
+    <p>{{ row.reason }}</p>
+    {% if row.status == 'pending_review' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
+      <input type="hidden" name="flow" value="cancellation">
+      <label>Решение <select name="action"><option value="external">Передать на сверку исполнения</option><option value="reject">Отклонить</option></select></label>
+      <label>Обоснование для клиента <input name="reason" maxlength="400" required></label>
+      <button>Сохранить решение</button>
+    </form>
+    {% endif %}
+  </article>
+  {% empty %}<p>Запросов пока нет.</p>{% endfor %}
+</main>
+{% endblock %}

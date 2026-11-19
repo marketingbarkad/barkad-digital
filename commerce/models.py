@@ -326,3 +326,39 @@ class NotificationReceipt(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["event", "user"], name="unique_inbox_receipt")]
+
+
+class CustomerProfile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="customer_profile")
+    name = models.CharField(max_length=120, blank=True)
+    language = models.CharField(max_length=2, choices=ContentPage.Language.choices, default=ContentPage.Language.RUSSIAN)
+    marketing_opt_in = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+
+class MarketingConsent(models.Model):
+    profile = models.ForeignKey(CustomerProfile, related_name="consents", on_delete=models.CASCADE)
+    allowed = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class SavedAddress(Identified):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    label = models.CharField(max_length=80)
+    address = models.CharField(max_length=400)
+    is_default = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user"], condition=models.Q(is_default=True, active=True),
+                                               name="unique_default_address")]
+
+
+class Favorite(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    product = models.ForeignKey(Product, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "product"], name="unique_customer_favorite")]

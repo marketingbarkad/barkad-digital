@@ -1,0 +1,32 @@
+{% extends "commerce/base.html" %}
+{% block title %}Возвраты на склад · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Возвраты на склад</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% for row in tasks %}
+  <section class="work-item">
+    <h2>Возврат по заказу {{ row.delivery.order_id }}</h2>
+    <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision }}{% endif %}</p>
+    {% if row.received_at %}<p>Принято {{ row.received_at|date:"d.m.Y H:i" }} · {% for sku, qty in row.actual_lines.items %}{{ sku }} × {{ qty }} {% endfor %}</p>{% endif %}
+    {% if role == 'warehouse' and row.status == 'expected' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
+      {% for sku, qty in row.expected %}<label>{{ sku }} · ожидается {{ qty }}
+        <input name="quantity" type="number" value="{{ qty }}" min="0" max="{{ qty }}" required></label>{% endfor %}
+      <label>Причина расхождения <input name="reason" maxlength="400"></label>
+      <button>Принять на склад</button>
+    </form>
+    {% elif role == 'quality' and row.status == 'received' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
+      <label>Решение <select name="decision">{% for value,label in decisions %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+      <label>Причина <input name="reason" maxlength="400" required></label>
+      <button>Зафиксировать оценку качества</button>
+    </form>
+    {% endif %}
+  </section>
+  {% empty %}<p>Возвратов пока нет.</p>{% endfor %}
+</main>
+{% endblock %}

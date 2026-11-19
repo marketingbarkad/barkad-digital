@@ -28,6 +28,8 @@ def storefront(request):
 @ensure_csrf_cookie
 def office(request):
     role = staff_role(request.user)
+    if role == "quality":
+        return redirect("return_office")
     if role not in reporting.REPORT_ROLES:
         if request.user.has_perm("commerce.change_contentpage") or request.user.has_perm("commerce.publish_contentpage"):
             return redirect("content_office")

@@ -1,0 +1,81 @@
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from . import claims, operations
+from .access import staff_role
+from .contracts import Problem, bad_input, identity, missing
+from .fulfillment import require_role
+
+
+def submission(request):
+    data = request.POST.dict()
+    row_id = identity(data.get("id"))
+    try:
+        data["version"] = int(data.get("version", ""))
+    except ValueError:
+        raise bad_input("version") from None
+    return row_id, data
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def returns(request):
+    tasks = []
+    error, status = "", 200
+    role = staff_role(request.user)
+    try:
+        rows = operations.return_tasks(request.user)
+        if request.method == "POST":
+            row_id, data = submission(request)
+            if role == "warehouse":
+                row = rows.filter(pk=row_id).first()
+                if row is None:
+                    raise missing()
+                try:
+                    quantities = list(map(int, request.POST.getlist("quantity")))
+                    data["actual_lines"] = [{"sku": sku, "quantity": qty}
+                                            for sku, qty in zip(sorted(row.expected_lines), quantities, strict=True)]
+                except ValueError:
+                    raise bad_input("actual_lines") from None
+                operations.receive_return(request.user, row_id, data)
+            else:
+                operations.assess_return(request.user, row_id, data)
+            return redirect("return_office")
+        tasks = list(rows[:60])
+        for task in tasks:
+            task.expected = sorted(task.expected_lines.items())
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    return render(request, "commerce/returns.html", {
+        "error": error, "tasks": tasks, "role": role, "decisions": operations.RETURN_DECISIONS.items(),
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def support(request):
+    claim_rows, cancellation_rows = [], []
+    error, status = "", 200
+    try:
+        require_role(request.user, "manager")
+        if request.method == "POST":
+            row_id, data = submission(request)
+            flow = data.get("flow")
+            if flow == "claim":
+                claims.decide_claim(request.user, row_id, data)
+            elif flow == "cancellation":
+                operations.decide_cancellation(request.user, row_id, data)
+            else:
+                raise bad_input("flow")
+            return redirect("support_office")
+        claim_rows = list(claims.visible_claims(request.user)[:60])
+        cancellation_rows = list(operations.cancellations(request.user)[:60])
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    return render(request, "commerce/support.html", {
+        "error": error, "claims": claim_rows, "cancellations": cancellation_rows,
+    }, status=status)

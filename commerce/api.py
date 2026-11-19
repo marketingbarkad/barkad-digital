@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, claims, content, fulfillment, operations, partners, reporting, sales
+from . import access, account, claims, content, fulfillment, operations, partners, reporting, sales
 from .contracts import Problem, bad_input, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
@@ -123,6 +123,59 @@ def verify(request, user, data):
 @api("GET")
 def me(request, user, data):
     return access.context(user)
+
+
+@api("GET")
+def profile_read(request, user, data):
+    return account.profile(user)
+
+
+@api("POST")
+def profile_write(request, user, data):
+    return account.update_profile(user, data)
+
+
+@csrf_exempt
+def profile_collection(request):
+    endpoint = profile_write if request.method == "POST" else profile_read
+    return endpoint(request)
+
+
+@api("GET")
+def address_list(request, user, data):
+    return listing(request, account.address_queryset(user), account.address_view)
+
+
+@api("POST")
+def address_write(request, user, data, address_id=None):
+    return account.address_write(user, data, address_id)
+
+
+@api("POST")
+def address_archive(request, user, data, address_id):
+    return account.address_write(user, data, address_id, archive=True)
+
+
+@csrf_exempt
+def address_collection(request):
+    endpoint = address_write if request.method == "POST" else address_list
+    return endpoint(request)
+
+
+@api("GET")
+def favorite_list(request, user, data):
+    return account.favorite_feed(user, *paging(request))
+
+
+@api("POST")
+def favorite_write(request, user, data):
+    return account.favorite_write(user, data)
+
+
+@csrf_exempt
+def favorite_collection(request):
+    endpoint = favorite_write if request.method == "POST" else favorite_list
+    return endpoint(request)
 
 
 @api("POST")
