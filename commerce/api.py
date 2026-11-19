@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, fulfillment, operations, partners, pricing, reporting, sales
+from . import access, account, claims, content, fulfillment, operations, partners, pricing, reporting, sales, staff
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
@@ -123,6 +123,36 @@ def verify(request, user, data):
 @api("GET")
 def me(request, user, data):
     return access.context(user)
+
+
+@api("GET")
+def staff_list(request, user, data):
+    return listing(request, staff.staff_list(user), staff.staff_view)
+
+
+@api("GET")
+def staff_detail(request, user, data, employee):
+    return staff.staff_detail(user, employee)
+
+
+@api("POST")
+def staff_invite(request, user, data):
+    return staff.invite(user, data)
+
+
+@api("POST", public=True)
+def staff_activate(request, user, data):
+    return staff.activate(data)
+
+
+@api("POST")
+def staff_deactivate(request, user, data, employee):
+    return staff.change_access(user, employee, data)
+
+
+@api("POST")
+def staff_reinvite(request, user, data, employee):
+    return staff.change_access(user, employee, data, reinvite=True)
 
 
 @api("GET")

@@ -57,6 +57,12 @@ class StaffProfile(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="staff_profile")
     role = models.CharField(max_length=24, choices=Role.choices)
+    display_name = models.CharField(max_length=160, blank=True)
+    lifecycle = models.CharField(max_length=16, blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        permissions = [("manage_staffprofile", "Can manage operational staff accounts")]
 
 
 class Product(Identified):
@@ -420,4 +426,22 @@ class PromoRedemption(models.Model):
     order = models.OneToOneField(Order, on_delete=models.PROTECT)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     discount_minor = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class StaffInvitation(models.Model):
+    profile = models.ForeignKey(StaffProfile, related_name="invitations", on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True)
+    revoked = models.BooleanField(default=False)
+
+
+class StaffChange(models.Model):
+    profile = models.ForeignKey(StaffProfile, related_name="changes", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=16)
+    previous = models.CharField(max_length=16, blank=True)
+    current = models.CharField(max_length=16)
+    reason = models.CharField(max_length=400, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -1,0 +1,42 @@
+{% extends "commerce/base.html" %}
+{% block title %}Сотрудники и доступы · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Сотрудники и доступы</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if invitation %}
+    <section class="work-item" role="status">
+      <h2>Приглашение для {{ invitation.username }}</h2>
+      <p>Передайте код сотруднику по защищённому каналу. Код действует 24 часа и показан один раз.</p>
+      <p><code>{{ invitation.activation_code }}</code></p>
+      <p><a href="{% url 'staff_activation' %}">Страница активации</a></p>
+    </section>
+  {% endif %}
+  {% if can_manage %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<input type="hidden" name="action" value="invite">
+    <h2>Приглашение сотрудника</h2>
+    <label>Логин <input name="username" maxlength="150" required></label>
+    <label>Имя <input name="name" maxlength="160" required></label>
+    <label>Роль <select name="role">{% for value,label in roles %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+    <label>Основание <input name="reason" maxlength="400" required></label>
+    <button>Создать приглашение</button>
+  </form>
+  {% for row in rows %}
+  <section class="work-item">
+    <h2>{{ row.name|default:row.username }}</h2>
+    <p>{{ row.username }} · {{ row.role }} · {{ row.status }}</p>
+    {% if row.id != request.user.pk %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="employee" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">
+      <label>Основание <input name="reason" maxlength="400" required></label>
+      {% if row.status != 'inactive' %}<button name="action" value="deactivate">Отключить доступ</button>{% endif %}
+      {% if row.status != 'active' %}<button name="action" value="reinvite">Выдать новый код</button>{% endif %}
+    </form>
+    {% endif %}
+  </section>
+  {% empty %}<p>Сотрудников пока нет.</p>{% endfor %}
+  {% endif %}
+</main>
+{% endblock %}

@@ -31,6 +31,8 @@ def office(request):
     if role == "quality":
         return redirect("return_office")
     if role not in reporting.REPORT_ROLES:
+        if request.user.has_perm("commerce.manage_staffprofile"):
+            return redirect("staff_office")
         if request.user.has_perm("commerce.change_contentpage") or request.user.has_perm("commerce.publish_contentpage"):
             return redirect("content_office")
         return HttpResponseForbidden("Рабочее место доступно только уполномоченным сотрудникам.")

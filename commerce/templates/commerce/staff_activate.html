@@ -1,0 +1,19 @@
+{% extends "commerce/base.html" %}
+{% block title %}Активация сотрудника · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Активация сотрудника</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if activated %}
+    <p role="status">Аккаунт {{ activated.username }} активирован. Войдите со своим паролем.</p>
+  {% else %}
+    <form method="post" class="work-item">
+      {% csrf_token %}
+      <label>Код приглашения <input name="code" autocomplete="off" maxlength="64" required></label>
+      <label>Новый пароль <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="300" required></label>
+      <button>Активировать аккаунт</button>
+    </form>
+  {% endif %}
+</main>
+{% endblock %}

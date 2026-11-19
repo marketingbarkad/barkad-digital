@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, business_web, operations_web, web
+from commerce import api, business_web, operations_web, staff_web, web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -13,6 +13,8 @@ urlpatterns = [
     path("office/partners/", business_web.office, name="partner_office"),
     path("office/returns/", operations_web.returns, name="return_office"),
     path("office/support/", operations_web.support, name="support_office"),
+    path("office/staff/", staff_web.office, name="staff_office"),
+    path("staff/activate/", staff_web.activation, name="staff_activation"),
     path("business/", business_web.apply, name="partner_apply"),
     path("business/sign-in/", business_web.sign_in, name="partner_login"),
     path("business/sign-out/", business_web.sign_out, name="partner_logout"),
@@ -27,6 +29,12 @@ urlpatterns = [
     path("api/v1/auth/verify", api.verify),
     path("api/v1/auth/logout", api.logout),
     path("api/v1/me/contexts", api.me),
+    path("api/v1/staff", api.staff_list),
+    path("api/v1/staff/invitations", api.staff_invite),
+    path("api/v1/staff/activate", api.staff_activate),
+    path("api/v1/staff/<int:employee>", api.staff_detail),
+    path("api/v1/staff/<int:employee>/deactivate", api.staff_deactivate),
+    path("api/v1/staff/<int:employee>/reinvite", api.staff_reinvite),
     path("api/v1/me/profile", api.profile_collection),
     path("api/v1/me/addresses", api.address_collection),
     path("api/v1/me/addresses/<uuid:address_id>", api.address_write),
