@@ -128,6 +128,21 @@ def sales_order(request, order_id):
                 data["version"] = int(data.get("version", ""))
             except ValueError:
                 raise bad_input("version") from None
+            if data.get("flow") == "composition":
+                skus = request.POST.getlist("sku")
+                amounts = request.POST.getlist("quantity")
+                if len(skus) != len(amounts) or len(skus) > 50:
+                    raise bad_input("lines")
+                new_sku = data.get("new_sku", "").strip()
+                if new_sku or data.get("new_quantity"):
+                    skus.append(new_sku)
+                    amounts.append(data.get("new_quantity", ""))
+                try:
+                    counts = [int(value) for value in amounts]
+                except ValueError:
+                    raise bad_input("lines") from None
+                data = {"version": data["version"], "reason": data.get("reason"),
+                        "lines": [{"sku": sku, "quantity": count} for sku, count in zip(skus, counts) if count != 0]}
             order_corrections.amend(request.user, order_id, data)
             return redirect("sales_order", order_id=order_id)
         record = order_corrections.details(request.user, order_id)

@@ -48,7 +48,7 @@ def listed_windows(user, site):
     ).order_by("starts_at", "pk")
 
 
-def select_window(user, site, supplied, subtotal, *, address, lock):
+def select_window(user, site, supplied, subtotal, *, address, lock, current_order=None):
     if supplied is None:
         if settings.BARKAD_REQUIRE_DELIVERY_ZONE:
             raise Problem("delivery_zone_required", "Выберите интервал с доступной зоной доставки.", 409)
@@ -63,7 +63,10 @@ def select_window(user, site, supplied, subtotal, *, address, lock):
     if window is None or window.starts_at <= timezone.now():
         raise Problem("delivery_unavailable", "Интервал доставки недоступен.", 409)
     zone = delivery_zones.check_window_address(window, address, lock=lock)
-    occupied = booked_orders().filter(delivery_window=window).count()
+    reservations = booked_orders().filter(delivery_window=window)
+    if current_order is not None:
+        reservations = reservations.exclude(pk=current_order.pk)
+    occupied = reservations.count()
     if occupied >= window.capacity:
         raise Problem("delivery_full", "На этот интервал больше нет мест.", 409)
     if subtotal < window.minimum_minor:
@@ -100,8 +103,9 @@ def select_promo(user, site, code, lines, products, subtotal, *, lock):
     return promo, discount
 
 
-def terms_for(user, site, lines, products, subtotal, code, window_id, *, address=None, lock=False):
-    window, delivery = select_window(user, site, window_id, subtotal, address=address, lock=lock)
+def terms_for(user, site, lines, products, subtotal, code, window_id, *, address=None, lock=False, current_order=None):
+    window, delivery = select_window(user, site, window_id, subtotal, address=address, lock=lock,
+                                     current_order=current_order)
     promo, discount = select_promo(user, site, code, lines, products, subtotal, lock=lock)
     fee = window.fee_minor if window else 0
     return window, promo, {

@@ -33,9 +33,11 @@ def scoped_site(user, value):
     return membership.site
 
 
-def available_for(products):
-    holds = dict(OrderLine.objects.filter(product_id__in=[p.pk for p in products], held=True)
-                 .values("product_id").annotate(total=Sum("quantity")).values_list("product_id", "total"))
+def available_for(products, *, current_order=None):
+    reservations = OrderLine.objects.filter(product_id__in=[p.pk for p in products], held=True)
+    if current_order is not None:
+        reservations = reservations.exclude(order=current_order)
+    holds = dict(reservations.values("product_id").annotate(total=Sum("quantity")).values_list("product_id", "total"))
     return {p.pk: max(0, p.available - holds.get(p.pk, 0)) for p in products}
 
 
@@ -101,11 +103,15 @@ def requested_lines(data):
     return result
 
 
-def calculate(quantities, site, *, lock=False):
-    products = Product.objects.filter(active=True, sku__in=quantities).order_by("pk")
+def calculate(quantities, site, *, lock=False, current_order=None):
+    requested = Q(active=True, sku__in=quantities)
+    # Old and new reservations must be changed while holding the same product locks as checkout.
+    if current_order is not None:
+        requested |= Q(pk__in=current_order.lines.values("product_id"))
+    products = Product.objects.filter(requested).order_by("pk")
     if lock:
         products = products.select_for_update()
-    products = list(products)
+    products = [product for product in products if product.active and product.sku in quantities]
     if len(products) != len(quantities):
         absent = sorted(set(quantities) - {p.sku for p in products})
         raise Problem("product_unavailable", "Товар снят с продажи.", 409, field_errors={"lines": absent})
@@ -113,7 +119,7 @@ def calculate(quantities, site, *, lock=False):
     if lock and prices is not None:
         prices = prices.select_for_update()
     price_map = {} if prices is None else {row.product_id: row for row in prices}
-    stock = available_for(products)
+    stock = available_for(products, current_order=current_order)
     lines = []
     for product in products:
         quantity = quantities[product.sku]

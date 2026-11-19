@@ -21,6 +21,24 @@
     <button>Сохранить уточнение</button>
   </form>
   {% endif %}
+  {% if record.can_change_lines %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <input name="version" type="hidden" value="{{ record.version }}">
+    <h2>Изменить состав</h2>
+    <p>Укажите 0, чтобы убрать позицию. При сохранении сервер проверит актуальные цены и остатки.</p>
+    {% for item in record.lines %}
+    <input name="sku" type="hidden" value="{{ item.sku }}">
+    <label>{{ item.name }} · {{ item.sku }}
+      <input name="quantity" type="number" min="0" max="10000" value="{{ item.quantity }}" required>
+    </label>
+    {% endfor %}
+    <label>Артикул нового товара <input name="new_sku" maxlength="64"></label>
+    <label>Количество нового товара <input name="new_quantity" type="number" min="1" max="10000"></label>
+    <label>Причина <input name="reason" maxlength="400" required></label>
+    <button name="flow" value="composition">Пересчитать и сохранить состав</button>
+  </form>
+  {% endif %}
   <section class="work-item">
     <h2>История уточнений</h2>
     {% for row in record.corrections %}
@@ -29,6 +47,15 @@
       <p>{{ row.created_at|date:"d.m.Y H:i" }} · {{ row.reason }}</p>
       {% if row.before.address != row.after.address %}<p>Адрес: {{ row.before.address }} → {{ row.after.address }}</p>{% endif %}
       {% if row.before.comment != row.after.comment %}<p>Комментарий: {{ row.before.comment|default:"—" }} → {{ row.after.comment|default:"—" }}</p>{% endif %}
+      {% if row.after.lines %}
+      <details>
+        <summary>Состав и сумма заказа</summary>
+        <h4>До изменения · {{ row.before.total_minor }} тыйын</h4>
+        <ul>{% for line in row.before.lines %}<li>{{ line.name }} × {{ line.quantity }} · {{ line.unit_price_minor }} тыйын за единицу</li>{% endfor %}</ul>
+        <h4>После изменения · {{ row.after.total_minor }} тыйын</h4>
+        <ul>{% for line in row.after.lines %}<li>{{ line.name }} × {{ line.quantity }} · {{ line.unit_price_minor }} тыйын за единицу</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
     </article>
     {% empty %}<p>Уточнений пока нет.</p>{% endfor %}
   </section>
