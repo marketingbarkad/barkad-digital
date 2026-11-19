@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
@@ -37,7 +38,8 @@ def order_action(user, order_id, data):
 
 
 PICKING_LABELS = {"pending": "Ожидает сборки", "working": "В работе", "ready": "Готово",
-                  "handed_off": "Передано", "discrepancy": "Расхождение"}
+                  "handed_off": "Передано", "discrepancy": "Расхождение",
+                  "quality_pending": "На проверке качества"}
 DELIVERY_ACTIONS = {
     "assigned": ("collect",),
     "collected": ("depart",),
@@ -47,7 +49,7 @@ DELIVERY_STATES = {"collect": "collected", "depart": "in_transit", "deliver": "d
                    "partial": "partial", "fail": "failed"}
 
 
-def confirmed_quantities(order, data):
+def counted_quantities(order, data):
     expected = dict(order.lines.values_list("sku", "quantity"))
     rows = data.get("actual_lines")
     if not isinstance(rows, list) or len(rows) != len(expected):
@@ -60,6 +62,11 @@ def confirmed_quantities(order, data):
         if sku not in expected or sku in actual:
             raise bad_input("actual_lines")
         actual[sku] = natural(row, "quantity", 0, expected[sku])
+    return actual, expected
+
+
+def confirmed_quantities(order, data):
+    actual, expected = counted_quantities(order, data)
     if actual == expected:
         raise bad_input("actual_lines")
     return actual
@@ -68,13 +75,44 @@ def confirmed_quantities(order, data):
 def picking_view(task):
     return {"id": str(task.pk), "order_id": str(task.order_id), "status": task.status,
             "status_label": PICKING_LABELS[task.status], "version": task.version, "actual_lines": task.actual_lines,
+            "assignee_id": task.assignee_id, "quality_required": task.quality_required,
             "lines": list(task.order.lines.order_by("sku").values("sku", "name", "quantity", "unit"))}
+
+
+def visible_picking(user):
+    require_role(user, "warehouse")
+    return Picking.objects.filter(Q(assignee__isnull=True) | Q(assignee=user))
+
+
+@transaction.atomic
+def assign_picking(user, order_id, data):
+    require_role(user, "warehouse")
+    assignee = natural(data, "assignee_id")
+    dispatch = user.has_perm("commerce.dispatch_picking")
+    if assignee != user.pk and not dispatch:
+        raise forbidden()
+    row = Picking.objects.select_for_update().filter(order_id=order_id).first()
+    if row is None or not dispatch and row.assignee_id not in (None, user.pk):
+        raise missing()
+    check_version(row, data)
+    if row.status != "pending":
+        raise conflict("Назначение меняется до начала сборки.")
+    if not get_user_model().objects.filter(pk=assignee, is_active=True, staff_profile__role="warehouse").exists():
+        raise bad_input("assignee_id")
+    gated = data.get("quality_required", False)
+    if type(gated) is not bool or (row.quality_required and not gated and not dispatch):
+        raise bad_input("quality_required")
+    previous = row.assignee_id
+    row.assignee_id, row.quality_required = assignee, gated
+    row.version += 1
+    row.save(update_fields=("assignee", "quality_required", "version"))
+    audit(row.order, user, "picking_assign", str(previous or ""), str(assignee))
+    return picking_view(row)
 
 
 @transaction.atomic
 def picking_action(user, order_id, data):
-    require_role(user, "warehouse")
-    task = Picking.objects.select_for_update().filter(order_id=identity(order_id)).first()
+    task = visible_picking(user).select_for_update().filter(order_id=identity(order_id)).first()
     if task is None:
         raise missing()
     check_version(task, data)
@@ -82,19 +120,52 @@ def picking_action(user, order_id, data):
     transitions = {
         ("pending", "start"): "working", ("working", "ready"): "ready",
         ("working", "discrepancy"): "discrepancy",
+        ("working", "submit"): "ready", ("discrepancy", "reopen"): "working",
     }
     status = transitions.get((task.status, action))
     if status is None:
         raise conflict("Действие недоступно для текущего состояния сборки.")
     reason = ""
+    if action == "ready" and (task.assignee_id or task.quality_required):
+        raise conflict("Сначала подтвердите количество по всем строкам.")
     if action == "discrepancy":
         task.actual_lines = confirmed_quantities(task.order, data)
         reason = text_field(data, "reason", 400)
+    if action == "reopen":
+        reason = text_field(data, "reason", 400)
+    if action == "submit":
+        actual, expected = counted_quantities(task.order, data)
+        task.actual_lines = actual
+        if actual != expected:
+            status = "discrepancy"
+            reason = text_field(data, "reason", 400)
+        elif task.quality_required:
+            status = "quality_pending"
     previous = task.status
     task.status = status
     task.version += 1
     task.save(update_fields=("status", "version", "actual_lines"))
     audit(task.order, user, "picking_" + action, previous, status, reason)
+    return picking_view(task)
+
+
+@transaction.atomic
+def inspect_picking(user, order_id, data):
+    require_role(user, "quality")
+    task = Picking.objects.select_for_update().filter(order_id=order_id).first()
+    if task is None:
+        raise missing()
+    check_version(task, data)
+    if task.status != "quality_pending":
+        raise conflict("Задание не ожидает проверки качества.")
+    decision = text_field(data, "decision", 16)
+    if decision not in {"accept", "reject"}:
+        raise bad_input("decision")
+    reason = text_field(data, "reason", 400)
+    task.status = "ready" if decision == "accept" else "discrepancy"
+    task.version += 1
+    task.save(update_fields=("status", "version"))
+    audit(task.order, user, "picking_quality", "quality_pending", task.status, reason)
     return picking_view(task)
 
 
@@ -106,6 +177,9 @@ def delivery_view(delivery):
         "actions": [action for action in DELIVERY_ACTIONS.get(delivery.status, ())
                     if action != "partial" or order.site_id],
         "actual_lines": delivery.actual_lines,
+        "plan_id": str(delivery.plan_id) if delivery.plan_id else None,
+        "position": delivery.position,
+        "plan_name": delivery.plan.name if delivery.plan_id else None,
         "lines": list(order.lines.order_by("sku").values("sku", "name", "quantity", "unit")),
     }
 
@@ -146,6 +220,8 @@ def reassign(user, delivery_id, data):
     check_version(delivery, data)
     if delivery.status != "assigned":
         raise conflict("Переназначение доступно до получения товара со склада.")
+    if delivery.plan_id:
+        raise conflict("Измените исполнителя всего маршрута.")
     reason = text_field(data, "reason", 320)
     old_id = delivery.assignee_id
     delivery.assignee = eligible_assignee(delivery.order, natural(data, "assignee_id"))

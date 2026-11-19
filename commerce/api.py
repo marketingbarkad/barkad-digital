@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, crm, exchange, fulfillment, operations, partners, pricing, reporting, sales, staff
+from . import access, account, claims, content, crm, dispatch, exchange, fulfillment, operations, partners, pricing, reporting, sales, staff
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
 
@@ -477,8 +477,7 @@ def claim_collection(request):
 
 @api("GET")
 def picking(request, user, data):
-    fulfillment.require_role(user, "warehouse")
-    queryset = Picking.objects.select_related("order").order_by("order__created_at", "pk")
+    queryset = fulfillment.visible_picking(user).select_related("order").order_by("order__created_at", "pk")
     return listing(request, queryset, fulfillment.picking_view)
 
 
@@ -488,13 +487,56 @@ def picking_action(request, user, data, order_id):
 
 
 @api("POST")
+def picking_assign(request, user, data, order_id):
+    return fulfillment.assign_picking(user, order_id, data)
+
+
+@api("POST")
+def picking_inspect(request, user, data, order_id):
+    return fulfillment.inspect_picking(user, order_id, data)
+
+
+@api("POST")
 def route(request, user, data):
     return fulfillment.create_delivery(user, data), 201
 
 
 @api("GET")
+def plan_list(request, user, data):
+    return listing(request, dispatch.visible_plans(user), lambda row: dispatch.plan_view(row, include_stops=False))
+
+
+@api("POST")
+def plan_create(request, user, data):
+    return dispatch.create(user, data)
+
+
+@csrf_exempt
+def plan_collection(request):
+    endpoint = plan_create if request.method == "POST" else plan_list
+    return endpoint(request)
+
+
+@api("GET")
+def plan_detail(request, user, data, plan_id):
+    return dispatch.plan_detail(user, plan_id)
+
+
+@api("POST")
+def plan_reorder(request, user, data, plan_id):
+    return dispatch.change(user, plan_id, data)
+
+
+@api("POST")
+def plan_reassign(request, user, data, plan_id):
+    return dispatch.change(user, plan_id, data, reassign=True)
+
+
+@api("GET")
 def deliveries(request, user, data):
-    queryset = fulfillment.own_deliveries(user).select_related("order").order_by("-created_at", "pk")
+    queryset = fulfillment.own_deliveries(user).select_related("order", "plan").order_by(
+        "-plan__day", "plan_id", "position", "-created_at", "pk",
+    )
     return listing(request, queryset, fulfillment.delivery_view)
 
 

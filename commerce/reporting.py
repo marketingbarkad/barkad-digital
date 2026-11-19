@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .access import staff_role
 from .contracts import Problem, bad_input, missing, text_field
-from .fulfillment import require_role
+from .fulfillment import require_role, visible_picking
 from .models import Delivery, Order, Picking, ReportPreset
 
 
@@ -82,7 +82,7 @@ def dashboard(user, params):
         metrics = rows.aggregate(orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0))
         source = "digital_orders"
     elif role == "warehouse":
-        rows = period.filter(Picking.objects.all(), "order__")
+        rows = period.filter(visible_picking(user), "order__")
         metrics = {"picking_tasks": rows.count()}
         source = "picking_tasks"
     else:

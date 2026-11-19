@@ -138,6 +138,23 @@ class Picking(Identified):
     status = models.CharField(max_length=24, default="pending")
     version = models.PositiveIntegerField(default=1)
     actual_lines = models.JSONField(default=dict, blank=True)
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
+    quality_required = models.BooleanField(default=False)
+
+    class Meta:
+        permissions = [("dispatch_picking", "Can assign picking to another employee")]
+
+
+class DeliveryPlan(Identified):
+    name = models.CharField(max_length=160)
+    day = models.DateField()
+    shift = models.CharField(max_length=80)
+    vehicle = models.CharField(max_length=80)
+    channel = models.CharField(max_length=3)
+    capacity = models.PositiveIntegerField()
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class Delivery(Identified):
@@ -147,6 +164,11 @@ class Delivery(Identified):
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     actual_lines = models.JSONField(default=dict, blank=True)
+    plan = models.ForeignKey(DeliveryPlan, related_name="stops", null=True, blank=True, on_delete=models.PROTECT)
+    position = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["plan", "position"], name="unique_plan_stop_position")]
 
 
 class Claim(Identified):
