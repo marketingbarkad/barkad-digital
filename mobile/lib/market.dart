@@ -318,6 +318,7 @@ class CheckoutScreen extends StatefulWidget {
 class _CheckoutScreenState extends State<CheckoutScreen> {
   final address = TextEditingController();
   final promo = TextEditingController();
+  final bonus = TextEditingController();
   late final contact = TextEditingController(
     text: widget.initialContact.startsWith('+996')
         ? widget.initialContact
@@ -330,12 +331,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String? key;
   String? error;
   bool busy = false;
+  int? bonusBalance;
 
   @override
   void dispose() {
     address.dispose();
     contact.dispose();
     promo.dispose();
+    bonus.dispose();
     super.dispose();
   }
 
@@ -355,18 +358,39 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> calculate() => perform(() async {
         setState(() => quote = null);
+        final bonusText = bonus.text.trim();
+        final selectedBonus = bonusText.isEmpty ? 0 : somToMinor(bonusText);
+        if (selectedBonus == null || selectedBonus > (bonusBalance ?? 0)) {
+          throw const ApiFailure(
+              400, 'Проверьте сумму списания и баланс бонусов.');
+        }
         final result = await widget.api.post('/cart/quote', {
           if (widget.site != null) 'site_id': widget.site,
           if (promo.text.trim().isNotEmpty) 'promo_code': promo.text.trim(),
           if (delivery != null) 'delivery_window_id': delivery!['id'],
           if (delivery != null && address.text.trim().isNotEmpty)
             'address': address.text.trim(),
+          if (selectedBonus > 0) 'bonus_minor': selectedBonus,
           'lines': [
             for (final entry in widget.cart.entries)
               {'sku': entry.key, 'quantity': entry.value},
           ],
         });
         if (mounted) setState(() => quote = result);
+      });
+
+  Future<void> showBonusBalance() => perform(() async {
+        final data = await widget.api.get('/checkout/capabilities');
+        if (!mounted) return;
+        setState(() {
+          bonusBalance = data['bonus_spend_enabled'] == true
+              ? data['bonus_balance_minor'] as int? ?? 0
+              : 0;
+          if (bonusBalance == 0) {
+            if (bonus.text.isNotEmpty) quote = null;
+            bonus.clear();
+          }
+        });
       });
 
   Future<void> chooseAddress() async {
@@ -540,6 +564,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               onPressed: busy || pending != null ? null : choosePayment,
               child: const Text('Способ оплаты'),
             ),
+            if (widget.site == null)
+              TextButton(
+                onPressed: busy || pending != null ? null : showBonusBalance,
+                child: const Text('Использовать бонусы'),
+              ),
+            if (bonusBalance == 0) const Text('Доступных бонусов нет.'),
+            if ((bonusBalance ?? 0) > 0) ...[
+              Text('Доступно бонусов: ${formatSom(bonusBalance!)}'),
+              TextField(
+                controller: bonus,
+                readOnly: pending != null,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration:
+                    const InputDecoration(labelText: 'Списать бонусов, сом'),
+                onChanged: (_) => setState(() => quote = null),
+              ),
+            ],
             OutlinedButton(
               onPressed: busy || pending != null ? null : chooseDelivery,
               child: Text(delivery == null
@@ -552,6 +594,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 child: const Text('Рассчитать')),
             if ((quote?['discount_minor'] as int? ?? 0) > 0)
               Text('Скидка ${formatSom(quote!['discount_minor'] as int)}'),
+            if ((quote?['bonus_minor'] as int? ?? 0) > 0)
+              Text(
+                  'Оплата бонусами ${formatSom(quote!['bonus_minor'] as int)}'),
             if (quote?['delivery_window'] != null ||
                 (quote?['delivery_fee_minor'] as int? ?? 0) > 0)
               Text(

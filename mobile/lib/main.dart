@@ -256,6 +256,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final user = TextEditingController();
   final secret = TextEditingController();
+  final referral = TextEditingController();
   String? challenge;
   String? message;
   bool busy = false;
@@ -264,6 +265,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     user.dispose();
     secret.dispose();
+    referral.dispose();
     super.dispose();
   }
 
@@ -273,6 +275,7 @@ class _LoginScreenState extends State<LoginScreen> {
       message = null;
     });
     try {
+      final invite = widget.byPhone ? referralCode() : null;
       if (widget.byPhone && (challenge == null || resend)) {
         final result =
             await widget.api.post('/auth/challenges', {'phone': user.text});
@@ -284,8 +287,11 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       final result = widget.byPhone
-          ? await widget.api
-              .post('/auth/verify', {'id': challenge, 'code': secret.text})
+          ? await widget.api.post('/auth/verify', {
+              'id': challenge,
+              'code': secret.text,
+              if (invite != null) 'referral_code': invite,
+            })
           : await widget.api.post(
               '/auth/login', {'username': user.text, 'password': secret.text});
       if (mounted) Navigator.of(context).pop(result);
@@ -294,6 +300,25 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  String? referralCode() {
+    final raw = referral.text.trim();
+    if (raw.isEmpty) return null;
+    final pattern = RegExp(r'^[0-9a-f]{32}$');
+    if (pattern.hasMatch(raw)) return raw;
+    final uri = Uri.tryParse(raw);
+    final base = widget.api.base;
+    final link = RegExp(r'^/invite/([0-9a-f]{32})/?$');
+    if (uri != null &&
+        uri.scheme == base.scheme &&
+        uri.host == base.host &&
+        uri.port == base.port &&
+        uri.userInfo.isEmpty) {
+      final captured = link.firstMatch(uri.path);
+      if (captured != null) return captured[1];
+    }
+    throw const ApiFailure(400, 'Проверьте пригласительный код или ссылку.');
   }
 
   @override
@@ -312,6 +337,13 @@ class _LoginScreenState extends State<LoginScreen> {
             decoration: InputDecoration(
                 labelText: widget.byPhone ? 'Телефон +996…' : 'Логин'),
           ),
+          if (widget.byPhone && !enteringCode)
+            TextField(
+              controller: referral,
+              maxLength: 320,
+              decoration: const InputDecoration(
+                  labelText: 'Пригласительный код или ссылка'),
+            ),
           if (!widget.byPhone || enteringCode)
             TextField(
               controller: secret,

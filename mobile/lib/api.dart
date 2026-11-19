@@ -108,8 +108,19 @@ class BarkadApi {
 
 List<Json> jsonItems(Json envelope) => (envelope['items'] as List).cast<Json>();
 
-String formatSom(int minor) =>
-    '${minor ~/ 100},${(minor % 100).toString().padLeft(2, '0')} сом';
+String formatSom(int minor) {
+  final amount = minor.abs();
+  final sign = minor < 0 ? '−' : '';
+  return '$sign${amount ~/ 100},${(amount % 100).toString().padLeft(2, '0')} сом';
+}
+
+int? somToMinor(String input) {
+  final match =
+      RegExp(r'^([0-9]{1,9})(?:[.,]([0-9]{1,2}))?$').firstMatch(input.trim());
+  if (match == null) return null;
+  return int.parse(match[1]!) * 100 +
+      int.parse((match[2] ?? '').padRight(2, '0'));
+}
 
 String errorMessage(Object error) =>
     error is ApiFailure ? error.message : 'Проверьте подключение к сети.';

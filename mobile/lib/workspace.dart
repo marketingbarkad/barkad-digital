@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'market.dart';
 import 'partner_finance.dart';
+import 'rewards.dart';
 
 class Workspace extends StatelessWidget {
   final BarkadApi api;
@@ -40,6 +41,14 @@ class Workspace extends StatelessWidget {
           _ => 'Barkad Digital',
         }),
         actions: [
+          if (role == 'customer')
+            IconButton(
+              tooltip: 'Акции и бонусы',
+              icon: const Icon(Icons.redeem_outlined),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => RewardsScreen(api: api)),
+              ),
+            ),
           if (role == 'partner' && finance.isNotEmpty && !financeOnly)
             IconButton(
               tooltip: 'Финансы и документы',
