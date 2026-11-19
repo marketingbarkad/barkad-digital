@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, crm, dispatch, exchange, fulfillment, gopay, operations, partners, pricing, reporting, sales, staff
+from . import access, account, bulk_crm, claims, content, crm, dispatch, exchange, fulfillment, gopay, operations, partners, pricing, reporting, sales, site_options, staff
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
 
@@ -374,6 +374,36 @@ def crm_note(request, user, data, company_id):
 @api("POST")
 def crm_transfer(request, user, data, company_id):
     return crm.transfer(user, company_id, data)
+
+
+@api("POST")
+def bulk_transfer_preview(request, user, data):
+    return bulk_crm.preview(user, data)
+
+
+@api("POST")
+def bulk_transfer(request, user, data):
+    return bulk_crm.execute(user, data, request.headers.get("Idempotency-Key", ""))
+
+
+@api("GET", public=True)
+def public_settings(request, user, data):
+    return site_options.public_view()
+
+
+@api("POST")
+def change_settings(request, user, data):
+    return site_options.change(user, data)
+
+
+@api("POST")
+def restore_settings(request, user, data):
+    return site_options.change(user, data, restore=True)
+
+
+@api("GET")
+def settings_history(request, user, data):
+    return listing(request, site_options.history(user), site_options.revision_view)
 
 
 @api("GET", public=True)

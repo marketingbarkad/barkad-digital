@@ -23,7 +23,10 @@
   </div>
 </header>
 {% block content %}{% endblock %}
-<footer class="bound footer">Barkad Digital · Бишкек</footer>
+<footer class="bound footer">{{ site_options.display_name|default:"Barkad Digital" }} · Бишкек
+  {% if site_options.support_email %} · <a href="mailto:{{ site_options.support_email }}">{{ site_options.support_email }}</a>{% endif %}
+  {% if site_options.support_phone %} · <a href="tel:{{ site_options.support_phone }}">{{ site_options.support_phone }}</a>{% endif %}
+</footer>
 {% block scripts %}{% endblock %}
 </body>
 </html>

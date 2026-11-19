@@ -1,0 +1,35 @@
+{% extends "commerce/base.html" %}
+{% block title %}Групповая смена менеджера · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Групповая смена менеджера</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if preview %}
+    <section class="work-item">
+      <h2>Предварительный просмотр</h2>
+      <ul>{% for row in preview.items %}<li>{{ row.name|default:row.id }} · {{ row.status }}</li>{% endfor %}</ul>
+      <form method="post">
+        {% csrf_token %}<input type="hidden" name="preview" value="{{ preview.preview }}"><input type="hidden" name="key" value="{{ key }}">
+        <label>Основание <input name="reason" maxlength="400" required></label>
+        <button name="action" value="execute">Применить к выбранным компаниям</button>
+      </form>
+    </section>
+  {% endif %}
+  {% if result %}
+    <section class="work-item"><h2>Результат операции</h2>
+      <ul>{% for row in result.items %}<li>{{ row.id }} · {{ row.status }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+  {% if can_view %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <label>Назначить менеджера <select name="manager_id" required>{% for person in employees %}<option value="{{ person.pk }}">{{ person.username }}</option>{% endfor %}</select></label>
+    <fieldset><legend>Компании</legend>
+    {% for row in rows %}<label class="check"><input type="checkbox" name="company_ids" value="{{ row.pk }}"> {{ row.name }}</label>
+    {% empty %}<p>Доступных компаний нет.</p>{% endfor %}
+    </fieldset>
+    <button name="action" value="preview">Проверить выборку</button>
+  </form>
+  {% endif %}
+</main>
+{% endblock %}

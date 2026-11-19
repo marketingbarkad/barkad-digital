@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -82,13 +83,13 @@ class OperationsSettingsTests(TestCase):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "demo.sqlite3"
             target = Path(directory) / "snapshot.sqlite3"
-            with sqlite3.connect(source) as db:
+            with closing(sqlite3.connect(source)) as db, db:
                 db.execute("CREATE TABLE demo (id INTEGER PRIMARY KEY, name TEXT)")
                 db.execute("INSERT INTO demo (name) VALUES ('Barkad')")
             output = StringIO()
             call_command("verify_sqlite_backup", str(source), str(target), stdout=output)
             self.assertIn("verified", output.getvalue())
-            with sqlite3.connect(target) as db:
+            with closing(sqlite3.connect(target)) as db:
                 self.assertEqual(db.execute("SELECT name FROM demo").fetchone(), ("Barkad",))
             with self.assertRaises(CommandError):
                 call_command("verify_sqlite_backup", str(source), str(target), stdout=output)

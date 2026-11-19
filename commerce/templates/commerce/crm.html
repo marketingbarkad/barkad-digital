@@ -4,6 +4,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Клиенты и партнёры</h1>
+  {% if perms.commerce.bulk_transfer_company %}<p><a href="{% url 'bulk_transfer_office' %}">Групповая смена менеджера</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   <form method="get" class="work-item">
     <label>Поиск по имени, телефону или ИНН <input name="q" value="{{ query }}" maxlength="100"></label>

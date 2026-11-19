@@ -1,0 +1,31 @@
+{% extends "commerce/base.html" %}
+{% block title %}Настройки системы · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Настройки системы</h1>
+  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'settings_office' %}">Обновить страницу</a></p>{% endif %}
+  {% if options %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
+    <h2>Публичные реквизиты · версия {{ version }}</h2>
+    <label>Название <input name="display_name" maxlength="100" value="{{ options.display_name }}" required></label>
+    <label>Email поддержки <input name="support_email" type="email" maxlength="254" value="{{ options.support_email }}"></label>
+    <label>Телефон поддержки <input name="support_phone" type="tel" value="{{ options.support_phone }}" maxlength="32"></label>
+    <label>Основание <input name="reason" maxlength="400" required></label>
+    <button name="action" value="change">Применить настройки</button>
+  </form>
+  {% if history %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
+    <h2>Восстановить настройки из истории</h2>
+    <label>Версия <select name="target_version"><option value="1">1 · исходные настройки</option>
+      {% for row in history %}{% if row.version < version %}<option value="{{ row.version }}">{{ row.version }} · {{ row.reason }}</option>{% endif %}{% endfor %}
+    </select></label>
+    <label>Причина восстановления <input name="reason" maxlength="400" required></label>
+    <button name="action" value="restore">Создать новую версию</button>
+  </form>
+  <h2>История</h2>
+  <ol>{% for row in history %}<li>Версия {{ row.version }} · {{ row.actor }} · {{ row.reason }} · {{ row.after.display_name }}</li>{% endfor %}</ol>
+  {% endif %}{% endif %}
+</main>
+{% endblock %}

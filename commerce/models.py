@@ -23,6 +23,9 @@ class Company(Identified):
     manager = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
     version = models.PositiveIntegerField(default=1)
 
+    class Meta:
+        permissions = [("bulk_transfer_company", "Can transfer responsibility for selected companies")]
+
     def __str__(self):
         return self.name
 
@@ -537,3 +540,34 @@ class ReportPreset(Identified):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "name"], name="unique_report_preset_name")]
+
+
+class BulkTransfer(Identified):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    idempotency_key = models.CharField(max_length=80)
+    request_hash = models.CharField(max_length=64)
+    items = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["actor", "idempotency_key"], name="unique_bulk_transfer_key")]
+
+
+class PublicSettings(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    values = models.JSONField()
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="single_public_settings")]
+        permissions = [("manage_publicsettings", "Can change public application settings")]
+
+
+class SettingsRevision(models.Model):
+    version = models.PositiveIntegerField(unique=True)
+    action = models.CharField(max_length=16)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    before = models.JSONField()
+    after = models.JSONField()
+    reason = models.CharField(max_length=400)
+    created_at = models.DateTimeField(auto_now_add=True)

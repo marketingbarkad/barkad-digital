@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
@@ -6,8 +8,9 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import crm, reporting
+from . import bulk_crm, crm, reporting, site_options
 from .contracts import Problem, bad_input, identity
+from .models import PublicSettings
 
 
 @never_cache
@@ -71,4 +74,71 @@ def clients(request):
     return render(request, "commerce/crm.html", {
         "error": error, "selected": selected, "companies": companies, "individuals": individuals,
         "query": query, "managers": managers,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def settings_page(request):
+    rows, options = [], {}
+    version = 1
+    error, status = "", 200
+    try:
+        history = site_options.history(request.user)
+        if request.method == "POST":
+            data = request.POST.dict()
+            try:
+                data["version"] = int(data.get("version", ""))
+                if data.get("action") == "restore":
+                    data["target_version"] = int(data.get("target_version", ""))
+            except ValueError:
+                raise bad_input("version") from None
+            if data.get("action") not in {"restore", "change"}:
+                raise bad_input("action")
+            data["changes"] = {field: request.POST.get(field, "") for field in site_options.DEFAULTS}
+            site_options.change(request.user, data, restore=data["action"] == "restore")
+            return redirect("settings_office")
+        current = PublicSettings.objects.filter(pk=1).first()
+        version = current.version if current else 1
+        options = current.values if current else site_options.DEFAULTS
+        rows = [site_options.revision_view(row) for row in history[:50]]
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    return render(request, "commerce/settings_office.html", {
+        "error": error, "options": options, "history": rows, "version": version,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def bulk_transfer(request):
+    rows, employees, preview, result = [], [], None, None
+    key = uuid.uuid4().hex
+    error, status = "", 200
+    try:
+        records = bulk_crm.require_preview_access(request.user)
+        if request.method == "POST":
+            action = request.POST.get("action")
+            if action == "preview":
+                try:
+                    manager_id = int(request.POST.get("manager_id", ""))
+                except ValueError:
+                    raise bad_input("manager_id") from None
+                preview = bulk_crm.preview(request.user, {
+                    "company_ids": request.POST.getlist("company_ids"), "manager_id": manager_id,
+                })
+            elif action == "execute":
+                key = request.POST.get("key", "")
+                result = bulk_crm.execute(request.user, request.POST, key)
+            else:
+                raise bad_input("action")
+        rows = records[:100]
+        employees = get_user_model().objects.filter(is_active=True, staff_profile__role="manager").order_by("username")
+    except Problem as failure:
+        error, status = str(failure), failure.status
+    return render(request, "commerce/bulk_transfer.html", {
+        "rows": rows, "employees": employees, "preview": preview, "result": result,
+        "error": error, "key": key, "can_view": status != 403,
     }, status=status)
