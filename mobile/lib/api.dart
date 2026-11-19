@@ -1,9 +1,16 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 typedef Json = Map<String, dynamic>;
+
+String newOperationKey() {
+  final random = Random.secure();
+  return List.generate(
+      24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+}
 
 abstract interface class SessionStore {
   Future<String?> read();

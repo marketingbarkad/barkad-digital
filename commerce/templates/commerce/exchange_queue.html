@@ -1,0 +1,27 @@
+{% extends "commerce/base.html" %}
+{% block title %}Журнал обмена · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Журнал обмена с 1С</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="get" class="work-item">
+    <label>Состояние <select name="state"><option value="">Все</option>{% for code in states %}<option value="{{ code }}" {% if code == state %}selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+    <button>Применить</button>
+  </form>
+  {% for row in rows %}
+    <article class="work-item">
+      <h2>{{ row.id }}</h2>
+      <p>Заказ {{ row.order_id }}</p>
+      <p>{{ row.state }} · попыток с ошибкой {{ row.failures }}{% if row.error_code %} · {{ row.error_code }}{% endif %}</p>
+      {% if row.state == 'transport_error' or row.state == 'data_error' %}
+      <form method="post">
+        {% csrf_token %}<input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">
+        <label>Причина повтора <input name="reason" maxlength="400" required></label>
+        <button>Вернуть в очередь</button>
+      </form>
+      {% elif row.state == 'unknown' %}<p>Ожидается сверка результата в учётной системе.</p>{% endif %}
+    </article>
+  {% empty %}<p>Сообщений нет.</p>{% endfor %}
+</main>
+{% endblock %}

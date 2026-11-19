@@ -1,0 +1,168 @@
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+
+class OrderSupport extends StatefulWidget {
+  final BarkadApi api;
+  final String orderId;
+  final Json order;
+
+  const OrderSupport(
+      {super.key,
+      required this.api,
+      required this.orderId,
+      required this.order});
+
+  @override
+  State<OrderSupport> createState() => _OrderSupportState();
+}
+
+class _OrderSupportState extends State<OrderSupport> {
+  ({String path, Json fields, String key, bool cancellation})? pending;
+  String? message;
+  bool busy = false;
+  bool cancelledRequest = false;
+
+  bool get canCancel =>
+      widget.order['can_request_cancellation'] == true && !cancelledRequest;
+  Map<String, dynamic> get eligible =>
+      (widget.order['claim_eligible_lines'] as Json?) ?? const {};
+
+  Future<void> prepare({Json? line}) async {
+    final cancellation = line == null;
+    final fields = await showDialog<Json>(
+      context: context,
+      builder: (_) => SupportEditor(
+        line: line,
+        maximum: line == null ? 0 : eligible[line['sku']] as int,
+      ),
+    );
+    if (!mounted || fields == null) return;
+    if (cancellation) {
+      fields['version'] = widget.order['version'];
+    } else {
+      fields['order_id'] = widget.orderId;
+      fields['sku'] = line['sku'];
+    }
+    pending = (
+      path: cancellation ? '/orders/${widget.orderId}/cancel' : '/claims',
+      fields: fields,
+      key: newOperationKey(),
+      cancellation: cancellation,
+    );
+    await send();
+  }
+
+  Future<void> send() async {
+    final request = pending;
+    if (busy || request == null) return;
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      await widget.api.post(request.path, request.fields, key: request.key);
+      if (mounted) {
+        setState(() {
+          pending = null;
+          if (request.cancellation) cancelledRequest = true;
+          message = request.cancellation
+              ? 'Запрос на отмену принят.'
+              : 'Претензия зарегистрирована.';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          if (error is ApiFailure && error.status >= 400 && error.status < 500)
+            pending = null;
+          message = errorMessage(error);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (canCancel && pending == null)
+            OutlinedButton(
+                onPressed: busy ? null : () => prepare(),
+                child: const Text('Запросить отмену')),
+          if (pending == null)
+            for (final line in (widget.order['lines'] as List)
+                .cast<Json>()
+                .where((line) => (eligible[line['sku']] as int? ?? 0) > 0))
+              TextButton(
+                  onPressed: busy ? null : () => prepare(line: line),
+                  child: Text('Подать претензию · ${line['name']}')),
+          if (pending != null && !busy)
+            TextButton(
+                onPressed: send, child: const Text('Повторить тот же запрос')),
+          if (busy) const LinearProgressIndicator(),
+          if (message != null)
+            Semantics(liveRegion: true, child: Text(message!)),
+        ],
+      );
+}
+
+class SupportEditor extends StatefulWidget {
+  final Json? line;
+  final int maximum;
+
+  const SupportEditor({super.key, required this.line, required this.maximum});
+
+  @override
+  State<SupportEditor> createState() => _SupportEditorState();
+}
+
+class _SupportEditorState extends State<SupportEditor> {
+  String reason = '';
+  int quantity = 1;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(
+            widget.line == null ? 'Запрос на отмену' : 'Претензия по позиции'),
+        scrollable: true,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (widget.line == null)
+            const Text(
+                'Запрос поступит менеджеру. Статусы заказа и оплаты изменятся после проверки.')
+          else
+            TextFormField(
+              initialValue: '1',
+              keyboardType: TextInputType.number,
+              decoration:
+                  InputDecoration(labelText: 'Количество до ${widget.maximum}'),
+              onChanged: (value) =>
+                  setState(() => quantity = int.tryParse(value) ?? 0),
+            ),
+          TextField(
+              maxLength: 400,
+              decoration: const InputDecoration(labelText: 'Причина'),
+              onChanged: (value) => setState(() => reason = value.trim())),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Назад')),
+          FilledButton(
+            onPressed: reason.isEmpty ||
+                    (widget.line != null &&
+                        (quantity < 1 || quantity > widget.maximum))
+                ? null
+                : () => Navigator.pop(context, {
+                      'reason': reason,
+                      if (widget.line != null) 'quantity': quantity
+                    }),
+            child: const Text('Отправить запрос'),
+          ),
+        ],
+      );
+}

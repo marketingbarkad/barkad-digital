@@ -213,5 +213,13 @@ def order_details(user, order_id):
     data = order_view(order)
     delivery = Delivery.objects.filter(order=order).first()
     data["delivery_status"] = delivery.status if delivery else None
+    cancellation = order.cancellations.order_by("-created_at", "-pk").first()
+    data["cancellation_status"] = cancellation.status if cancellation else None
+    data["can_request_cancellation"] = (order.status not in {"fulfilled", "cancelled"} and
+                                       data["cancellation_status"] not in {"pending_review", "external_pending"})
+    data["claim_eligible_lines"] = (
+        delivery.actual_lines if delivery and delivery.status == "partial" else
+        dict(order.lines.values_list("sku", "quantity")) if delivery and delivery.status == "delivered" else {}
+    )
     data["history"] = list(order.audit.order_by("happened_at", "pk").values("action", "current", "happened_at"))
     return data

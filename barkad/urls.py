@@ -13,6 +13,7 @@ urlpatterns = [
     path("office/partners/", business_web.office, name="partner_office"),
     path("office/returns/", operations_web.returns, name="return_office"),
     path("office/support/", operations_web.support, name="support_office"),
+    path("office/integrations/", operations_web.exchange_queue, name="exchange_office"),
     path("office/staff/", staff_web.office, name="staff_office"),
     path("office/clients/", registry_web.clients, name="crm_office"),
     path("office/reports/", registry_web.reports, name="report_office"),
@@ -21,6 +22,7 @@ urlpatterns = [
     path("business/sign-in/", business_web.sign_in, name="partner_login"),
     path("business/sign-out/", business_web.sign_out, name="partner_logout"),
     path("business/account/", business_web.cabinet, name="partner_cabinet"),
+    path("business/account/orders/<uuid:order_id>/", business_web.order_page, name="partner_order"),
     path("pages/<slug:language>/<slug:slug>/", web.company_page, name="company_page"),
     path("sitemap.xml", web.sitemap, name="sitemap"),
     path("robots.txt", web.robots, name="robots"),
@@ -88,4 +90,7 @@ urlpatterns = [
     path("api/v1/integration/1c/stock", api.stock),
     path("api/v1/integration/1c/orders", api.exchange_orders),
     path("api/v1/integration/1c/orders/<uuid:event_id>/ack", api.exchange_ack),
+    path("api/v1/integration/1c/orders/<uuid:event_id>/failure", api.exchange_failure),
+    path("api/v1/office/integration/orders", api.exchange_queue),
+    path("api/v1/office/integration/orders/<uuid:event_id>/retry", api.exchange_retry),
 ]

@@ -3,7 +3,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import claims, operations
+from . import claims, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import require_role
@@ -78,4 +78,24 @@ def support(request):
         error, status = str(problem), problem.status
     return render(request, "commerce/support.html", {
         "error": error, "claims": claim_rows, "cancellations": cancellation_rows,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def exchange_queue(request):
+    rows, error, status = [], "", 200
+    state = request.GET.get("state", "")
+    try:
+        events = exchange.operator_queue(request.user, state)
+        if request.method == "POST":
+            event_id, fields = submission(request)
+            exchange.retry(request.user, event_id, fields)
+            return redirect("exchange_office")
+        rows = [exchange.queue_view(event) for event in events[:100]]
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    return render(request, "commerce/exchange_queue.html", {
+        "rows": rows, "error": error, "state": state, "states": sorted(exchange.QUEUE_STATES),
     }, status=status)

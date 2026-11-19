@@ -1,5 +1,3 @@
-import 'dart:math';
-
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -8,6 +6,7 @@ import 'address_book.dart';
 import 'api.dart';
 import 'customer.dart';
 import 'inbox.dart';
+import 'order_support.dart';
 
 class Market extends StatefulWidget {
   final BarkadApi api;
@@ -408,10 +407,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> confirm() => perform(() async {
         if (pending == null) {
-          final rng = Random.secure();
-          key = List.generate(
-                  24, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'))
-              .join();
+          key = newOperationKey();
           pending = {
             'quote': quote!['quote'],
             'address': address.text.trim(),
@@ -570,6 +566,7 @@ class _OrderHistoryState extends State<OrderHistory> {
                   onPressed: () => showRepeat(context, id),
                   child: const Text('Повторить заказ'),
                 ),
+                OrderSupport(api: widget.api, orderId: id, order: order),
               ],
             );
           },

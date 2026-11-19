@@ -171,6 +171,14 @@ class Outbox(Identified):
     external_id = models.CharField(max_length=160, unique=True, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(max_length=20, default="pending")
+    version = models.PositiveIntegerField(default=1)
+    failures = models.PositiveIntegerField(default=0)
+    error_code = models.CharField(max_length=40, blank=True)
+    updated_at = models.DateTimeField(null=True)
+
+    class Meta:
+        permissions = [("operate_exchange", "Can inspect and retry the exchange queue")]
 
 
 class Audit(models.Model):

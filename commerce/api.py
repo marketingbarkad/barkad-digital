@@ -9,9 +9,9 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, crm, fulfillment, operations, partners, pricing, reporting, sales, staff
+from . import access, account, claims, content, crm, exchange, fulfillment, operations, partners, pricing, reporting, sales, staff
 from .contracts import Problem, bad_input, forbidden, missing, text_field
-from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
+from .models import ApiSession, ContentPage, ContentRevision, Picking
 
 
 def error_response(problem):
@@ -512,13 +512,24 @@ def stock(request, user, data):
 
 @api("GET", exchange=True)
 def exchange_orders(request, user, data):
-    queryset = Outbox.objects.filter(acknowledged_at__isnull=True).order_by("created_at", "pk")
-    def event_view(event):
-        return {"id": str(event.pk), "type": "order.accepted", "schema_version": 1, "payload": event.payload}
-
-    return listing(request, queryset, event_view)
+    return listing(request, exchange.pending_messages(), exchange.event_view)
 
 
 @api("POST", exchange=True)
 def exchange_ack(request, user, data, event_id):
     return sales.acknowledge(event_id, data)
+
+
+@api("POST", exchange=True)
+def exchange_failure(request, user, data, event_id):
+    return exchange.failure(event_id, data)
+
+
+@api("GET")
+def exchange_queue(request, user, data):
+    return listing(request, exchange.operator_queue(user, request.GET.get("state")), exchange.queue_view)
+
+
+@api("POST")
+def exchange_retry(request, user, data, event_id):
+    return exchange.retry(user, event_id, data)

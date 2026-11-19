@@ -53,7 +53,7 @@
     <h2>Последние заказы</h2>
     {% for row in orders %}
       <article>
-        <h3>{{ row.pk }}</h3>
+        <h3><a href="{% url 'partner_order' row.pk %}">{{ row.pk }}</a></h3>
         <p>{{ row.created_at|date:"d.m.Y H:i" }} · <strong data-minor="{{ row.total_minor }}"></strong></p>
         <button type="button" data-repeat="{{ row.pk }}">Заменить корзину этим заказом</button>
       </article>

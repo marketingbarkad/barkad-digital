@@ -323,11 +323,16 @@ def acknowledge(order_event, data):
         with transaction.atomic():
             event.external_id = external_id
             event.acknowledged_at = timezone.now()
-            event.save(update_fields=("external_id", "acknowledged_at"))
+            event.state = "acknowledged"
+            event.error_code = ""
+            event.version += 1
+            event.updated_at = event.acknowledged_at
+            event.save(update_fields=("external_id", "acknowledged_at", "state", "error_code", "version", "updated_at"))
     except IntegrityError:
         raise Problem("exchange_conflict", "Документ 1С уже связан с другим заказом.", 409) from None
     order = Order.objects.select_for_update().get(pk=event.order_id)
+    previous = order.exchange_status
     order.exchange_status = "acknowledged"
     order.save(update_fields=("exchange_status",))
-    audit(order, None, "1c_ack", "pending", "acknowledged")
+    audit(order, None, "1c_ack", previous, "acknowledged")
     return {"acknowledged": True, "external_id": external_id}

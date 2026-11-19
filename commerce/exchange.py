@@ -1,0 +1,100 @@
+import re
+
+from django.db import transaction
+from django.utils import timezone
+
+from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
+from .models import Order, Outbox
+from .sales import audit
+
+
+ERROR_STATES = {"transport": "transport_error", "data": "data_error", "unknown": "unknown"}
+QUEUE_STATES = {"pending", "acknowledged", *ERROR_STATES.values()}
+
+
+def pending_messages():
+    return Outbox.objects.filter(acknowledged_at__isnull=True, state="pending").order_by("created_at", "pk")
+
+
+def event_view(event):
+    return {"id": str(event.pk), "type": "order.accepted", "schema_version": 1,
+            "version": event.version, "payload": event.payload}
+
+
+def operator_queue(user, state=None):
+    if not user or not user.has_perm("commerce.operate_exchange"):
+        raise forbidden()
+    rows = Outbox.objects.order_by("-created_at", "pk")
+    if state:
+        if state not in QUEUE_STATES:
+            raise bad_input("state")
+        if state == "acknowledged":
+            return rows.filter(acknowledged_at__isnull=False)
+        return rows.filter(state=state, acknowledged_at__isnull=True)
+    return rows
+
+
+def queue_view(event):
+    return {
+        "id": str(event.pk), "order_id": str(event.order_id),
+        "state": "acknowledged" if event.acknowledged_at else event.state, "version": event.version,
+        "failures": event.failures, "error_code": event.error_code, "created_at": event.created_at.isoformat(),
+        "updated_at": event.updated_at.isoformat() if event.updated_at else None,
+    }
+
+
+def locked_event(event_id, data):
+    event = Outbox.objects.select_for_update().filter(pk=event_id).first()
+    if event is None:
+        raise missing()
+    check_version(event, data)
+    if event.acknowledged_at:
+        raise Problem("already_acknowledged", "Сообщение уже подтверждено.", 409)
+    return event
+
+
+def record(event, actor, action, state, reason):
+    order = Order.objects.select_for_update().get(pk=event.order_id)
+    previous = order.exchange_status
+    order.exchange_status = state
+    order.save(update_fields=("exchange_status",))
+    audit(order, actor, action, previous, state, reason)
+
+
+@transaction.atomic
+def failure(event_id, data):
+    event = locked_event(event_id, data)
+    if event.state != "pending":
+        raise Problem("exchange_not_pending", "Сообщение уже ожидает разбора.", 409)
+    kind = text_field(data, "kind", 20)
+    error_code = text_field(data, "error_code", 40)
+    if kind not in ERROR_STATES:
+        raise bad_input("kind")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,39}", error_code):
+        raise bad_input("error_code")
+    event.state = ERROR_STATES[kind]
+    event.failures += 1
+    event.error_code = error_code
+    event.updated_at = timezone.now()
+    event.version += 1
+    event.save(update_fields=("state", "failures", "error_code", "updated_at", "version"))
+    record(event, None, "1c_failure", event.state, error_code)
+    return queue_view(event)
+
+
+@transaction.atomic
+def retry(user, event_id, data):
+    operator_queue(user)
+    event = locked_event(event_id, data)
+    reason = text_field(data, "reason", 400)
+    if event.state == "unknown":
+        raise Problem("exchange_unknown", "Сначала сверяйте результат с учётной системой.", 409)
+    if event.state not in {"transport_error", "data_error"}:
+        raise Problem("exchange_not_failed", "Повтор доступен для сообщения с ошибкой.", 409)
+    event.state = "pending"
+    event.error_code = ""
+    event.updated_at = timezone.now()
+    event.version += 1
+    event.save(update_fields=("state", "error_code", "updated_at", "version"))
+    record(event, user, "1c_retry", "pending", reason)
+    return queue_view(event)

@@ -8,9 +8,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claims, partners, sales
+from . import claims, fulfillment, operations, partners, sales
 from .access import password_user, sites_for, staff_role
-from .contracts import Problem, bad_input, forbidden, identity
+from .contracts import Problem, bad_input, forbidden, identity, missing
 from .models import PartnerApplication
 
 
@@ -76,6 +76,45 @@ def cabinet(request):
         "site": site, "memberships": memberships, "products": product_feed["items"],
         "orders": rows[:30], "claims": claims_feed[:30], "q": query,
     })
+
+
+@never_cache
+@login_required(login_url="partner_login")
+@require_http_methods(["GET", "POST"])
+def order_page(request, order_id):
+    error, status, details, cases = "", 200, None, []
+    key = uuid.uuid4().hex
+    try:
+        if request.user.is_staff or staff_role(request.user) or not sites_for(request.user).exists():
+            raise forbidden()
+        details = fulfillment.order_details(request.user, order_id)
+        if not details["site_id"]:
+            raise missing()
+        if request.method == "POST":
+            data = request.POST.dict()
+            key = data.get("key", "")
+            flow = data.get("flow")
+            if flow not in {"claim", "cancel"}:
+                raise bad_input("flow")
+            field = "quantity" if flow == "claim" else "version"
+            try:
+                data[field] = int(data.get(field, ""))
+            except ValueError:
+                raise bad_input(field) from None
+            if flow == "claim":
+                claims.create_claim(request.user, data | {"order_id": str(order_id)}, key)
+            else:
+                operations.request_cancellation(request.user, order_id, data, key)
+            return redirect("partner_order", order_id=order_id)
+        cases = claims.visible_claims(request.user).filter(line__order_id=order_id)[:60]
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    lines = [] if details is None else [
+        line for line in details["lines"] if details["claim_eligible_lines"].get(line["sku"], 0) > 0
+    ]
+    return render(request, "commerce/partner_order.html", {
+        "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error,
+    }, status=status)
 
 
 @never_cache

@@ -1,0 +1,42 @@
+{% extends "commerce/base.html" %}
+{% block title %}Карточка заказа · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'partner_cabinet' %}{% if details.site_id %}?site={{ details.site_id }}{% endif %}">Вернуться в кабинет</a></p>
+  <h1>Заказ</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if details %}
+  <section class="work-item">
+    <p>{{ details.id }} · {{ details.status }}</p>
+    <p>{{ details.address }} · {{ details.total_minor }} тыйын</p>
+    <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
+    {% if details.cancellation_status %}<p>Запрос на отмену · {{ details.cancellation_status }}</p>{% endif %}
+  </section>
+  {% if details.can_request_cancellation %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<input type="hidden" name="flow" value="cancel"><input type="hidden" name="key" value="{{ key }}">
+    <input type="hidden" name="version" value="{{ details.version }}">
+    <label>Причина отмены <input name="reason" maxlength="400" required></label>
+    <button>Запросить отмену</button>
+  </form>
+  {% endif %}
+  {% if claim_lines %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<input type="hidden" name="flow" value="claim"><input type="hidden" name="key" value="{{ key }}">
+    <label>Позиция из поставки <select name="sku" required>
+      {% for line in claim_lines %}<option value="{{ line.sku }}">{{ line.name }}</option>{% endfor %}
+    </select></label>
+    <label>Количество <input name="quantity" type="number" min="1" max="10000" required></label>
+    <label>Причина <input name="reason" maxlength="400" required></label>
+    <button>Подать претензию</button>
+  </form>
+  {% endif %}
+  <section class="work-item">
+    <h2>Претензии по заказу</h2>
+    <ul>{% for row in cases %}<li>{{ row.line.name }} × {{ row.quantity }} · {{ row.status }} · {{ row.reason }}</li>
+    {% empty %}<li>Претензий пока нет.</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
