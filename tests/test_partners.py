@@ -1,0 +1,92 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+
+from commerce.models import Company, Membership, Order, OrderLine, Product, Site, SitePrice, StaffProfile
+
+
+API = "/api/v1"
+
+
+class PartnersTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.manager = users.objects.create_user("manager")
+        StaffProfile.objects.create(user=cls.manager, role="manager")
+        cls.client_a = users.objects.create_user("company-a", password="test-company-secret")
+        cls.client_b = users.objects.create_user("company-b", password="test-company-secret")
+        cls.new_partner = users.objects.create_user("approved-shop")
+        cls.site_a = Site.objects.create(company=Company.objects.create(name="Оптовик А"), name="Точка А")
+        cls.site_b = Site.objects.create(company=Company.objects.create(name="Оптовик Б"), name="Точка Б")
+        Membership.objects.create(user=cls.client_a, site=cls.site_a)
+        Membership.objects.create(user=cls.client_b, site=cls.site_b)
+        cls.product = Product.objects.create(external_id="1c-1", sku="S-1", name="Манты", category="Заморозка",
+                                            unit="уп.", retail_price_minor=25000, available=9, stock_version=1)
+        cls.gone = Product.objects.create(external_id="1c-2", sku="S-2", name="Пельмени", category="Заморозка",
+                                         unit="уп.", retail_price_minor=10000, active=False)
+        SitePrice.objects.create(site=cls.site_a, product=cls.product, amount_minor=18000, multiple=2)
+        cls.order = Order.objects.create(user=cls.client_a, site=cls.site_a, status="fulfilled",
+                                         total_minor=50000, contact="+996555010000", address="Учебный адрес",
+                                         payment_method="cash_on_delivery", idempotency_key="earlier",
+                                         request_hash="hash")
+        for product in [cls.product, cls.gone]:
+            OrderLine.objects.create(order=cls.order, product=product, sku=product.sku, name=product.name,
+                                     unit=product.unit, unit_price_minor=12500, quantity=2, held=False)
+
+    def post(self, path, data, **headers):
+        return self.client.post(API + path, data, content_type="application/json", **headers)
+
+    def test_application_review_never_creates_an_automatic_login(self):
+        fields = {"company_name": "Учебный магазин", "tax_id": "12345678901234",
+                  "contact_name": "Тестовый контакт", "phone": "+996555111222", "kind": "store",
+                  "site_name": "Первая точка", "delivery_address": "Бишкек, учебная улица", "comment": "Оптовый прайс"}
+        response = self.post("/partner-applications", fields, HTTP_IDEMPOTENCY_KEY="app-test-1")
+        self.assertEqual(response.status_code, 201, response.content)
+        row_id = response.json()["id"]
+        self.assertEqual(response.json()["status"], "new")
+        self.assertEqual(self.post("/partner-applications", fields, HTTP_IDEMPOTENCY_KEY="app-test-1").json()["id"], row_id)
+        self.assertFalse(Membership.objects.filter(user=self.new_partner).exists())
+        self.client.force_login(self.client_b)
+        self.assertEqual(self.client.get(API + "/partner-applications").status_code, 403)
+        self.client.force_login(self.manager)
+        review = "/partner-applications/" + row_id + "/review"
+        for action, version, state in [("reject", 1, "rejected"), ("reopen", 2, "reviewing"),
+                                       ("approve", 3, "approved")]:
+            result = self.post(review, {"action": action, "version": version, "reason": "Решение проверено",
+                                        "username": "approved-shop"})
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json()["status"], state)
+        self.assertEqual(self.post(review, {"action": "approve", "version": 3}).status_code, 409)
+        link = Membership.objects.get(user=self.new_partner)
+        self.assertEqual(link.site.name, "Первая точка")
+        self.assertFalse(SitePrice.objects.filter(site=link.site).exists())
+        history = self.client.get(API + "/partner-applications/" + row_id).json()["history"]
+        self.assertEqual([event["action"] for event in history], ["reject", "reopen", "approve"])
+        self.assertEqual(history[0]["actor"], "manager")
+
+    def test_cabinet_uses_session_and_hides_other_tenant(self):
+        self.assertEqual(self.client.get("/business/account/").status_code, 302)
+        login = self.client.post("/business/sign-in/", {"username": "company-a", "password": "test-company-secret"})
+        self.assertRedirects(login, "/business/account/")
+        page = self.client.get("/business/account/", {"site": self.site_a.pk})
+        self.assertContains(page, "Оптовик А")
+        self.assertContains(page, "Манты")
+        self.assertContains(page, str(self.order.pk))
+        self.assertNotContains(page, "Оптовик Б")
+        self.assertEqual(self.client.get("/business/account/", {"site": self.site_b.pk}).status_code, 404)
+        self.assertEqual(self.client.get(API + "/partners/sites/" + str(self.site_b.pk)).status_code, 404)
+
+    def test_repeat_is_read_only_and_uses_current_site_price(self):
+        url = API + f"/orders/{self.order.pk}/repeat"
+        self.client.force_login(self.client_b)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.client_a)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertEqual(data["site_id"], str(self.site_a.pk))
+        self.assertEqual(data["items"][0]["unit_price_minor"], 18000)
+        self.assertEqual(data["items"][0]["changes"], ["price_changed"])
+        self.assertEqual(data["items"][1]["changes"], ["product_unavailable"])
+        self.assertEqual(Order.objects.count(), 1)
+        self.assertEqual(OrderLine.objects.get(order=self.order, sku="S-1").unit_price_minor, 12500)
