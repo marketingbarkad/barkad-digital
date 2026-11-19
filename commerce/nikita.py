@@ -6,29 +6,65 @@ from django.conf import settings
 from . import provider_http
 
 
+INFO_NS = "http://Giper.mobi/schema/Info"
+
+
+def valid_sender():
+    return bool(re.fullmatch(r"(?:[A-Za-z0-9.-]{1,11}|[0-9]{14})", settings.BARKAD_NIKITA_SENDER))
+
+
 def enabled():
     return (settings.BARKAD_SMS_PROVIDER == "nikita" and settings.BARKAD_NIKITA_ENABLED
             and bool(settings.BARKAD_NIKITA_LOGIN and settings.BARKAD_NIKITA_PASSWORD)
-            and bool(re.fullmatch(r"(?:[A-Za-z0-9.-]{1,11}|[0-9]{14})", settings.BARKAD_NIKITA_SENDER)))
+            and valid_sender())
 
 
-def send_code(phone, reference, code):
-    root = xml.Element("message")
-    fields = {
-        "login": settings.BARKAD_NIKITA_LOGIN, "pwd": settings.BARKAD_NIKITA_PASSWORD,
-        "id": reference, "sender": settings.BARKAD_NIKITA_SENDER, "text": f"BARKAD. Код входа: {code}",
-    }
+def credentials(root):
+    xml.SubElement(root, "login").text = settings.BARKAD_NIKITA_LOGIN
+    xml.SubElement(root, "pwd").text = settings.BARKAD_NIKITA_PASSWORD
+    return root
+
+
+def message_xml(phone, reference, code):
+    root = credentials(xml.Element("message"))
+    fields = {"id": reference, "sender": settings.BARKAD_NIKITA_SENDER, "text": f"BARKAD. Код входа: {code}"}
     for field, value in fields.items():
         xml.SubElement(root, field).text = value
     xml.SubElement(xml.SubElement(root, "phones"), "phone").text = phone.removeprefix("+")
+    return root
+
+
+def request_xml(path, root):
     try:
-        raw = provider_http.post("smspro.nikita.kg", "/api/message",
+        raw = provider_http.post("smspro.nikita.kg", path,
                                  xml.tostring(root, encoding="utf-8", xml_declaration=True),
                                  {"Content-Type": "application/xml; charset=utf-8", "Accept": "application/xml"})
-        if b"<!" in raw:
-            return False
-        reply = xml.fromstring(raw.decode("utf-8-sig"))
+        return None if b"<!" in raw else xml.fromstring(raw.decode("utf-8-sig"))
     except (provider_http.ProviderUnavailable, OSError, UnicodeError, xml.ParseError):
-        return False
-    return (reply.tag == "response" and reply.findtext("status") == "0" and
+        return None
+
+
+def account_status():
+    reply = request_xml("/api/info", credentials(xml.Element("info", xmlns=INFO_NS)))
+    ns = "{" + INFO_NS + "}"
+    if reply is None or reply.tag != ns + "response":
+        return None, None
+    return reply.findtext(ns + "status"), reply.findtext(ns + "state")
+
+
+def test_message_status(phone, reference):
+    root = message_xml(phone, reference, "000000")
+    xml.SubElement(root, "test").text = "1"
+    reply = request_xml("/api/message", root)
+    if reply is None or reply.tag != "response":
+        return None
+    status = reply.findtext("status")
+    if status == "11" and reply.findtext("id") != reference:
+        return None
+    return status
+
+
+def send_code(phone, reference, code):
+    reply = request_xml("/api/message", message_xml(phone, reference, code))
+    return (reply is not None and reply.tag == "response" and reply.findtext("status") == "0" and
             reply.findtext("id") == reference and reply.findtext("phones") == "1")
