@@ -6,6 +6,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
+from commerce import nikita
+
 
 @override_settings(BARKAD_NIKITA_ENABLED=False, BARKAD_NIKITA_LOGIN="mock-login",
                    BARKAD_NIKITA_PASSWORD="mock-private", BARKAD_NIKITA_SENDER="BARKAD")
@@ -52,6 +54,16 @@ class NikitaVerificationTests(SimpleTestCase):
             with self.assertRaisesMessage(CommandError, "Неверная авторизация") as captured:
                 call_command("verify_nikita", stdout=StringIO())
         self.assertNotIn("mock-private", str(captured.exception))
+
+    def test_message_endpoint_accepts_a_namespaced_response_and_checks_the_echoed_id(self):
+        payload = '<response xmlns="urn:mock-smspro"><status>{}</status><id>{}</id><phones>1</phones></response>'
+        phone, reference = "+996555010101", "ref123"
+        with patch("commerce.provider_http.post", return_value=payload.format("11", reference).encode()):
+            self.assertEqual(nikita.test_message_status(phone, reference), "11")
+        with patch("commerce.provider_http.post", return_value=payload.format("0", reference).encode()):
+            self.assertTrue(nikita.send_code(phone, reference, "123456"))
+        with patch("commerce.provider_http.post", return_value=payload.format("0", "other").encode()):
+            self.assertFalse(nikita.send_code(phone, reference, "123456"))
 
     def test_missing_sender_and_malformed_phone_are_rejected_before_network(self):
         with self.settings(BARKAD_NIKITA_SENDER=""), patch("commerce.provider_http.post") as post:
