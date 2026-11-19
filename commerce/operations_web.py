@@ -7,6 +7,7 @@ from . import claims, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import require_role
+from .redelivery import REDISPATCH_DECISION, may_release
 
 
 def submission(request):
@@ -47,10 +48,12 @@ def returns(request):
         tasks = list(rows[:60])
         for task in tasks:
             task.expected = sorted(task.expected_lines.items())
+            task.decisions = {key: label for key, label in operations.RETURN_DECISIONS.items()
+                              if key != REDISPATCH_DECISION or may_release(task)}
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/returns.html", {
-        "error": error, "tasks": tasks, "role": role, "decisions": operations.RETURN_DECISIONS.items(),
+        "error": error, "tasks": tasks, "role": role,
     }, status=status)
 
 

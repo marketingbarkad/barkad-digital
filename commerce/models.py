@@ -162,7 +162,7 @@ class DeliveryPlan(Identified):
 
 
 class Delivery(Identified):
-    order = models.OneToOneField(Order, related_name="delivery", on_delete=models.PROTECT)
+    order = models.ForeignKey(Order, related_name="delivery_attempts", on_delete=models.PROTECT)
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     status = models.CharField(max_length=24, default="assigned")
     version = models.PositiveIntegerField(default=1)
@@ -170,9 +170,17 @@ class Delivery(Identified):
     actual_lines = models.JSONField(default=dict, blank=True)
     plan = models.ForeignKey(DeliveryPlan, related_name="stops", null=True, blank=True, on_delete=models.PROTECT)
     position = models.PositiveIntegerField(null=True, blank=True)
+    attempt = models.PositiveIntegerField(default=1)
+    is_current = models.BooleanField(default=True)
+    retry_starts_at = models.DateTimeField(null=True, blank=True)
+    retry_ends_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["plan", "position"], name="unique_plan_stop_position")]
+        constraints = [
+            models.UniqueConstraint(fields=["plan", "position"], name="unique_plan_stop_position"),
+            models.UniqueConstraint(fields=["order", "attempt"], name="unique_order_delivery_attempt"),
+            models.UniqueConstraint(fields=["order"], condition=models.Q(is_current=True), name="unique_current_delivery"),
+        ]
 
 
 class Claim(Identified):
@@ -210,6 +218,7 @@ class Outbox(Identified):
 class Audit(models.Model):
     order = models.ForeignKey(Order, related_name="audit", on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    delivery = models.ForeignKey(Delivery, null=True, blank=True, on_delete=models.PROTECT)
     action = models.CharField(max_length=40)
     previous = models.CharField(max_length=40, blank=True)
     current = models.CharField(max_length=40)

@@ -46,7 +46,7 @@ def plans(request):
         if plan_id:
             selected = dispatch.plan_detail(request.user, identity(plan_id))
             selected["sequence"] = "\n".join(row["order_id"] for row in selected["stops"])
-        candidates = Order.objects.filter(status="confirmed", delivery__isnull=True).order_by("-created_at", "pk")[:60]
+        candidates = Order.objects.filter(status="confirmed", delivery_attempts__isnull=True).order_by("-created_at", "pk")[:60]
         employees = get_user_model().objects.filter(
             is_active=True, staff_profile__role__in=["courier", "expediter"],
         ).select_related("staff_profile").order_by("username")

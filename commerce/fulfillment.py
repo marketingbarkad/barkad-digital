@@ -182,6 +182,7 @@ def delivery_view(delivery):
         "actual_lines": delivery.actual_lines,
         "plan_id": str(delivery.plan_id) if delivery.plan_id else None,
         "position": delivery.position,
+        "attempt": delivery.attempt,
         "plan_name": delivery.plan.name if delivery.plan_id else None,
         "lines": list(order.lines.order_by("sku").values("sku", "name", "quantity", "unit")),
     }
@@ -238,7 +239,7 @@ def reassign(user, delivery_id, data):
 
 def own_deliveries(user):
     require_role(user, "courier", "expediter")
-    return Delivery.objects.filter(assignee=user, order__site__isnull=staff_role(user) == "courier")
+    return Delivery.objects.filter(assignee=user, is_current=True, order__site__isnull=staff_role(user) == "courier")
 
 
 @transaction.atomic
@@ -268,7 +269,7 @@ def delivery_action(user, delivery_id, data):
     delivery.status = DELIVERY_STATES[action]
     delivery.version += 1
     delivery.save(update_fields=("status", "version", "actual_lines"))
-    audit(order, user, "delivery_" + action, previous, delivery.status, reason)
+    audit(order, user, "delivery_" + action, previous, delivery.status, reason, delivery=delivery)
     if action in {"fail", "partial"}:
         shipped = dict(order.lines.values_list("sku", "quantity"))
         expected = {sku: count - delivery.actual_lines.get(sku, 0) for sku, count in shipped.items()
@@ -291,7 +292,7 @@ def order_details(user, order_id):
         raise missing()
     data = order_view(order)
     data["payment_method"] = order.payment_method
-    delivery = Delivery.objects.filter(order=order).first()
+    delivery = Delivery.objects.filter(order=order, is_current=True).first()
     data["delivery_status"] = delivery.status if delivery else None
     cancellation = order.cancellations.order_by("-created_at", "-pk").first()
     data["cancellation_status"] = cancellation.status if cancellation else None

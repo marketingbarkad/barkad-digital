@@ -9,7 +9,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import bulk_crm, crm, delivery_monitor, gopay, reporting, site_options, stock_monitor
+from . import bulk_crm, crm, delivery_monitor, gopay, redelivery, reporting, site_options, stock_monitor
+from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
 from .models import PublicSettings
@@ -51,15 +52,32 @@ def finance_verification(request):
 
 @never_cache
 @login_required
-@require_http_methods(["GET"])
+@require_http_methods(["GET", "POST"])
 def delivery_control(request):
+    if request.method == "POST":
+        try:
+            data = request.POST.dict()
+            for field in ("version", "assignee_id"):
+                try:
+                    data[field] = int(data.get(field, ""))
+                except ValueError:
+                    raise bad_input(field) from None
+            redelivery.retry(request.user, identity(data.get("delivery_id")), data, local=True)
+        except Problem as problem:
+            return render(request, "commerce/delivery_monitor.html", {"error": str(problem)}, status=problem.status)
+        return redirect("delivery_control")
+
     def load_rows():
         now = timezone.now()
         rows = listing(request, delivery_monitor.deliveries(request.user, request.GET),
                        lambda row: delivery_monitor.view(row, now))
         employees = (get_user_model().objects.filter(delivery__isnull=False).order_by("username")
                      .values_list("pk", "username").distinct())
-        return {**rows, "statuses": delivery_monitor.STATUSES, "employees": employees}
+        can_dispatch = staff_role(request.user) == "logist"
+        dispatchers = (get_user_model().objects.filter(is_active=True, staff_profile__role__in=("courier", "expediter"))
+                       .values_list("pk", "username", "staff_profile__role").order_by("username"))
+        return {**rows, "statuses": delivery_monitor.STATUSES, "employees": employees,
+                "can_dispatch": can_dispatch, "dispatchers": dispatchers}
     return register_page(request, "commerce/delivery_monitor.html", load_rows)
 
 

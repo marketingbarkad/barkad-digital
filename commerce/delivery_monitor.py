@@ -1,10 +1,11 @@
-from django.db.models import OuterRef, Subquery
+from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .contracts import bad_input
 from .fulfillment import DELIVERY_STATES, require_role
 from .models import Audit, Delivery
+from .redelivery import REDISPATCH_DECISION, may_release
 
 
 STATUSES = {"assigned": "Назначено", "collected": "Получено на складе", "in_transit": "В пути",
@@ -14,13 +15,17 @@ TIMINGS = {"unknown": "Нет данных", "pending": "В работе", "earl
 
 
 def event_time(*actions):
-    event = Audit.objects.filter(order_id=OuterRef("order_id"), action__in=actions).order_by("-happened_at", "-pk")
+    legacy = Q(delivery__isnull=True) & Q(order__delivery_attempts__pk=OuterRef("pk"),
+                                         order__delivery_attempts__attempt=1)
+    event = (Audit.objects.filter(Q(delivery_id=OuterRef("pk")) | legacy,
+                                 order_id=OuterRef("order_id"), action__in=actions)
+             .order_by("-happened_at", "-pk"))
     return Subquery(event.values("happened_at")[:1])
 
 
 def deliveries(user, params):
     require_role(user, "logist", "director")
-    rows = Delivery.objects.select_related("assignee", "order", "plan")
+    rows = Delivery.objects.select_related("assignee", "order", "plan", "warehouse_return")
     status, channel, assignee = (params.get(key, "") for key in ("status", "channel", "assignee_id"))
     if status:
         if status not in STATUSES:
@@ -64,8 +69,10 @@ def timing(row, start, end, now):
 
 
 def view(row, now):
-    start, end = promised_interval(row.order.pricing)
+    start, end = ((row.retry_starts_at, row.retry_ends_at) if row.attempt > 1
+                  else promised_interval(row.order.pricing))
     result = timing(row, start, end, now)
+    returned = getattr(row, "warehouse_return", None)
     return {
         "id": str(row.pk), "order_id": str(row.order_id), "delivery_status": row.status,
         "status_label": STATUSES.get(row.status, row.status),
@@ -74,4 +81,7 @@ def view(row, now):
         "timing": result, "timing_label": TIMINGS[result], "promised_start": start, "promised_end": end,
         "collected_at": row.collected_at, "departed_at": row.departed_at,
         "finished_at": row.finished_at,
+        "attempt": row.attempt, "current_attempt": row.is_current, "version": row.version,
+        "can_retry": bool(returned and returned.status == "assessed" and returned.decision == REDISPATCH_DECISION
+                          and may_release(returned)),
     }

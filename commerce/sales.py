@@ -159,8 +159,9 @@ def total(terms):
     return terms["subtotal_minor"] - terms["discount_minor"] + terms["delivery_fee_minor"]
 
 
-def audit(order, actor, action, previous, current, reason=""):
-    Audit.objects.create(order=order, actor=actor, action=action, previous=previous, current=current, reason=reason)
+def audit(order, actor, action, previous, current, reason="", *, delivery=None):
+    Audit.objects.create(order=order, actor=actor, action=action, previous=previous, current=current, reason=reason,
+                         delivery=delivery)
 
 
 def order_view(order):

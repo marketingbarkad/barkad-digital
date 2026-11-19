@@ -28,12 +28,31 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Заказ</th><th>Исполнитель</th><th>Статус</th><th>Интервал заказа</th><th>В работе</th><th>Завершено</th><th>Срок</th></tr></thead>
     <tbody>{% for row in items %}<tr>
-      <td>{{ row.order_id }} · {{ row.channel|upper }}</td><td>{{ row.assignee }}{% if row.plan %} · {{ row.plan }}{% endif %}</td>
+      <td>{{ row.order_id }} · {{ row.channel|upper }} · Попытка {{ row.attempt }}</td><td>{{ row.assignee }}{% if row.plan %} · {{ row.plan }}{% endif %}</td>
       <td>{{ row.status_label }}</td>
       <td>{% if row.promised_start %}{{ row.promised_start|date:"d.m.Y H:i" }} – {{ row.promised_end|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
       <td>{% if row.collected_at %}Получено {{ row.collected_at|date:"d.m.Y H:i" }}{% endif %}{% if row.departed_at %}<br>Выезд {{ row.departed_at|date:"d.m.Y H:i" }}{% endif %}</td>
       <td>{% if row.finished_at %}{{ row.finished_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td><td>{{ row.timing_label }}</td>
-    </tr>{% empty %}<tr><td colspan="7">Доставок нет.</td></tr>{% endfor %}</tbody>
+    </tr>
+    {% if can_dispatch and row.can_retry %}
+    <tr><td colspan="7">
+      <details><summary>Назначить повторную доставку</summary>
+        <form method="post" class="filters">
+          {% csrf_token %}
+          <input type="hidden" name="delivery_id" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">
+          <label>Исполнитель <select name="assignee_id" required>
+            {% for id, name, role in dispatchers %}{% if row.channel == 'b2c' and role == 'courier' or row.channel == 'b2b' and role == 'expediter' %}
+            <option value="{{ id }}">{{ name }}</option>{% endif %}{% endfor %}
+          </select></label>
+          <label>Согласовано с <input name="starts_at" type="datetime-local" required></label>
+          <label>По <input name="ends_at" type="datetime-local" required></label>
+          <label>Основание <input name="reason" maxlength="400" required></label>
+          <button>Назначить</button>
+        </form>
+      </details>
+    </td></tr>
+    {% endif %}
+    {% empty %}<tr><td colspan="7">Доставок нет.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
   {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}

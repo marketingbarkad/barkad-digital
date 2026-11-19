@@ -6,6 +6,7 @@ from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, operation_key, text_field
 from .fulfillment import require_role
 from .models import Audit, Cancellation, NotificationReceipt, WarehouseReturn
+from .redelivery import REDISPATCH_DECISION, may_release
 from .sales import audit, visible_orders
 
 
@@ -16,6 +17,7 @@ EVENT_LABELS = {
     "delivery_deliver": "Заказ доставлен",
     "delivery_partial": "Заказ принят частично",
     "delivery_fail": "Доставка требует уточнения",
+    "delivery_retry": "Назначена повторная доставка",
     "claim_review": "Претензия рассматривается",
     "claim_accept": "Претензия одобрена",
     "claim_reject": "Претензия отклонена",
@@ -25,6 +27,7 @@ EVENT_LABELS = {
 RETURN_DECISIONS = {
     "quarantine": "Карантин", "dispose_review": "Передать на рассмотрение списания",
     "accounting_review": "Передать на учётную проверку",
+    REDISPATCH_DECISION: "Разрешить повторную доставку",
 }
 
 
@@ -83,6 +86,8 @@ def assess_return(user, return_id, data):
     decision = text_field(data, "decision", 24)
     if decision not in RETURN_DECISIONS:
         raise bad_input("decision")
+    if decision == REDISPATCH_DECISION and not may_release(row):
+        raise Problem("invalid_transition", "Повтор доступен после полного возврата неудачной доставки в демо.", 409)
     reason = text_field(data, "reason", 400)
     row.status = "assessed"
     row.decision = decision

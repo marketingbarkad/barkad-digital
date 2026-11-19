@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay,
-    operations, partners, pricing, reporting, sales, site_options, staff, stock_monitor,
+    operations, partners, pricing, redelivery, reporting, sales, site_options, staff, stock_monitor,
 )
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
@@ -327,6 +327,11 @@ def finance_verification(request, user, data):
 def delivery_monitoring(request, user, data):
     now = timezone.now()
     return listing(request, delivery_monitor.deliveries(user, request.GET), lambda row: delivery_monitor.view(row, now))
+
+
+@api("POST")
+def delivery_retry(request, user, data, delivery_id):
+    return redelivery.retry(user, delivery_id, data)
 
 
 @api("GET")
