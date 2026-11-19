@@ -75,10 +75,12 @@ def company_page(request, language, slug):
 
 @never_cache
 def product_page(request, product_id):
-    product = get_object_or_404(Product, pk=product_id, active=True)
+    product = get_object_or_404(Product.objects.select_related("image").defer("image__body"),
+                                pk=product_id, active=True)
     whole, fraction = divmod(product.retail_price_minor, 100)
     return render(request, "commerce/product_page.html", {
         "product": product, "price": f"{whole},{fraction:02} сом",
+        "image": media.describe(product.image) if product.image_id else None,
         "available": available_for([product])[product.pk],
         "canonical": request.build_absolute_uri(reverse("product_page", args=(product.pk,))),
         "catalog_url": reverse("storefront") + "?" + urlencode({"q": product.sku}) + "#catalog",

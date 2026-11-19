@@ -17,6 +17,8 @@ h3 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .store-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, .48fr); gap: 2rem; }
 .products { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .product, .checkout, .work-item { border: 1px solid var(--line); border-radius: 1rem; padding: 1.25rem; background: white; }
+.product-image { display: block; max-width: 100%; max-height: 22rem; height: auto; object-fit: contain; }
+.table-wrap { overflow-x: auto; }
 .checkout { align-self: start; }
 .category { color: #67433d; font-size: .85rem; }
 form { display: grid; gap: .55rem; margin-bottom: 1rem; }

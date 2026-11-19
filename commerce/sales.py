@@ -9,7 +9,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import sites_for, staff_role
-from . import pricing
+from . import media, pricing
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
@@ -45,6 +45,7 @@ def product_view(product, price, available, multiple=1):
         "description": product.description, "unit_price_minor": price, "currency": CURRENCY,
         "available": available, "multiple": multiple,
         "stock_at": product.stock_at.isoformat() if product.stock_at else None,
+        "image": media.describe(product.image) if product.image_id else None,
     }
 
 
@@ -68,7 +69,8 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
         products = products.filter(siteprice__site=site)
     if category:
         products = products.filter(category=category)
-    page = list(search_products(products, query)[offset:offset + limit + 1])
+    products = search_products(products, query).select_related("image").defer("image__body")
+    page = list(products[offset:offset + limit + 1])
     page, has_next = page[:limit], len(page) > limit
     prices = {row.product_id: row for row in SitePrice.objects.filter(
         site=site, product_id__in=[p.pk for p in page],

@@ -81,6 +81,7 @@ class Product(Identified):
     stock_version = models.PositiveBigIntegerField(default=0)
     stock_at = models.DateTimeField(null=True, blank=True)
     active = models.BooleanField(default=True)
+    image = models.ForeignKey("ContentImage", null=True, blank=True, on_delete=models.PROTECT)
 
     def __str__(self):
         return f"{self.sku} · {self.name}"
@@ -309,6 +310,9 @@ class ContentImage(Identified):
     height = models.PositiveSmallIntegerField()
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.alt
 
 
 class ContentRoute(models.Model):

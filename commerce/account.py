@@ -101,7 +101,8 @@ def address_write(user, data, address_id=None, *, archive=False):
 
 def favorite_feed(user, offset, limit):
     customer_only(user)
-    queryset = Product.objects.filter(favorite__user=user, active=True).order_by("sku")
+    queryset = (Product.objects.filter(favorite__user=user, active=True)
+                .select_related("image").defer("image__body").order_by("sku"))
     rows = list(queryset[offset:offset + limit + 1])
     page = rows[:limit]
     available = available_for(page)

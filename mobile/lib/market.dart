@@ -9,6 +9,9 @@ import 'gopay_panel.dart';
 import 'inbox.dart';
 import 'order_support.dart';
 
+final _productMediaPath = RegExp(
+    r'^/media/content/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/$');
+
 class Market extends StatefulWidget {
   final BarkadApi api;
   final Json profile;
@@ -190,6 +193,20 @@ class _MarketState extends State<Market> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (p['image']
+                              case {
+                                'url': final String path,
+                                'alt': final String alt,
+                              } when _productMediaPath.hasMatch(path))
+                            Image.network(
+                              widget.api.base.resolve(path).toString(),
+                              height: 128,
+                              width: double.infinity,
+                              fit: BoxFit.contain,
+                              semanticLabel: alt,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const SizedBox.shrink(),
+                            ),
                           Text(p['category'] as String),
                           Text(p['name'] as String,
                               style: Theme.of(context).textTheme.titleLarge),

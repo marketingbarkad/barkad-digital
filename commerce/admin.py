@@ -2,7 +2,7 @@ from django.contrib import admin
 from django import forms
 from django.core.validators import RegexValidator
 
-from .models import (Audit, Claim, Company, Delivery, DeliveryWindow, Membership, Order, Outbox, Picking,
+from .models import (Audit, Claim, Company, ContentImage, Delivery, DeliveryWindow, Membership, Order, Outbox, Picking,
                      Product, PromoCode, PromoRedemption, Site, SitePrice)
 
 
@@ -12,6 +12,11 @@ class ProductAdmin(admin.ModelAdmin):
     search_fields = ("sku", "name", "external_id")
     list_filter = ("active", "category")
     readonly_fields = ("available", "stock_version", "stock_at")
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "image":
+            kwargs["queryset"] = ContentImage.objects.only("alt").order_by("alt", "pk")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def has_delete_permission(self, request, obj=None):
         return False

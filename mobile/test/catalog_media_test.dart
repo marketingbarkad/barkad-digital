@@ -1,4 +1,5 @@
 import 'package:barkad_digital/market.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,7 +12,10 @@ void main() {
       expect(request.url.path, '/api/v1/catalog/products');
       return respond({
         'items': [
-          {...item, 'image': {'url': path, 'alt': 'Упаковка мантов'}},
+          {
+            ...item,
+            'image': {'url': path, 'alt': 'Упаковка мантов'}
+          },
           {
             ...item,
             'sku': 'SECOND',

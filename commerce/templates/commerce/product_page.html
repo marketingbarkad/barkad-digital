@@ -9,6 +9,7 @@
   <p class="category">{{ product.category }}</p>
   <h1>{{ product.name }}</h1>
   <article class="work-item company-copy">
+    {% if image %}<img class="product-image" src="{{ image.url }}" alt="{{ image.alt }}" width="{{ image.width }}" height="{{ image.height }}">{% endif %}
     {% if product.description %}{{ product.description|linebreaks }}{% endif %}
     <p>Артикул {{ product.sku }}</p>
     <p><strong>{{ price }}</strong> / {{ product.unit }}</p>

@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from .content import public_queryset, require_permission
 from .contracts import Problem, bad_input, missing, text_field
-from .models import ContentImage
+from .models import ContentImage, Product
 
 
 MAX_INPUT = 3 * 1024 * 1024
@@ -54,7 +54,8 @@ def describe(row):
 def image_response(image_id, *, preview_user=None):
     if preview_user is not None:
         require_permission(preview_user, "change")
-    elif not any(public_queryset(channel).filter(image_id=image_id).exists() for channel in ("web", "mobile")):
+    elif not (Product.objects.filter(image_id=image_id, active=True).exists()
+              or any(public_queryset(channel).filter(image_id=image_id).exists() for channel in ("web", "mobile"))):
         raise missing()
     row = ContentImage.objects.filter(pk=image_id).only("body").first()
     if row is None:
