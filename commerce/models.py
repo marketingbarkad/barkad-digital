@@ -591,6 +591,32 @@ class Favorite(models.Model):
         constraints = [models.UniqueConstraint(fields=["user", "product"], name="unique_customer_favorite")]
 
 
+class DeliveryZone(Identified):
+    name = models.CharField(max_length=140)
+    addresses = models.JSONField(default=list)
+    active = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        permissions = [("manage_delivery_zones", "Can configure delivery zones and address coverage")]
+
+    def __str__(self):
+        return self.name
+
+
+class DeliveryZoneChange(models.Model):
+    zone = models.ForeignKey(DeliveryZone, related_name="history", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    before = models.JSONField(default=dict)
+    after = models.JSONField()
+    reason = models.CharField(max_length=400)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("zone", "version"), name="unique_delivery_zone_change")]
+
+
 class DeliveryWindow(Identified):
     name = models.CharField(max_length=180)
     channel = models.CharField(max_length=3, choices=[("b2c", "Розница"), ("b2b", "Опт")])
@@ -600,6 +626,7 @@ class DeliveryWindow(Identified):
     fee_minor = models.PositiveIntegerField()
     minimum_minor = models.PositiveIntegerField(default=0)
     active = models.BooleanField(default=False)
+    zone = models.ForeignKey(DeliveryZone, null=True, blank=True, on_delete=models.PROTECT)
 
     class Meta:
         constraints = [

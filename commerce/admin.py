@@ -85,8 +85,8 @@ class PromoCodeAdmin(admin.ModelAdmin):
 
 @admin.register(DeliveryWindow)
 class DeliveryWindowAdmin(admin.ModelAdmin):
-    list_display = ("name", "channel", "starts_at", "ends_at", "capacity", "fee_minor", "active")
-    list_filter = ("channel", "active")
+    list_display = ("name", "channel", "zone", "starts_at", "ends_at", "capacity", "fee_minor", "active")
+    list_filter = ("channel", "zone", "active")
 
     def has_delete_permission(self, request, obj=None):
         return False

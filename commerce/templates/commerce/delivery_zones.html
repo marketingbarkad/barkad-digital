@@ -1,0 +1,33 @@
+{% extends "commerce/base.html" %}
+{% block title %}Зоны доставки · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'settings_office' %}">Настройки</a></p>
+  <h1>Зоны доставки</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <div class="store-layout">
+    <section class="work-item">
+      <p><a href="{% url 'delivery_zone_office' %}">Новая зона</a></p>
+      <ul>{% for row in rows %}<li><a href="?zone={{ row.pk }}">{{ row.name }}</a> · {% if row.active %}доступна{% else %}отключена{% endif %}</li>
+      {% empty %}<li>Зон пока нет.</li>{% endfor %}</ul>
+    </section>
+    <section class="work-item">
+      <h2>{% if selected %}{{ selected.name }}{% else %}Новая зона{% endif %}</h2>
+      <form method="post">
+        {% csrf_token %}
+        {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}"><input type="hidden" name="version" value="{{ selected.version }}">{% endif %}
+        <label>Название <input name="name" maxlength="140" value="{{ selected.name|default:'' }}" required></label>
+        <label>Адреса через новую строку <textarea name="addresses" maxlength="30000" rows="8">{% for address in selected.addresses %}{{ address }}{% if not forloop.last %}
+{% endif %}{% endfor %}</textarea></label>
+        <label><input type="checkbox" name="active" {% if selected.active %}checked{% endif %}> Доступна для новых доставок</label>
+        <label>Причина <input name="reason" maxlength="400" required></label>
+        <button>Сохранить зону</button>
+      </form>
+      {% if history %}
+      <h3>История изменений</h3>
+      <ol>{% for event in history %}<li>Версия {{ event.version }} · {{ event.actor }} · {{ event.reason }} · адресов: {{ event.after.address_count }}</li>{% endfor %}</ol>
+      {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}

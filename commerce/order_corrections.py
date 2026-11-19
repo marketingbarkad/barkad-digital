@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import transaction
 
+from . import delivery_zones
 from .contracts import bad_input, check_version, missing, text_field
 from .fulfillment import conflict, require_role
 from .models import Order, Outbox
@@ -50,6 +51,8 @@ def amend(user, order_id, data):
     after = before.copy()
     if "address" in data:
         after["address"] = text_field(data, "address", 400)
+        if after["address"] != before["address"]:
+            delivery_zones.check_window_address(order.delivery_window, after["address"], lock=True)
     if "comment" in data:
         after["comment"] = text_field(data, "comment", 500, required=False)
     if before == after:

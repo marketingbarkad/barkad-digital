@@ -174,7 +174,10 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
   const data = { lines };
   if (site) data.site_id = site;
   if (promoCode?.value.trim()) data.promo_code = promoCode.value.trim();
-  if (windowPicker?.value) data.delivery_window_id = windowPicker.value;
+  if (windowPicker?.value) {
+    data.delivery_window_id = windowPicker.value;
+    if (address?.value.trim()) data.address = address.value.trim();
+  }
   const checked = await request('/cart/quote', { data });
   if ((promoCode?.value.trim() || '') !== (data.promo_code || '') ||
       (windowPicker?.value || '') !== (data.delivery_window_id || '')) {

@@ -1,6 +1,6 @@
 {% extends "admin/index.html" %}
 {% block content %}
-{% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita %}
+{% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita or perms.commerce.manage_delivery_zones %}
 <p><a href="{% url 'settings_office' %}">Настройки системы</a></p>
 {% endif %}
 {% if perms.commerce.manage_marketing_plans %}<p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>{% endif %}

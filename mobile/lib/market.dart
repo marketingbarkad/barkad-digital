@@ -359,6 +359,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           if (widget.site != null) 'site_id': widget.site,
           if (promo.text.trim().isNotEmpty) 'promo_code': promo.text.trim(),
           if (delivery != null) 'delivery_window_id': delivery!['id'],
+          if (delivery != null && address.text.trim().isNotEmpty)
+            'address': address.text.trim(),
           'lines': [
             for (final entry in widget.cart.entries)
               {'sku': entry.key, 'quantity': entry.value},

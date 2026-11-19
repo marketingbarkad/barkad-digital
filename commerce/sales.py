@@ -147,7 +147,8 @@ def quote(user, data):
         raise bad_input("site_id")
     lines, products = calculate(requested_lines(data), site)
     _, _, terms = pricing.terms_for(user, site, lines, products, amount(lines), pricing.code_from(data),
-                                    data.get("delivery_window_id"))
+                                    data.get("delivery_window_id"),
+                                    address=text_field(data, "address", 400, required=False) or None)
     signed = signing.dumps({"user": user.pk, "site": str(site.pk) if site else None,
                             "lines": lines, "pricing": terms},
                            salt=QUOTE_SALT, compress=True)
@@ -266,7 +267,7 @@ def checkout(user, data, key):
     quoted_window = quoted_terms.get("delivery_window") or {}
     window, promo, terms = pricing.terms_for(
         user, site, lines, products, amount(lines), quoted_terms.get("promo_code", ""),
-        quoted_window.get("id"), lock=True,
+        quoted_window.get("id"), address=normalized["address"], lock=True,
     )
     if quoted_terms and quoted_terms != terms:
         raise Problem("quote_changed", "Условия изменились. Пересчитайте корзину.", 409)
