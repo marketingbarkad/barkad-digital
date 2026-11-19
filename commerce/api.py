@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, marketing,
-    operations, order_corrections, partner_finance, partners, pricing, redelivery, refunds, reporting, sales,
+    operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
     site_options, staff,
     stock_monitor,
     word_campaign,
@@ -129,7 +129,7 @@ def challenge(request, user, data):
 
 @api("POST", public=True)
 def verify(request, user, data):
-    return access.verify_phone(data)
+    return access.verify_phone(data, referral_code=data.get("referral_code"))
 
 
 @api("POST", public=True)
@@ -142,7 +142,9 @@ def web_verify(request, user, data):
         login(request, customer)
         return access.context(customer)
 
-    return access.verify_phone(data, establish_session)
+    result = access.verify_phone(data, establish_session, referral_code=request.session.get(referrals.SESSION_INVITATION))
+    request.session.pop(referrals.SESSION_INVITATION, None)
+    return result
 
 
 @api("GET")
@@ -154,6 +156,15 @@ def me(request, user, data):
 def word_campaign_progress(request, user, data):
     selected = request.GET.get("campaign")
     return word_campaign.progress(user, identity(selected) if selected else None)
+
+
+@api("GET")
+def referral_account(request, user, data):
+    from django.urls import reverse
+
+    result = referrals.details(user)
+    code = result.get("code")
+    return result | {"invite_url": request.build_absolute_uri(reverse("referral_invite", args=(code,))) if code else None}
 
 
 @api("GET")
@@ -267,7 +278,7 @@ def quote(request, user, data):
 @api("GET", public=True)
 def checkout_capabilities(request, user, data):
     return {"payment_methods": ["cash_on_delivery"] + (["gopay"] if gopay.enabled() else []),
-            "gopay_test_mode": gopay.enabled()}
+            "gopay_test_mode": gopay.enabled(), **referrals.wallet_status(user)}
 
 
 @api("POST")

@@ -2,10 +2,11 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
+from . import referrals
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, operation_key, text_field
 from .fulfillment import require_role
-from .models import Audit, Cancellation, NotificationReceipt, WarehouseReturn
+from .models import Audit, Cancellation, NotificationReceipt, Order, Outbox, WarehouseReturn
 from .redelivery import REDISPATCH_DECISION, may_release
 from .sales import audit, visible_orders
 
@@ -137,14 +138,38 @@ def decide_cancellation(user, cancellation_id, data):
         raise missing()
     check_version(row, data)
     action = text_field(data, "action", 16)
-    if row.status != "pending_review" or action not in {"reject", "external"}:
+    if row.status != "pending_review" or action not in {"reject", "external", "cancel_local"}:
         raise Problem("invalid_transition", "Действие недоступно для этого запроса.", 409)
     row.review_reason = text_field(data, "reason", 400)
-    row.status = "rejected" if action == "reject" else "external_pending"
+    if action == "cancel_local":
+        cancel_before_export(row.order_id, user)
+    row.status = {"reject": "rejected", "external": "external_pending", "cancel_local": "cancelled"}[action]
     row.version += 1
     row.save(update_fields=("status", "version", "review_reason"))
     audit(row.order, user, "cancel_review", "pending_review", row.status, row.review_reason)
     return cancellation_view(row)
+
+
+def cancel_before_export(order_id, actor):
+    event = Outbox.objects.select_for_update().filter(order_id=order_id).first()
+    order = Order.objects.select_for_update().get(pk=order_id)
+    pending = (event is not None and event.state == "pending" and event.first_exposed_at is None
+               and event.acknowledged_at is None and order.exchange_status == "pending")
+    payment_uncharged = order.payment_status == "unpaid" or order.payment_method == "bonuses"
+    if not (pending and payment_uncharged and order.status == "accepted" and order.pricing.get("bonus_minor")):
+        raise Problem("invalid_transition", "Локальная отмена доступна для бонусного заказа до выдачи в 1С.", 409)
+    referrals.restore(order)
+    order.lines.update(held=False)
+    order.status = order.exchange_status = "cancelled"
+    if order.payment_method == "bonuses":
+        order.payment_status = "refunded"
+    order.version += 1
+    order.save(update_fields=("status", "exchange_status", "payment_status", "version"))
+    event.state = "cancelled"
+    event.updated_at = timezone.now()
+    event.version += 1
+    event.save(update_fields=("state", "updated_at", "version"))
+    audit(order, actor, "order_cancel_local", "accepted", "cancelled")
 
 
 def notifications(user):

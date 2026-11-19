@@ -5,6 +5,7 @@
 <main class="bound office">
   <h1>Кабинет покупателя</h1>
   <p><a href="{% url 'word_campaign_store' %}">Акция «Собери слово БАРКАД»</a></p>
+  <p><a href="{% url 'referral_web_account' %}">Пригласить друга и мои бонусы</a></p>
   <p>{{ profile.name }} · {{ profile.phone }}</p>
   <form method="post" action="{% url 'buyer_logout' %}">{% csrf_token %}<button>Выйти</button></form>
   <section class="work-item">

@@ -9,7 +9,7 @@ from .sales import audit
 
 
 ERROR_STATES = {"transport": "transport_error", "data": "data_error", "unknown": "unknown"}
-QUEUE_STATES = {"pending", "acknowledged", *ERROR_STATES.values()}
+QUEUE_STATES = {"pending", "acknowledged", "cancelled", *ERROR_STATES.values()}
 
 
 def pending_messages():

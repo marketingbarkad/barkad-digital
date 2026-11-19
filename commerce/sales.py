@@ -9,7 +9,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sites_for, staff_role
-from . import media, pricing
+from . import media, pricing, referrals
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
@@ -149,6 +149,10 @@ def quote(user, data):
     _, _, terms = pricing.terms_for(user, site, lines, products, amount(lines), pricing.code_from(data),
                                     data.get("delivery_window_id"),
                                     address=text_field(data, "address", 400, required=False) or None)
+    bonus = natural(data, "bonus_minor", 0, 10**12) if "bonus_minor" in data else 0
+    if bonus:
+        referrals.wallet_for_spend(user, site, bonus, total(terms))
+        terms["bonus_minor"] = bonus
     signed = signing.dumps({"user": user.pk, "site": str(site.pk) if site else None,
                             "lines": lines, "pricing": terms},
                            salt=QUOTE_SALT, compress=True)
@@ -157,7 +161,7 @@ def quote(user, data):
 
 
 def total(terms):
-    return terms["subtotal_minor"] - terms["discount_minor"] + terms["delivery_fee_minor"]
+    return terms["subtotal_minor"] - terms["discount_minor"] + terms["delivery_fee_minor"] - terms.get("bonus_minor", 0)
 
 
 def audit(order, actor, action, previous, current, reason="", *, delivery=None):
@@ -269,14 +273,21 @@ def checkout(user, data, key):
         user, site, lines, products, amount(lines), quoted_terms.get("promo_code", ""),
         quoted_window.get("id"), address=normalized["address"], lock=True,
     )
+    bonus = quoted_terms.get("bonus_minor", 0)
+    wallet = referrals.wallet_for_spend(user, site, bonus, total(terms), lock=True)
+    if bonus:
+        terms["bonus_minor"] = bonus
     if quoted_terms and quoted_terms != terms:
         raise Problem("quote_changed", "Условия изменились. Пересчитайте корзину.", 409)
-    if method == "gopay" and not 1 <= total(terms) <= gopay.MAX_MINOR:
+    payable = total(terms)
+    if bonus and payable == 0:
+        method = "bonuses"
+    if method == "gopay" and not 1 <= payable <= gopay.MAX_MINOR:
         raise Problem("payment_amount", "Сумма вне диапазона GoPay.", 409)
     order = Order.objects.create(
         user=user, site=site, contact=normalized["contact"], address=normalized["address"],
-        comment=normalized["comment"], total_minor=total(terms), pricing=terms,
-        delivery_window=window, payment_method=normalized["payment_method"],
+        comment=normalized["comment"], total_minor=payable, pricing=terms,
+        delivery_window=window, payment_method=method, payment_status="paid" if method == "bonuses" else "unpaid",
         idempotency_key=key, request_hash=fingerprint,
     )
     OrderLine.objects.bulk_create([
@@ -284,6 +295,8 @@ def checkout(user, data, key):
     ])
     if promo:
         PromoRedemption.objects.create(promo=promo, order=order, user=user, discount_minor=terms["discount_minor"])
+    if wallet is not None:
+        referrals.post_entry(wallet, order, "spend", -bonus)
     result = order_view(order)
     order.initial_result = result
     order.save(update_fields=("initial_result",))
@@ -329,6 +342,8 @@ def acknowledge(order_event, data):
     event = Outbox.objects.select_for_update().filter(pk=identity(order_event)).first()
     if event is None:
         raise missing()
+    if event.state == "cancelled":
+        raise Problem("exchange_conflict", "Сообщение отменено до отправки.", 409)
     if event.external_id == external_id:
         return {"acknowledged": True, "external_id": external_id}
     if event.external_id or Outbox.objects.filter(external_id=external_id).exists():

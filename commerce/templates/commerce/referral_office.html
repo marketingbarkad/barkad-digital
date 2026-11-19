@@ -1,0 +1,33 @@
+{% extends "commerce/base.html" %}
+{% block title %}Реферальная программа · Back Office{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>
+  <h1>Реферальная программа</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+  {% if can_edit %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ program.version }}">
+    <label>Бонус пригласившему, сом <input name="reward_som" inputmode="decimal" maxlength="12" value="{{ reward_som }}"></label>
+    <label>Минимальная сумма первой покупки, сом <input name="minimum_som" inputmode="decimal" maxlength="12" value="{{ minimum_som }}"></label>
+    <label>Google Play <input name="android_url" type="url" maxlength="350" value="{{ program.android_url }}"></label>
+    <label>App Store <input name="ios_url" type="url" maxlength="350" value="{{ program.ios_url }}"></label>
+    <label><input name="enabled" type="checkbox" {% if program.enabled %}checked{% endif %}> Принимать новых участников</label>
+    <label><input name="spend_enabled" type="checkbox" {% if program.spend_enabled %}checked{% endif %}> Разрешить оплату бонусами</label>
+    <p>Размер бонуса и минимум фиксируются при регистрации приглашённого. Для отсутствия минимального порога введите 0.</p>
+    <button name="action" value="save">Сохранить настройки</button>
+  </form>
+  {% endif %}
+  {% if can_confirm %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <h2>Подтвердить наличную оплату</h2>
+    <label>ID доставленного заказа <input name="order_id" maxlength="36" required></label>
+    <label>Уникальный номер чека <input name="receipt" maxlength="100" required></label>
+    <button name="action" value="confirm_cash">Подтвердить оплату</button>
+  </form>
+  {% endif %}
+</main>
+{% endblock %}

@@ -616,15 +616,11 @@ class WordAward(models.Model):
     order = models.OneToOneField(Order, related_name="word_award", on_delete=models.PROTECT)
     ordinal = models.PositiveBigIntegerField()
     letter = models.CharField(max_length=1)
-    receipt = models.CharField(max_length=100, blank=True)
-    confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["campaign", "ordinal"], name="unique_word_award_position"),
-            models.UniqueConstraint(fields=["receipt"], condition=~models.Q(receipt=""),
-                                    name="unique_word_award_cash_receipt"),
         ]
 
 
@@ -639,6 +635,66 @@ class WordPrize(Identified):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["campaign", "user"], name="one_word_prize_per_customer")]
+
+
+class RetailReceipt(models.Model):
+    order = models.OneToOneField(Order, on_delete=models.PROTECT)
+    reference = models.CharField(max_length=100, unique=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+
+
+class ReferralProgram(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    reward_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    minimum_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    enabled = models.BooleanField(default=False)
+    spend_enabled = models.BooleanField(default=False)
+    android_url = models.URLField(blank=True)
+    ios_url = models.URLField(blank=True)
+    version = models.PositiveIntegerField(default=1)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        permissions = [("manage_referrals", "Can configure the retail referral program")]
+        constraints = [models.CheckConstraint(condition=models.Q(pk=1), name="singleton_referral_program")]
+
+
+def new_referral_code():
+    return uuid.uuid4().hex
+
+
+class ReferralWallet(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="referral_wallet")
+    code = models.CharField(max_length=32, unique=True, default=new_referral_code, editable=False)
+    balance_minor = models.PositiveBigIntegerField(default=0)
+
+
+class ReferralInvitation(models.Model):
+    wallet = models.ForeignKey(ReferralWallet, related_name="invitations", on_delete=models.PROTECT)
+    invitee = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reward_minor = models.PositiveBigIntegerField()
+    minimum_minor = models.PositiveBigIntegerField()
+    program_version = models.PositiveIntegerField()
+    awarded_order = models.OneToOneField(Order, null=True, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class BonusLedgerEntry(models.Model):
+    wallet = models.ForeignKey(ReferralWallet, related_name="entries", on_delete=models.PROTECT)
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="bonus_entries")
+    kind = models.CharField(max_length=10)
+    delta_minor = models.BigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["order", "kind"], name="unique_bonus_operation_per_order"),
+            models.CheckConstraint(condition=models.Q(kind="spend", delta_minor__lt=0)
+                                   | models.Q(kind__in=("reward", "restore"), delta_minor__gt=0),
+                                   name="valid_bonus_entry_amount"),
+        ]
 
 
 class SavedAddress(Identified):

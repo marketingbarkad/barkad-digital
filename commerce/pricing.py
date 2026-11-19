@@ -91,7 +91,7 @@ def select_promo(user, site, code, lines, products, subtotal, *, lock):
     discount = min(eligible, promo.fixed_minor) if promo.fixed_minor is not None else eligible * promo.rate_bps // 10000
     if not discount:
         raise Problem("promo_products", "В корзине нет подходящих товаров для промокода.", 409)
-    totals = promo.redemptions.aggregate(uses=Count("pk"), used_by_customer=Count("pk", filter=Q(user=user)),
+    totals = promo.redemptions.exclude(order__status="cancelled").aggregate(uses=Count("pk"), used_by_customer=Count("pk", filter=Q(user=user)),
                                          spent=Sum("discount_minor", default=0))
     if (totals["used_by_customer"] >= promo.per_user_limit or
             (promo.max_uses is not None and totals["uses"] >= promo.max_uses) or

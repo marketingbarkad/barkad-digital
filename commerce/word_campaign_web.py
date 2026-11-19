@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import word_campaign
+from . import retail_rewards, word_campaign
 from .access import buyer_browser
 from .contracts import Problem, bad_input, identity, missing
 from .models import WordCampaign
@@ -25,9 +25,9 @@ def handle(request):
     data = request.POST.dict()
     mode = data.get("action")
     if mode == "confirm_cash":
-        award = word_campaign.confirm_cash(request.user, identity(data.get("order_id")), data)
-        messages.success(request, "Оплата подтверждена. Буква начислена.")
-        return award.campaign_id
+        award, _ = retail_rewards.confirm_cash(request.user, identity(data.get("order_id")), data)
+        messages.success(request, "Оплата подтверждена. Начисления проведены.")
+        return award.campaign_id if award else None
     if mode in ("create", "save"):
         for field in ("rare_every", "rarest_every"):
             data[field] = form_number(data, field)
@@ -62,7 +62,7 @@ def office(request):
         if request.method == "POST":
             pk = handle(request)
             destination = reverse("word_campaign_office")
-            return redirect(destination + "?campaign=" + str(pk) if can_manage else destination)
+            return redirect(destination + "?campaign=" + str(pk) if can_manage and pk else destination)
         if can_manage:
             rows = word_campaign.rounds()[:50]
             if request.GET.get("campaign"):

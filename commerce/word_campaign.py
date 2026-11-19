@@ -1,18 +1,16 @@
-import re
 import unicodedata
 from collections import Counter
-from decimal import Decimal
 from secrets import choice
 
-from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .access import has_partner_access, staff_role
-from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, text_field
-from .models import Order, Outbox, Product, WordAward, WordCampaign, WordPrize
+from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, som_minor, text_field
+from .models import Product, WordAward, WordCampaign, WordPrize
+from .retail_rewards import merchandise_minor
 
 
 MANAGE = "commerce.manage_word_campaign"
@@ -26,16 +24,6 @@ def conflict(message):
 def require(user, permission):
     if not user.has_perm(permission):
         raise forbidden()
-
-
-def som_minor(data, key):
-    value = text_field(data, key, 12).replace(",", ".")
-    if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", value):
-        raise bad_input(key)
-    minor = int(Decimal(value) * 100)
-    if minor <= 0:
-        raise bad_input(key)
-    return minor
 
 
 def local_date(data, key):
@@ -206,29 +194,10 @@ def next_letter(row):
     return choice(ordinary_slots)
 
 
-def eligible_order(order):
-    return (order.site_id is None and order.status == "fulfilled" and order.exchange_status == "acknowledged"
-            and Outbox.objects.filter(order=order).exists())
-
-
-def confirmed_online(order):
-    return order.payment_status == "paid" or (
-        settings.BARKAD_DEMO and order.payment_status == "test_paid" and order.payment_method == "gopay"
-    )
-
-
-def merchandise_minor(order):
-    return max(0, order.total_minor - order.pricing.get("delivery_fee_minor", 0))
-
-
 @transaction.atomic
-def award(order, *, actor=None, receipt=""):
-    if not eligible_order(order) or (actor is None and not confirmed_online(order)):
-        return None
+def award(order):
     existing = WordAward.objects.filter(order=order).first()
     if existing is not None:
-        if receipt and existing.receipt != receipt:
-            raise conflict("По заказу уже записано другое подтверждение.")
         return existing
     now = timezone.now()
     row = WordCampaign.objects.select_for_update().filter(
@@ -237,29 +206,14 @@ def award(order, *, actor=None, receipt=""):
     ).first()
     if row is None or not prize_available(row):
         return None
-    if receipt and WordAward.objects.filter(receipt=receipt).exists():
-        raise conflict("Это подтверждение уже использовано для другого заказа.")
     row.orders_counted += 1
     letter = next_letter(row)
     row.save(update_fields=("orders_counted", "rare_issued", "rarest_issued"))
-    earned = row.awards.create(order=order, ordinal=row.orders_counted, letter=letter, receipt=receipt, confirmed_by=actor)
+    earned = row.awards.create(order=order, ordinal=row.orders_counted, letter=letter)
     counts = letter_counts(row.awards.filter(order__user_id=order.user_id))
     if all(counts.get(letter, 0) >= needed for letter, needed in Counter(row.word).items()):
         row.prizes.get_or_create(user_id=order.user_id, defaults={"award": earned})
     return earned
-
-
-@transaction.atomic
-def confirm_cash(actor, order_id, data):
-    require(actor, CONFIRM)
-    order = Order.objects.select_for_update().filter(pk=order_id, payment_method="cash_on_delivery").first()
-    if order is None:
-        raise missing()
-    receipt = text_field(data, "receipt", 100)
-    result = award(order, actor=actor, receipt=receipt)
-    if result is None:
-        raise conflict("Для этого заказа сейчас нет доступного начисления по условиям акции.")
-    return result
 
 
 @transaction.atomic

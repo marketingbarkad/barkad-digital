@@ -65,7 +65,7 @@ class ReferralTests(TestCase):
                                      payment_status=status, payment_method=method, total_minor=amount,
                                      pricing={"delivery_fee_minor": 0}, exchange_status="acknowledged",
                                      idempotency_key=key, request_hash="fixture")
-        Outbox.objects.create(order=order)
+        Outbox.objects.create(order=order, payload={"order_id": str(order.pk)})
         task = Delivery.objects.create(order=order, assignee=self.courier, status="in_transit")
         self.client.force_login(self.courier)
         result = self.post(f"/deliveries/{task.pk}/actions", {"action": "deliver", "version": 1,
@@ -131,7 +131,7 @@ class ReferralTests(TestCase):
         self.assertEqual(self.post("/orders", checkout, key="bonus-two").status_code, 409)
         self.assertEqual(self.wallet()["balance_minor"], 0)
 
-        request = self.post(f"/orders/{order_id}/cancel-requests", {"version": 1, "reason": "Отмена"}, key="cancel-one")
+        request = self.post(f"/orders/{order_id}/cancel", {"version": 1, "reason": "Отмена"}, key="cancel-one")
         self.assertEqual(request.status_code, 202, request.content)
         self.client.force_login(self.manager)
         decision = self.post(f"/cancellations/{request.json()['id']}/decision",

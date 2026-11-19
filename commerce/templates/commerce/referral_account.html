@@ -1,0 +1,29 @@
+{% extends "commerce/base.html" %}
+{% load static %}
+{% block title %}Мои бонусы · BARKAD{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'buyer_account' %}">Кабинет покупателя</a></p>
+  <h1>Мои бонусы</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <section class="work-item">
+    <p>Баланс · <strong data-minor="{{ balance_minor }}">{{ balance_minor }} тыйын</strong></p>
+    {% if spend_enabled %}<p>Бонусами можно оплатить часть или весь онлайн-заказ.</p>{% endif %}
+    {% if invite_url %}
+    <h2>Пригласить друга</h2>
+    <label>Персональная ссылка <input value="{{ invite_url }}" readonly></label>
+    <p>Бонус за первую подходящую покупку друга · <strong data-minor="{{ reward_minor }}">{{ reward_minor }} тыйын</strong></p>
+    <p>Приглашённых с начислением · {{ rewarded_count }}</p>
+    {% else %}<p>Новые приглашения пока недоступны.</p>{% endif %}
+  </section>
+  <section class="work-item">
+    <h2>История операций</h2>
+    <ul>{% for entry in entries %}
+      <li>{{ entry.created_at|date:"d.m.Y H:i" }} · {% if entry.kind == 'reward' %}Начисление за друга{% elif entry.kind == 'spend' %}Оплата заказа{% else %}Возврат бонусов{% endif %} · <span data-minor="{{ entry.delta_minor }}">{{ entry.delta_minor }} тыйын</span></li>
+      {% empty %}<li>Операций пока нет.</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'commerce/word_campaign.js' %}"></script>{% endblock %}

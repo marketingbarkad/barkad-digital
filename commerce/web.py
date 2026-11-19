@@ -48,6 +48,10 @@ def office(request):
             return redirect("finance_verification")
         if request.user.has_perm("commerce.manage_marketing_plans"):
             return redirect("marketing_office")
+        if request.user.has_perm("commerce.manage_referrals") or request.user.has_perm("commerce.confirm_word_purchase"):
+            return redirect("referral_office")
+        if request.user.has_perm("commerce.manage_word_campaign"):
+            return redirect("word_campaign_office")
         if any(request.user.has_perm(permission) for permission in (
             "commerce.add_refundcase", "commerce.review_refundcase", "commerce.view_refundcase",
         )):

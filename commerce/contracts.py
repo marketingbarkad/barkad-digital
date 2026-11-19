@@ -1,5 +1,6 @@
 import re
 import uuid
+from decimal import Decimal
 
 
 class Problem(Exception):
@@ -34,6 +35,16 @@ def natural(data, field, minimum=1, maximum=2_147_483_647):
     if type(value) is not int or not minimum <= value <= maximum:
         raise bad_input(field)
     return value
+
+
+def som_minor(data, key, *, allow_zero=False):
+    value = text_field(data, key, 12).replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", value):
+        raise bad_input(key)
+    minor = int(Decimal(value) * 100)
+    if minor == 0 and not allow_zero:
+        raise bad_input(key)
+    return minor
 
 
 def identity(value):

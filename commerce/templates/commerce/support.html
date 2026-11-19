@@ -32,7 +32,7 @@
     <form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
       <input type="hidden" name="flow" value="cancellation">
-      <label>Решение <select name="action"><option value="external">Передать на сверку исполнения</option><option value="reject">Отклонить</option></select></label>
+      <label>Решение <select name="action"><option value="external">Передать на сверку исполнения</option><option value="reject">Отклонить</option>{% if row.order.pricing.bonus_minor and row.order.exchange_status == 'pending' and not row.order.outbox.first_exposed_at %}<option value="cancel_local">Отменить и вернуть бонусы до выдачи в 1С</option>{% endif %}</select></label>
       <label>Обоснование для клиента <input name="reason" maxlength="400" required></label>
       <button>Сохранить решение</button>
     </form>

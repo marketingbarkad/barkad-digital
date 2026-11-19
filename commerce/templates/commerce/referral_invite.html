@@ -1,0 +1,21 @@
+{% extends "commerce/base.html" %}
+{% block title %}Приглашение BARKAD{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Приглашение в BARKAD</h1>
+  {% if enabled %}
+  <p>Зарегистрируйтесь по телефону. После вашей первой подходящей онлайн-покупки друг получит бонус.</p>
+  {% if not request.user.is_authenticated %}
+  <form method="post" class="work-item">
+    {% csrf_token %}<button>Принять приглашение и перейти к каталогу</button>
+  </form>
+  {% else %}<p>Приглашение действует при первой регистрации.</p>{% endif %}
+  {% if program.android_url or program.ios_url %}
+  <p>{% if program.android_url %}<a href="{{ program.android_url }}">Скачать в Google Play</a>{% endif %}
+    {% if program.ios_url %}<a href="{{ program.ios_url }}">Скачать в App Store</a>{% endif %}</p>
+  {% endif %}
+  <p>Чтобы воспользоваться приглашением в приложении, вставьте этот код на экране входа покупателя.</p>
+  <label>Пригласительный код <input value="{{ code }}" readonly></label>
+  {% else %}<p>Приглашение сейчас недоступно.</p>{% endif %}
+</main>
+{% endblock %}
