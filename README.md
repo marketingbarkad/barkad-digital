@@ -25,6 +25,8 @@
 | `/office/settings/integrations/sms/nikita/` | Сохранение реквизитов SMSPRO, имя отправителя и управление отправкой кодов |
 | `/office/settings/delivery-zones/` | Зоны доставки с адресами и историей изменений |
 | `/office/marketing/` | Сегменты розницы, черновики кампаний и расчёт аудитории с действующим согласием |
+| `/office/marketing/word/` и `/office/marketing/referrals/` | Правила розничных акций, победители, сумма реферального бонуса и разрешение оплаты бонусами |
+| `/promotions/barkad/` и `/account/referrals/` | Условия акции и собранные буквы, приглашения, баланс и история бонусов |
 
 ## Локальный запуск в Windows
 
@@ -85,7 +87,7 @@ flutter analyze
 flutter test --coverage
 ```
 
-Сквозные браузерные тесты запускаются на локальной демонстрационной базе. Установите `npm install --no-save playwright` и `npx playwright install chromium`. Запустите Django и выполните `node tests/browser_checkout.cjs` и `node tests/browser_partner.cjs` из корня. Второй сценарий использует `BARKAD_DEMO_PASSWORD`, заданный при наполнении базы. Для другого адреса сервера задайте `BARKAD_TEST_URL`. Шаблон GitHub Actions хранится в [docs/github-actions-ci.yml](docs/github-actions-ci.yml).
+Сквозные браузерные тесты запускаются на локальной демонстрационной базе. Установите `npm install --no-save playwright` и `npx playwright install chromium`. Запустите Django и выполните `node tests/browser_checkout.cjs` и `node tests/browser_partner.cjs` из корня. Второй сценарий использует `BARKAD_DEMO_PASSWORD`, заданный при наполнении базы. Для другого адреса сервера задайте `BARKAD_TEST_URL`. Для `node tests/browser_rewards.cjs` включите списание на демо-стенде и укажите в `BARKAD_BONUS_PHONE` номер учебного покупателя с положительным балансом. Шаблон GitHub Actions хранится в [docs/github-actions-ci.yml](docs/github-actions-ci.yml).
 
 У машинных маршрутов общий префикс `/api/v1`. Для рабочих окружений потребуются PostgreSQL, TLS, управление секретами, ограничение запросов на прокси и согласованный договор обмена с тестовой 1С. SQLite и экран с тестовым OTP предназначены для локального сценария. Промышленный checkout по умолчанию выключен. [Настройка окружения и интеграции](docs/setup.md).
 
