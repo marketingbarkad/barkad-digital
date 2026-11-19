@@ -1,0 +1,56 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.test import TestCase
+
+from commerce.models import ContentPage
+
+
+class WebsiteNavigationTests(TestCase):
+    def test_publisher_can_order_localized_nested_links_and_unpublishing_hides_them(self):
+        users = get_user_model().objects
+        publisher = users.create_superuser("navigation-publisher")
+        editor = users.create_user("navigation-editor")
+        editor.user_permissions.add(Permission.objects.get(codename="change_contentpage"))
+        self.client.force_login(publisher)
+        draft = self.client.post("/api/v1/content/drafts", {
+            "slug": "company-navigation", "language": "ky", "kind": "page",
+            "title": "Компания жөнүндө", "body": "Текст",
+        }, content_type="application/json").json()
+        content_path = "/api/v1/content/" + draft["id"]
+        self.assertEqual(self.client.post(content_path + "/publish", {
+            "version": 1, "channels": ["web"],
+        }, content_type="application/json").status_code, 200)
+
+        office = "/office/content/navigation/"
+        self.assertContains(self.client.get(office), "Предпросмотр меню")
+        params = {"language": "ky", "area": "main", "title": "Каталог Баркад", "rank": 30,
+                  "target": "catalog", "enabled": "on"}
+        self.client.force_login(editor)
+        self.assertEqual(self.client.post(office, params).status_code, 403)
+        self.client.force_login(publisher)
+        self.assertEqual(self.client.post(office, params).status_code, 302)
+        menu = ContentPage._meta.apps.get_model("commerce", "WebsiteMenuItem")
+        parent = menu.objects.get(title=params["title"])
+        child = params | {"title": "Биз тууралуу", "target": "page:" + draft["id"], "parent": str(parent.pk), "rank": 1}
+        self.assertEqual(self.client.post(office, child | {"language": "ru"}).status_code, 400)
+        self.assertEqual(self.client.post(office, child).status_code, 302)
+        footer = params | {"area": "footer", "title": "Нижняя ссылка", "target": "business", "language": "ru"}
+        self.assertEqual(self.client.post(office, footer).status_code, 302)
+        observer = self.client
+        page = observer.get("/pages/ky/company-navigation/")
+        self.assertContains(page, "Каталог Баркад")
+        self.assertContains(page, "Биз тууралуу")
+        self.assertNotContains(page, "Нижняя ссылка")
+        self.assertContains(observer.get("/"), "Нижняя ссылка")
+        self.assertNotContains(observer.get("/"), "Биз тууралуу")
+        menu_child = menu.objects.get(title="Биз тууралуу")
+        self.assertEqual(self.client.post(office, child | {
+            "item_id": str(menu_child.pk), "version": 1, "parent": str(menu_child.pk),
+        }).status_code, 400)
+        self.assertEqual(self.client.post(content_path + "/withdraw", {
+            "version": 2, "reason": "Снятие",
+        }, content_type="application/json").status_code, 200)
+        russian_version = observer.get("/")
+        self.assertContains(russian_version, 'href="/#catalog"')
+        self.assertNotContains(russian_version, "Биз тууралуу")
+        self.assertContains(observer.get(office), "Биз тууралуу")
