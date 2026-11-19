@@ -1,0 +1,35 @@
+{% extends "commerce/base.html" %}
+{% load static %}
+{% block title %}Акция БАРКАД{% endblock %}
+{% block content %}
+<main class="bound office">
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if campaign %}
+  <h1>{{ campaign.title }}</h1>
+  <p>Одна буква за доставленный и оплаченный онлайн-заказ B2C от <strong data-minor="{{ campaign.minimum_minor }}">{{ campaign.minimum_minor }} тыйын</strong> по товарам после скидок.</p>
+  <p>{{ campaign.starts_at|date:"d.m.Y H:i" }} — {{ campaign.ends_at|date:"d.m.Y H:i" }}, время Бишкека.</p>
+  <p>«{{ campaign.rare_letter }}» выдаётся на каждую {{ campaign.rare_every }}-ю подходящую покупку, «{{ campaign.rarest_letter }}» — на каждую {{ campaign.rarest_every }}-ю. Если обе подошли на одну покупку, сначала выдаётся более редкая буква. Остальные буквы выбираются случайно.</p>
+  {% if not campaign.accepting_orders %}<p>Начисление по этому раунду сейчас закрыто.</p>{% endif %}
+  <section class="work-item">
+    <h2>Приз · {{ campaign.prize.name }}</h2>
+    {% if campaign.prize.details %}<p>{{ campaign.prize.details }}</p>{% endif %}
+    {% if campaign.prize.limit %}<p>Количество корзин · {{ campaign.prize.limit }}</p>{% endif %}
+    <details><summary>Состав призовой корзины</summary><ul>{% for item in campaign.prize.items %}<li>{{ item.name }} × {{ item.quantity }}</li>{% endfor %}</ul></details>
+  </section>
+  {% if slots %}
+  <section class="work-item">
+    <h2>Моё слово</h2>
+    <ul class="letter-slots" aria-label="Буквы слова">
+      {% for slot in slots %}<li {% if slot.collected %}class="collected"{% endif %}><span>{{ slot.letter }}</span> · {% if slot.collected %}есть{% else %}ожидается{% endif %}</li>{% endfor %}
+    </ul>
+    {% if prize %}<p role="status">{% if prize.status == 'handed_over' %}Приз вручён{% else %}Вы собрали слово и выиграли приз. Свяжитесь с BARKAD для получения корзины.{% endif %}</p>{% endif %}
+    <h3>Последние буквы</h3>
+    <ul>{% for row in awards %}<li>{{ row.letter }} · <a href="{% url 'buyer_order' row.order_id %}">заказ {{ row.order_id }}</a></li>{% empty %}<li>Букв пока нет.</li>{% endfor %}</ul>
+    {% if past_rounds %}<h3>Другие раунды</h3><ul>{% for row in past_rounds %}<li><a href="?campaign={{ row.id }}">{{ row.title }}</a></li>{% endfor %}</ul>{% endif %}
+  </section>
+  {% else %}<p>Войдите по телефону на витрине, чтобы увидеть свои буквы. Прогресс доступен для того же аккаунта во Flutter.</p>{% endif %}
+  <p><a class="button" href="{% url 'storefront' %}#catalog">Перейти к покупкам</a></p>
+  {% else %}{% if not error %}<h1>Акция БАРКАД</h1><p>Об открытии нового раунда сообщим на витрине.</p>{% endif %}{% endif %}
+</main>
+{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'commerce/word_campaign.js' %}"></script>{% endblock %}

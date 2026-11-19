@@ -15,8 +15,9 @@ from . import (
     operations, order_corrections, partner_finance, partners, pricing, redelivery, refunds, reporting, sales,
     site_options, staff,
     stock_monitor,
+    word_campaign,
 )
-from .contracts import Problem, bad_input, forbidden, missing, text_field
+from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
 
 
@@ -147,6 +148,12 @@ def web_verify(request, user, data):
 @api("GET")
 def me(request, user, data):
     return access.context(user)
+
+
+@api("GET")
+def word_campaign_progress(request, user, data):
+    selected = request.GET.get("campaign")
+    return word_campaign.progress(user, identity(selected) if selected else None)
 
 
 @api("GET")

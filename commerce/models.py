@@ -569,6 +569,78 @@ class CampaignPreview(models.Model):
     calculated_at = models.DateTimeField(auto_now_add=True)
 
 
+class WordCampaign(Identified):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Черновик"
+        ACTIVE = "active", "Опубликована"
+        CLOSED = "closed", "Завершена"
+
+    title = models.CharField(max_length=120, default="Собери слово БАРКАД")
+    word = models.CharField(max_length=12, default="БАРКАД")
+    minimum_minor = models.PositiveBigIntegerField(default=150_000)
+    rare_letter = models.CharField(max_length=1, default="К")
+    rarest_letter = models.CharField(max_length=1, default="Д")
+    rare_every = models.PositiveIntegerField(default=100)
+    rarest_every = models.PositiveIntegerField(default=150)
+    prize_title = models.CharField(max_length=120, default="Корзина со всей продукцией БАРКАД")
+    prize_details = models.CharField(max_length=400, blank=True)
+    prize_limit = models.PositiveIntegerField(null=True, blank=True)
+    prize_items = models.JSONField(default=list)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    version = models.PositiveIntegerField(default=1)
+    orders_counted = models.PositiveBigIntegerField(default=0)
+    rare_issued = models.PositiveBigIntegerField(default=0)
+    rarest_issued = models.PositiveBigIntegerField(default=0)
+    published_at = models.DateTimeField(null=True, blank=True)
+    published_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        permissions = [
+            ("manage_word_campaign", "Can configure word campaigns and record prize handover"),
+            ("confirm_word_purchase", "Can confirm cash receipts for a word campaign"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["status"], condition=models.Q(status="active"),
+                                    name="single_published_word_campaign"),
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F("starts_at")),
+                                   name="valid_word_campaign_period"),
+            models.CheckConstraint(condition=models.Q(rare_every__gte=2, rarest_every__gt=models.F("rare_every")),
+                                   name="valid_word_campaign_frequency"),
+        ]
+
+
+class WordAward(models.Model):
+    campaign = models.ForeignKey(WordCampaign, related_name="awards", on_delete=models.PROTECT)
+    order = models.OneToOneField(Order, related_name="word_award", on_delete=models.PROTECT)
+    ordinal = models.PositiveBigIntegerField()
+    letter = models.CharField(max_length=1)
+    receipt = models.CharField(max_length=100, blank=True)
+    confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["campaign", "ordinal"], name="unique_word_award_position"),
+            models.UniqueConstraint(fields=["receipt"], condition=~models.Q(receipt=""),
+                                    name="unique_word_award_cash_receipt"),
+        ]
+
+
+class WordPrize(Identified):
+    campaign = models.ForeignKey(WordCampaign, related_name="prizes", on_delete=models.PROTECT)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="word_prizes")
+    award = models.OneToOneField(WordAward, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    handed_at = models.DateTimeField(null=True, blank=True)
+    handed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT,
+                                  related_name="handed_word_prizes")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["campaign", "user"], name="one_word_prize_per_customer")]
+
+
 class SavedAddress(Identified):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     label = models.CharField(max_length=80)

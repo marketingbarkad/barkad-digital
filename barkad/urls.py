@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 
 from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, staff_web, web
-from commerce import delivery_zone_web, integration_settings, marketing_web
+from commerce import delivery_zone_web, integration_settings, marketing_web, word_campaign_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -12,6 +12,7 @@ urlpatterns = [
     path("", web.storefront, name="storefront"),
     path("office/", web.office, name="office"),
     path("office/marketing/", marketing_web.office, name="marketing_office"),
+    path("office/marketing/word/", word_campaign_web.office, name="word_campaign_office"),
     path("office/orders/<uuid:order_id>/", registry_web.sales_order, name="sales_order"),
     path("office/content/", web.content_office, name="content_office"),
     path("office/partners/", business_web.office, name="partner_office"),
@@ -45,6 +46,7 @@ urlpatterns = [
     path("account/orders/<uuid:order_id>/", buyer_web.order_page, name="buyer_order"),
     path("pages/<slug:language>/<slug:slug>/", web.company_page, name="company_page"),
     path("products/<uuid:product_id>/", web.product_page, name="product_page"),
+    path("promotions/barkad/", word_campaign_web.storefront, name="word_campaign_store"),
     path("media/content/<uuid:image_id>/", web.content_image, name="content_image"),
     path("office/content/assets/<uuid:image_id>/", web.content_preview_image, name="content_preview_image"),
     path("sitemap.xml", web.sitemap, name="sitemap"),
@@ -57,6 +59,7 @@ urlpatterns = [
     path("api/v1/auth/web-verify", api.web_verify),
     path("api/v1/auth/logout", api.logout),
     path("api/v1/me/contexts", api.me),
+    path("api/v1/me/word-campaign", api.word_campaign_progress),
     path("api/v1/staff", api.staff_list),
     path("api/v1/staff/invitations", api.staff_invite),
     path("api/v1/staff/activate", api.staff_activate),

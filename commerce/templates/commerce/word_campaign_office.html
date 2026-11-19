@@ -1,0 +1,72 @@
+{% extends "commerce/base.html" %}
+{% block title %}Собери слово · Back Office{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>
+  <h1>Акция «Собери слово»</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+  {% if can_manage %}
+  <section class="work-item">
+    <p><a href="{% url 'word_campaign_office' %}">Новый раунд</a></p>
+    <ol>{% for row in rows %}<li><a href="?campaign={{ row.pk }}">{{ row.title }}</a> · {{ row.get_status_display }} · {{ row.starts_at|date:"d.m.Y" }}</li>
+    {% empty %}<li>Раундов пока нет.</li>{% endfor %}</ol>
+  </section>
+  {% if not selected or selected.status == 'draft' %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}"><input type="hidden" name="version" value="{{ selected.version }}">{% endif %}
+    <h2>Условия раунда</h2>
+    <label>Название акции <input name="title" value="{{ record.title }}" maxlength="120" required></label>
+    <label>Слово <input name="word" value="{{ record.word }}" maxlength="12" required></label>
+    <label>Минимальная стоимость товаров, сом <input name="minimum_som" value="{{ minimum_som }}" inputmode="decimal" required></label>
+    <label>Редкая буква <input name="rare_letter" value="{{ record.rare_letter }}" maxlength="1" required></label>
+    <label>Выдавать каждую <input name="rare_every" type="number" min="2" value="{{ record.rare_every }}" required></label>
+    <label>Самая редкая буква <input name="rarest_letter" value="{{ record.rarest_letter }}" maxlength="1" required></label>
+    <label>Выдавать каждую <input name="rarest_every" type="number" min="3" value="{{ record.rarest_every }}" required></label>
+    <label>Начало, Бишкек <input name="starts_at" type="datetime-local" value="{{ record.starts_at|date:'Y-m-d\TH:i' }}" required></label>
+    <label>Окончание, Бишкек <input name="ends_at" type="datetime-local" value="{{ record.ends_at|date:'Y-m-d\TH:i' }}" required></label>
+    <label>Название приза <input name="prize_title" value="{{ record.prize_title }}" maxlength="120" required></label>
+    <label>Порядок получения приза <textarea name="prize_details" maxlength="400">{{ record.prize_details }}</textarea></label>
+    <label>Максимум корзин <input name="prize_limit" type="number" min="1" value="{{ record.prize_limit|default_if_none:'' }}"></label>
+    <p>При публикации в корзине фиксируется по одной позиции каждого активного товара.</p>
+    <button name="action" value="{% if selected %}save{% else %}create{% endif %}">Сохранить черновик</button>
+  </form>
+  {% endif %}
+  {% if selected %}
+  <section class="work-item">
+    <h2>{{ selected.title }}</h2>
+    <p>{{ selected.word }} · {{ selected.rare_letter }} каждая {{ selected.rare_every }}-я покупка · {{ selected.rarest_letter }} каждая {{ selected.rarest_every }}-я</p>
+    <p>Подходящих покупок: {{ selected.orders_counted }} · выдано редких букв: {{ selected.rare_issued }} и {{ selected.rarest_issued }}</p>
+    {% if selected.prize_items %}<details><summary>Состав призовой корзины</summary><ul>{% for item in selected.prize_items %}<li>{{ item.name }} × {{ item.quantity }}</li>{% endfor %}</ul></details>{% endif %}
+    {% if selected.status == 'draft' or selected.status == 'active' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ selected.pk }}"><input type="hidden" name="version" value="{{ selected.version }}">
+      {% if selected.status == 'draft' %}<button name="action" value="activate">Опубликовать раунд</button>
+      {% else %}<button name="action" value="close">Завершить раунд</button>{% endif %}
+    </form>
+    {% endif %}
+    <h3>Победители</h3>
+    <ul>{% for prize in prizes %}
+      <li>{{ prize.user.username }} · заказ {{ prize.award.order_id }} · {{ prize.created_at|date:"d.m.Y H:i" }}
+      {% if prize.handed_at %} · приз вручён
+      {% else %}<form method="post">
+        {% csrf_token %}<input type="hidden" name="id" value="{{ selected.pk }}"><input type="hidden" name="prize_id" value="{{ prize.pk }}">
+        <button name="action" value="handoff">Отметить вручение</button>
+      </form>{% endif %}
+      </li>
+    {% empty %}<li>Победителей пока нет.</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% endif %}
+  {% if can_confirm %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <h2>Подтвердить наличную оплату</h2>
+    <label>ID доставленного заказа <input name="order_id" maxlength="36" required></label>
+    <label>Уникальный номер чека <input name="receipt" maxlength="100" required></label>
+    <button name="action" value="confirm_cash">Подтвердить оплату</button>
+  </form>
+  {% endif %}
+</main>
+{% endblock %}

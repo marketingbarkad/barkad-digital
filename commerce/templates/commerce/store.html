@@ -6,6 +6,7 @@
     <h1>Продукция Barkad</h1>
     <p>Выберите продукты и оформите доставку по Бишкеку.</p>
     <a class="button" href="#catalog">Смотреть каталог</a>
+    {% if published_word_campaign %}<p><a href="{% url 'word_campaign_store' %}">{{ published_word_campaign.title }}</a></p>{% endif %}
   </section>
   <div class="store-layout">
     <section id="catalog" aria-labelledby="catalog-title">

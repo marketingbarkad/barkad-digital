@@ -4,5 +4,6 @@
 <p><a href="{% url 'settings_office' %}">Настройки системы</a></p>
 {% endif %}
 {% if perms.commerce.manage_marketing_plans %}<p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>{% endif %}
+{% if perms.commerce.manage_word_campaign or perms.commerce.confirm_word_purchase %}<p><a href="{% url 'word_campaign_office' %}">Акция «Собери слово»</a></p>{% endif %}
 {{ block.super }}
 {% endblock %}

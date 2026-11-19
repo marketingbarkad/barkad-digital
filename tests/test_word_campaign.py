@@ -19,7 +19,9 @@ class WordCampaignTests(TestCase):
         self.buyer = users.objects.create_user("customer:+996555011741")
         self.other = users.objects.create_user("customer:+996555011742")
         self.courier = users.objects.create_user("courier")
+        self.expediter = users.objects.create_user("expediter")
         StaffProfile.objects.create(user=self.courier, role="courier")
+        StaffProfile.objects.create(user=self.expediter, role="expediter")
         self.product = Product.objects.create(external_id="promo-p1", sku="MANTI", name="Манты",
                                               category="Заморозка", unit="уп.", retail_price_minor=1000)
         now = timezone.now().astimezone(timezone.get_current_timezone())
@@ -51,12 +53,13 @@ class WordCampaignTests(TestCase):
                                    exchange_status="acknowledged", idempotency_key=key, request_hash="fixture")
         if online:
             Outbox.objects.create(order=row, payload={"order_id": str(row.pk)})
-        task = Delivery.objects.create(order=row, assignee=self.courier, status="in_transit")
+        task = Delivery.objects.create(order=row, assignee=self.expediter if partner else self.courier,
+                                       status="in_transit")
         return row, task
 
     def deliver(self, order):
-        self.client.force_login(self.courier)
         _, task = order
+        self.client.force_login(task.assignee)
         response = self.client.post(f"/api/v1/deliveries/{task.pk}/actions",
                                     {"version": 1, "action": "deliver", "reason": "Доставлено"},
                                     content_type="application/json")
@@ -109,19 +112,19 @@ class WordCampaignTests(TestCase):
         self.deliver(self.order("card"))
         self.assertEqual(len(self.progress()["awards"]), 2)
 
-    def test_rare_schedule_multiset_and_prize_limit(self):
+    def test_rare_schedule_collision_and_multiset_prize(self):
         campaign_id = self.activate_round()
         # Ordinary positions are controlled here so both А slots can be verified.
         ordinary = iter(["Б", "А", "Р", "А", "Б", "Б", "Б", "Б"])
-        with patch("commerce.word_campaign.secrets.choice", side_effect=ordinary):
-            for index in range(1, 8):
+        with patch("commerce.word_campaign.choice", side_effect=ordinary):
+            for index in range(1, 14):
                 self.deliver(self.order(f"winner-{index}"))
                 progress = self.progress()
                 if index == 2:
                     self.assertEqual([slot["collected"] for slot in progress["slots"]], [True, True, False, False, False, False])
-                if index < 6:
+                if index < 7:
                     self.assertIsNone(progress["prize"])
-        self.assertEqual([row["letter"] for row in reversed(progress["awards"])], list("БАКДРАБ"))
+        self.assertEqual([row["letter"] for row in reversed(progress["awards"])], list("БАКДРКАДКББДК"))
         self.assertTrue(all(row["collected"] for row in progress["slots"]))
         self.assertEqual(progress["prize"]["status"], "pending")
         self.assertIsNone(self.progress(self.other)["prize"])

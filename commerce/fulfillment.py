@@ -3,6 +3,8 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 
+from . import word_campaign
+
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
 from .models import Delivery, Order, Picking, WarehouseReturn
@@ -283,6 +285,8 @@ def delivery_action(user, delivery_id, data):
         order.version += 1
         order.save(update_fields=("status", "version"))
         audit(order, user, "order_" + action, previous, order.status)
+        if action == "deliver":
+            word_campaign.award(order)
     return delivery_view(delivery)
 
 

@@ -3,6 +3,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Маркетинг</h1>
+  {% if perms.commerce.manage_word_campaign or perms.commerce.confirm_word_purchase %}<p><a href="{% url 'word_campaign_office' %}">Акция «Собери слово»</a></p>{% endif %}
   <p><a href="{% url 'office' %}">Back Office</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   <section class="work-item">

@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
-from . import content, media, reporting
+from . import content, media, reporting, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Product
@@ -24,6 +24,7 @@ def storefront(request):
     return render(request, "commerce/store.html", {
         "products": result["items"], "q": request.GET.get("q", "")[:100], "navigation": navigation[:12],
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer_browser(request.user) else "",
+        "published_word_campaign": word_campaign.published(),
     })
 
 
