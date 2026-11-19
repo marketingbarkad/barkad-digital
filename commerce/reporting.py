@@ -11,7 +11,7 @@ from django.utils import timezone
 from .access import staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
-from .models import Delivery, Order, Picking, ReportPreset
+from .models import Delivery, Order, ReportPreset
 
 
 BISHKEK = ZoneInfo("Asia/Bishkek")

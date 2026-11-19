@@ -2,7 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .access import staff_role
-from .contracts import Problem, bad_input, check_version, identity, missing, natural, text_field
+from .contracts import bad_input, check_version, identity, missing, natural, text_field
 from .fulfillment import conflict, delivery_view, eligible_assignee, require_role
 from .models import Delivery, DeliveryPlan, Order
 from .reporting import date_field
