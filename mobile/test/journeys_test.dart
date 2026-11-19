@@ -57,6 +57,8 @@ void main() {
         case '/api/v1/auth/verify':
           expect(jsonDecode(request.body)['code'], '042100');
           return respond({...retail, 'token': 'local-session'});
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
           expect(request.headers['authorization'], 'Bearer local-session');
           return respond({
@@ -101,11 +103,17 @@ void main() {
     await tester.tap(find.text('Войти'));
     await tester.pumpAndSettle();
     expect(store.token, 'local-session');
+    expect(find.text('Домашний вкус с доставкой'), findsOneWidget);
+    await tester.tap(find.text('Каталог'));
+    await tester.pumpAndSettle();
     expect(find.text('Манты'), findsOneWidget);
     await tester.tap(find.byTooltip('Добавить в корзину'));
     await tester.tap(find.byTooltip('Найти'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Корзина (1)'));
+    await tester.tap(find.text('Корзина'));
+    await tester.pumpAndSettle();
+    expect(find.text('Корзина (1)'), findsOneWidget);
+    await tester.tap(find.text('Оформить заказ'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'Бишкек, тест');
     await tester.tap(find.text('Рассчитать'));
@@ -115,6 +123,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Заказ принят'), findsOneWidget);
     await tester.tap(find.text('Готово'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Заказы'));
     await tester.pumpAndSettle();

@@ -16,6 +16,8 @@ void main() {
       (tester) async {
     final api = fakeApi((request) async {
       switch (request.url.path) {
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
           return respond({
             'items': [item]

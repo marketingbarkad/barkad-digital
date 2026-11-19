@@ -18,6 +18,7 @@ void main() {
       'available': 8,
       'multiple': 1,
     };
+    String? filteredCategory;
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
@@ -27,14 +28,26 @@ void main() {
           return respond({
             'categories': ['Заморозка'],
             'blocks': [
-              {'type': 'banner', 'title': 'Домашний обед', 'body': 'На каждый день',
-               'target': 'catalog', 'button_label': 'К покупкам'},
-              {'type': 'collection', 'title': 'Подборка к ужину', 'body': '',
-               'products': [product]},
+              {
+                'type': 'banner',
+                'title': 'Домашний обед',
+                'body': 'На каждый день',
+                'target': 'catalog',
+                'button_label': 'К покупкам'
+              },
+              {
+                'type': 'collection',
+                'title': 'Подборка к ужину',
+                'body': '',
+                'products': [product]
+              },
             ],
           });
         case '/api/v1/catalog/products':
-          return respond({'items': [product]});
+          filteredCategory = request.url.queryParameters['category'];
+          return respond({
+            'items': [product]
+          });
       }
       throw StateError('Unexpected request: ${request.url}');
     });
@@ -45,6 +58,8 @@ void main() {
     expect(tabs, findsOneWidget);
     expect(find.text('Домашний обед'), findsOneWidget);
     expect(find.text('Подборка к ужину'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Добавить в корзину'));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: tabs, matching: find.text('Корзина')));
@@ -60,5 +75,11 @@ void main() {
     await tester.tap(find.descendant(of: tabs, matching: find.text('Главная')));
     await tester.pumpAndSettle();
     expect(find.text('Домашний обед'), findsOneWidget);
+    final chip = find.widgetWithText(ActionChip, 'Заморозка');
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(filteredCategory, 'Заморозка');
   });
 }

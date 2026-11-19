@@ -6,7 +6,6 @@ import 'api.dart';
 import 'courier_report.dart';
 import 'market.dart';
 import 'partner_finance.dart';
-import 'rewards.dart';
 
 class Workspace extends StatelessWidget {
   final BarkadApi api;
@@ -22,6 +21,9 @@ class Workspace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final role = profile['role'] as String;
+    if (role == 'customer') {
+      return Market(api: api, profile: profile, buyerLogout: logout);
+    }
     final finance =
         (profile['finance_sites'] as List? ?? const []).cast<Json>();
     final financeOnly = role == 'partner' &&
@@ -32,7 +34,7 @@ class Workspace extends StatelessWidget {
       'expediter' =>
         DeliveryList(api: api, showCourierReport: role == 'courier'),
       'partner' when financeOnly => PartnerFinance(api: api, sites: finance),
-      'partner' || 'customer' => Market(api: api, profile: profile),
+      'partner' => Market(api: api, profile: profile),
       _ => const Center(child: Text('Откройте рабочее место в Back Office.')),
     };
     return Scaffold(
@@ -44,14 +46,6 @@ class Workspace extends StatelessWidget {
           _ => 'Barkad Digital',
         }),
         actions: [
-          if (role == 'customer')
-            IconButton(
-              tooltip: 'Акции и бонусы',
-              icon: const Icon(Icons.redeem_outlined),
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => RewardsScreen(api: api)),
-              ),
-            ),
           if (role == 'partner' && finance.isNotEmpty && !financeOnly)
             IconButton(
               tooltip: 'Финансы и документы',

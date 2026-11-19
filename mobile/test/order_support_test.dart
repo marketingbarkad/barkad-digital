@@ -16,6 +16,8 @@ void main() {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
           return respond(retail);
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
           return respond({
             'items': [item]
@@ -48,6 +50,8 @@ void main() {
     await tester
         .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Заказы'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('order'));
@@ -69,6 +73,8 @@ void main() {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
           return respond(retail);
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
           return respond({
             'items': [item]
@@ -95,6 +101,8 @@ void main() {
     addTearDown(api.close);
     await tester
         .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Каталог'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('В избранное'));
     await tester.pumpAndSettle();

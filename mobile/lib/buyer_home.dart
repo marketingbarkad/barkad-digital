@@ -1,0 +1,339 @@
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+
+final _mediaPath = RegExp(
+  r'^/media/content/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/$',
+);
+
+Widget? catalogImage(BarkadApi api, Object? image,
+    {required double height, BoxFit fit = BoxFit.contain}) {
+  if (image case {'url': final String path, 'alt': final String alt}
+      when _mediaPath.hasMatch(path)) {
+    return Image.network(
+      api.base.resolve(path).toString(),
+      height: height,
+      width: double.infinity,
+      fit: fit,
+      semanticLabel: alt,
+      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+    );
+  }
+  return null;
+}
+
+class CatalogProductCard extends StatelessWidget {
+  const CatalogProductCard({
+    super.key,
+    required this.api,
+    required this.product,
+    required this.quantity,
+    required this.change,
+    this.onFavorite,
+    this.compact = false,
+  });
+
+  final BarkadApi api;
+  final Json product;
+  final int quantity;
+  final ValueChanged<int> change;
+  final VoidCallback? onFavorite;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final stock = product['available'] as int;
+    final step = product['multiple'] as int;
+    final description = product['description'] as String? ?? '';
+    final photo =
+        catalogImage(api, product['image'], height: compact ? 104 : 144);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (photo != null) photo,
+            Text(product['category'] as String,
+                style: theme.textTheme.labelMedium),
+            Text(product['name'] as String, style: theme.textTheme.titleMedium),
+            if (!compact && description.isNotEmpty) Text(description),
+            Text(
+                '${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}',
+                style: theme.textTheme.titleSmall),
+            Text(
+                stock > 0
+                    ? 'В наличии · $stock ${product['unit']}'
+                    : 'Временно нет',
+                style: theme.textTheme.bodySmall),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Уменьшить количество',
+                  onPressed: quantity == 0 ? null : () => change(-step),
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+                Text('$quantity'),
+                IconButton(
+                  tooltip: 'Добавить в корзину',
+                  onPressed:
+                      quantity + step > stock ? null : () => change(step),
+                  icon: const Icon(Icons.add_circle_outline),
+                ),
+                if (onFavorite != null)
+                  IconButton(
+                    tooltip: 'В избранное',
+                    onPressed: onFavorite,
+                    icon: const Icon(Icons.favorite_border),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class BuyerHome extends StatelessWidget {
+  const BuyerHome({
+    super.key,
+    required this.api,
+    required this.content,
+    required this.catalog,
+    required this.address,
+    required this.refresh,
+    required this.pickAddress,
+    required this.openCatalog,
+    required this.openRewards,
+    required this.openOrders,
+    required this.openPublications,
+    required this.productCard,
+  });
+
+  final BarkadApi api;
+  final Future<Json> content;
+  final Future<Json> Function() catalog;
+  final String address;
+  final Future<void> Function() refresh;
+  final VoidCallback pickAddress;
+  final void Function(String? category) openCatalog;
+  final VoidCallback openRewards;
+  final VoidCallback openOrders;
+  final VoidCallback openPublications;
+  final Widget Function(Json) productCard;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Json>(
+      future: content,
+      builder: (context, snapshot) {
+        final blocks =
+            (snapshot.data?['blocks'] as List? ?? const []).cast<Json>();
+        final categories =
+            (snapshot.data?['categories'] as List? ?? const []).cast<String>();
+        final hero = blocks.isNotEmpty && blocks.first['type'] == 'banner'
+            ? blocks.first
+            : null;
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.location_on_outlined),
+                title: Text(
+                    address.isEmpty ? 'Выбрать адрес доставки' : address,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: pickAddress,
+              ),
+              OutlinedButton.icon(
+                onPressed: () => openCatalog(null),
+                icon: const Icon(Icons.search),
+                label: const Text('Найти продукты'),
+              ),
+              const SizedBox(height: 12),
+              _HomeBanner(
+                api: api,
+                block: hero,
+                featured: true,
+                onOpen: hero?['target'] == 'rewards'
+                    ? openRewards
+                    : () => openCatalog(null),
+              ),
+              if (snapshot.connectionState != ConnectionState.done)
+                const LinearProgressIndicator(),
+              if (snapshot.hasError)
+                TextButton(
+                    onPressed: refresh, child: const Text('Обновить подборки')),
+              if (categories.isNotEmpty) ...[
+                const _SectionTitle('Категории'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final category in categories)
+                      ActionChip(
+                          label: Text(category),
+                          onPressed: () => openCatalog(category)),
+                  ],
+                ),
+              ],
+              for (final block in blocks.skip(hero == null ? 0 : 1))
+                if (block['type'] == 'collection') ...[
+                  _SectionTitle(block['title'] as String),
+                  if (block['body'] case final String caption
+                      when caption.isNotEmpty)
+                    Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(caption)),
+                  for (final row
+                      in (block['products'] as List? ?? const []).cast<Json>())
+                    productCard(row),
+                ] else if (block['type'] == 'banner')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: _HomeBanner(
+                      api: api,
+                      block: block,
+                      onOpen: block['target'] == 'rewards'
+                          ? openRewards
+                          : () => openCatalog(null),
+                    ),
+                  ),
+              if (snapshot.connectionState == ConnectionState.done &&
+                  !blocks.any((block) => block['type'] == 'collection'))
+                FutureBuilder<Json>(
+                  future: catalog(),
+                  builder: (context, items) {
+                    final products =
+                        items.hasData ? jsonItems(items.data!) : const <Json>[];
+                    if (products.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _SectionTitle('Из каталога'),
+                        for (final product in products.take(3))
+                          productCard(product),
+                      ],
+                    );
+                  },
+                ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: openRewards,
+                    icon: const Icon(Icons.redeem_outlined),
+                    label: const Text('Акции и бонусы'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: openOrders,
+                    icon: const Icon(Icons.replay),
+                    label: const Text('Купить снова'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: openPublications,
+                    icon: const Icon(Icons.menu_book_outlined),
+                    label: const Text('Новости и рецепты'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 9),
+        child: Semantics(
+          header: true,
+          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+        ),
+      );
+}
+
+class _HomeBanner extends StatelessWidget {
+  const _HomeBanner(
+      {required this.api,
+      required this.block,
+      required this.onOpen,
+      this.featured = false});
+
+  final BarkadApi api;
+  final Json? block;
+  final VoidCallback onOpen;
+  final bool featured;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final photo = catalogImage(api, block?['image'],
+            height: featured ? 168 : 132, fit: BoxFit.cover) ??
+        (featured && block == null
+            ? Image.asset('assets/home-dinner.webp',
+                height: 168,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                semanticLabel: 'Манты с зеленью на тарелке')
+            : null);
+    final title = block?['title'] as String? ?? 'Домашний вкус с доставкой';
+    final body = block?['body'] as String? ??
+        'Манты, пельмени, вареники и тесто с доставкой по Бишкеку.';
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: const Color(0xfff6e9db),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (photo != null) photo,
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                    header: true,
+                    child: Text(title, style: theme.textTheme.headlineSmall)),
+                if (body.isNotEmpty) ...[const SizedBox(height: 6), Text(body)],
+                const SizedBox(height: 10),
+                FilledButton(
+                    onPressed: onOpen,
+                    child: Text(block?['button_label'] as String? ??
+                        'Смотреть каталог')),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

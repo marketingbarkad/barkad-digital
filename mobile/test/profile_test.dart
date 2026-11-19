@@ -16,6 +16,8 @@ void main() {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
           return respond(retail);
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
           return respond({
             'items': [item]
@@ -65,6 +67,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Профиль'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Настройки профиля'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Имя'), 'Клиент');
     await tester.tap(find.text('Рекламные уведомления'));
     await tester.pumpAndSettle();
@@ -91,6 +95,8 @@ void main() {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
           return respond(retail);
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
           return respond({
             'items': [item]
@@ -115,6 +121,8 @@ void main() {
     addTearDown(api.close);
     await tester
         .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Новости и рецепты'));
     await tester.pumpAndSettle();

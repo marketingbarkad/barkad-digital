@@ -7,8 +7,10 @@ import 'address_book.dart';
 
 class CustomerProfileScreen extends StatefulWidget {
   final BarkadApi api;
+  final ValueChanged<String>? onLanguageChanged;
 
-  const CustomerProfileScreen({super.key, required this.api});
+  const CustomerProfileScreen(
+      {super.key, required this.api, this.onLanguageChanged});
 
   @override
   State<CustomerProfileScreen> createState() => _CustomerProfileScreenState();
@@ -52,12 +54,17 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
 
   Future<void> load() => perform(() => widget.api.get('/me/profile'));
 
-  Future<void> save() => perform(() => widget.api.post('/me/profile', {
-        'version': profile!['version'],
-        'name': name.text,
-        'language': language,
-        'marketing_opt_in': marketing,
-      }));
+  Future<void> save() => perform(() async {
+        final result = await widget.api.post('/me/profile', {
+          'version': profile!['version'],
+          'name': name.text,
+          'language': language,
+          'marketing_opt_in': marketing,
+        });
+        if (mounted)
+          widget.onLanguageChanged?.call(result['language'] as String);
+        return result;
+      });
 
   @override
   void dispose() {

@@ -46,8 +46,12 @@ def site_context(rows):
 def context(user):
     sites = list(sites_for(user))
     finance = list(financial_sites(user))
-    return {"role": staff_role(user) or ("partner" if sites or finance else "customer"), "username": user.username,
-            "sites": site_context(sites), "finance_sites": site_context(finance)}
+    role = staff_role(user) or ("partner" if sites or finance else "customer")
+    result = {"role": role, "username": user.username, "sites": site_context(sites), "finance_sites": site_context(finance)}
+    if role == "customer":
+        profile = getattr(user, "customer_profile", None)
+        result["language"] = profile.language if profile else "ru"
+    return result
 
 
 def token_digest(token):

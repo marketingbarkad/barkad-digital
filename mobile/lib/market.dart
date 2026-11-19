@@ -4,19 +4,20 @@ import 'package:flutter/material.dart';
 
 import 'address_book.dart';
 import 'api.dart';
+import 'buyer_home.dart';
 import 'customer.dart';
 import 'gopay_panel.dart';
 import 'inbox.dart';
 import 'order_support.dart';
-
-final _productMediaPath = RegExp(
-    r'^/media/content/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/$');
+import 'rewards.dart';
 
 class Market extends StatefulWidget {
   final BarkadApi api;
   final Json profile;
+  final Future<void> Function()? buyerLogout;
 
-  const Market({super.key, required this.api, required this.profile});
+  const Market(
+      {super.key, required this.api, required this.profile, this.buyerLogout});
 
   @override
   State<Market> createState() => _MarketState();
@@ -28,8 +29,72 @@ class _MarketState extends State<Market> {
   final products = <String, Json>{};
   late final List<Json> sites = (widget.profile['sites'] as List).cast<Json>();
   late String? site = sites.isEmpty ? null : sites.first['id'] as String;
-  late Future<Json> feed = load();
+  Future<Json>? feed;
+  Future<Json>? homeFeed;
+  Future<Json>? homeCatalog;
+  late String homeLanguage = widget.profile['language'] as String? ?? 'ru';
   String? query;
+  String? category;
+  String deliveryAddress = '';
+  int tab = 0;
+
+  bool get buyer => widget.buyerLogout != null;
+
+  Future<Json> loadHome() => widget.api.get('/content/home',
+      query: {'channel': 'mobile', 'language': homeLanguage});
+
+  Future<void> refreshHome() async {
+    final content = loadHome();
+    setState(() {
+      homeFeed = content;
+      homeCatalog = null;
+    });
+    try {
+      await content;
+    } catch (_) {
+      // The home widgets handle their respective request states.
+    }
+  }
+
+  void changeLanguage(String language) {
+    if (homeLanguage == language) return;
+    setState(() {
+      homeLanguage = language;
+      homeFeed = null;
+    });
+  }
+
+  void openCatalog(String? selectedCategory) {
+    setState(() {
+      tab = 1;
+      category = selectedCategory;
+      query = null;
+      search.clear();
+      feed = null;
+    });
+  }
+
+  Future<void> pickHomeAddress() async {
+    final selected = await Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) => AddressBook(api: widget.api, pick: true),
+    ));
+    if (mounted && selected != null) setState(() => deliveryAddress = selected);
+  }
+
+  void openPage(Widget page) =>
+      Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => page));
+
+  void openRewards() => openPage(RewardsScreen(api: widget.api));
+
+  CatalogProductCard productCard(Json row, {bool compact = false}) =>
+      CatalogProductCard(
+        api: widget.api,
+        product: row,
+        quantity: cart[row['sku']] ?? 0,
+        change: (amount) => change(row, amount),
+        onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
+        compact: compact,
+      );
 
   Future<void> saveFavorite(Json row) async {
     try {
@@ -49,6 +114,7 @@ class _MarketState extends State<Market> {
   Future<Json> load() => widget.api.get('/catalog/products', query: {
         if (site != null) 'site_id': site!,
         if (query != null) 'q': query!,
+        if (category != null) 'category': category!,
         'limit': '100',
       });
 
@@ -73,6 +139,7 @@ class _MarketState extends State<Market> {
         site: site,
         cart: Map.of(cart),
         products: Map.of(products),
+        initialAddress: deliveryAddress,
         initialContact: (widget.profile['username'] as String? ?? '')
             .replaceFirst(RegExp(r'^customer:'), ''),
       ),
@@ -80,7 +147,11 @@ class _MarketState extends State<Market> {
     if (!mounted || submitted != true) return;
     setState(() {
       cart.clear();
-      feed = load();
+      products.clear();
+      feed = null;
+      if (buyer) {
+        homeCatalog = null;
+      }
     });
   }
 
@@ -98,6 +169,7 @@ class _MarketState extends State<Market> {
     }
     setState(() {
       site = target;
+      if (buyer) tab = 2;
       cart.clear();
       products.clear();
       for (final row in jsonItems(draft).where(canRepeat)) {
@@ -105,7 +177,7 @@ class _MarketState extends State<Market> {
         products[sku] = row;
         cart[sku] = row['quantity'] as int;
       }
-      feed = load();
+      feed = null;
     });
   }
 
@@ -117,12 +189,141 @@ class _MarketState extends State<Market> {
 
   @override
   Widget build(BuildContext context) {
+    if (!buyer) return catalogPane();
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('BARKAD',
+            style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.1)),
+        actions: [
+          IconButton(
+              tooltip: 'Акции и бонусы',
+              icon: const Icon(Icons.redeem_outlined),
+              onPressed: openRewards),
+          IconButton(
+              tooltip: 'Выйти',
+              icon: const Icon(Icons.logout),
+              onPressed: widget.buyerLogout),
+        ],
+      ),
+      body: switch (tab) {
+        1 => catalogPane(),
+        2 => cartPane(),
+        3 => profilePane(),
+        _ => BuyerHome(
+            api: widget.api,
+            address: deliveryAddress,
+            content: homeFeed ??= loadHome(),
+            catalog: () => homeCatalog ??=
+                widget.api.get('/catalog/products', query: {'limit': '3'}),
+            refresh: refreshHome,
+            pickAddress: pickHomeAddress,
+            openCatalog: openCatalog,
+            openRewards: openRewards,
+            openOrders: history,
+            openPublications: () =>
+                openPage(PublicationsScreen(api: widget.api)),
+            productCard: (row) => productCard(row, compact: true),
+          ),
+      },
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (index) => setState(() => tab = index),
+        destinations: [
+          const NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Главная'),
+          const NavigationDestination(
+              icon: Icon(Icons.grid_view_outlined), label: 'Каталог'),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: cart.isNotEmpty,
+              label: Text(cart.values
+                  .fold<int>(0, (total, count) => total + count)
+                  .toString()),
+              child: const Icon(Icons.shopping_basket_outlined),
+            ),
+            label: 'Корзина',
+          ),
+          const NavigationDestination(
+              icon: Icon(Icons.person_outline), label: 'Профиль'),
+        ],
+      ),
+    );
+  }
+
+  Widget cartPane() {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('Корзина (${cart.length})', style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 10),
+        if (cart.isEmpty) ...[
+          const Text('Корзина пуста.'),
+          const SizedBox(height: 16),
+          OutlinedButton(
+              onPressed: () => openCatalog(null),
+              child: const Text('Перейти в каталог')),
+        ] else ...[
+          for (final sku in cart.keys)
+            productCard(products[sku]!, compact: true),
+          FilledButton(
+              onPressed: checkout, child: const Text('Оформить заказ')),
+        ],
+      ],
+    );
+  }
+
+  Widget profilePane() => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('Настройки профиля'),
+            onTap: () => openPage(CustomerProfileScreen(
+                api: widget.api, onLanguageChanged: changeLanguage)),
+          ),
+          ListTile(
+              leading: const Icon(Icons.receipt_long_outlined),
+              title: const Text('Заказы'),
+              onTap: history),
+          ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text('Уведомления'),
+              onTap: () => openPage(InboxScreen(api: widget.api))),
+          ListTile(
+              leading: const Icon(Icons.favorite_border),
+              title: const Text('Избранное'),
+              onTap: () => openPage(FavoritesScreen(api: widget.api))),
+          ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: const Text('Мои адреса'),
+              onTap: () => openPage(AddressBook(api: widget.api))),
+          ListTile(
+              leading: const Icon(Icons.redeem_outlined),
+              title: const Text('Акции и бонусы'),
+              onTap: openRewards),
+          ListTile(
+              leading: const Icon(Icons.menu_book_outlined),
+              title: const Text('Новости и рецепты'),
+              onTap: () => openPage(PublicationsScreen(api: widget.api))),
+        ],
+      );
+
+  Widget catalogPane() {
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
           child: Column(
             children: [
+              if (category case final String selected)
+                Align(
+                    alignment: Alignment.centerLeft,
+                    child: InputChip(
+                        label: Text(selected),
+                        onDeleted: () => openCatalog(null))),
               if (sites.isNotEmpty)
                 DropdownButton<String>(
                   value: site,
@@ -130,7 +331,7 @@ class _MarketState extends State<Market> {
                   onChanged: (value) => setState(() {
                     site = value;
                     cart.clear();
-                    feed = load();
+                    feed = null;
                   }),
                   items: [
                     for (final outlet in sites)
@@ -168,7 +369,7 @@ class _MarketState extends State<Market> {
         ),
         Expanded(
           child: FutureBuilder<Json>(
-            future: feed,
+            future: feed ??= load(),
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
@@ -182,116 +383,59 @@ class _MarketState extends State<Market> {
               return ListView.builder(
                 padding: const EdgeInsets.all(12),
                 itemCount: items.length,
-                itemBuilder: (context, index) {
-                  final p = items[index];
-                  final quantity = cart[p['sku']] ?? 0;
-                  final step = p['multiple'] as int;
-                  final description = p['description'] as String;
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (p['image']
-                              case {
-                                'url': final String path,
-                                'alt': final String alt,
-                              } when _productMediaPath.hasMatch(path))
-                            Image.network(
-                              widget.api.base.resolve(path).toString(),
-                              height: 128,
-                              width: double.infinity,
-                              fit: BoxFit.contain,
-                              semanticLabel: alt,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const SizedBox.shrink(),
-                            ),
-                          Text(p['category'] as String),
-                          Text(p['name'] as String,
-                              style: Theme.of(context).textTheme.titleLarge),
-                          if (description.isNotEmpty) Text(description),
-                          Text(
-                              '${formatSom(p['unit_price_minor'] as int)} / ${p['unit']}'),
-                          Text('Доступно: ${p['available']} ${p['unit']}'),
-                          Row(children: [
-                            IconButton(
-                              tooltip: 'Уменьшить количество',
-                              onPressed:
-                                  quantity == 0 ? null : () => change(p, -step),
-                              icon: const Icon(Icons.remove_circle_outline),
-                            ),
-                            Text('$quantity'),
-                            IconButton(
-                              tooltip: 'Добавить в корзину',
-                              onPressed:
-                                  quantity + step > (p['available'] as int)
-                                      ? null
-                                      : () => change(p, step),
-                              icon: const Icon(Icons.add_circle_outline),
-                            ),
-                            if (sites.isEmpty)
-                              IconButton(
-                                tooltip: 'В избранное',
-                                onPressed: () => saveFavorite(p),
-                                icon: const Icon(Icons.favorite_border),
-                              ),
-                          ]),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+                itemBuilder: (context, index) => productCard(items[index]),
               );
             },
           ),
         ),
-        SafeArea(
-          top: false,
-          minimum: const EdgeInsets.all(12),
-          child: Wrap(
-            spacing: 12,
-            children: [
-              OutlinedButton(
-                onPressed: history,
-                child: const Text('Заказы'),
-              ),
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                      builder: (_) => InboxScreen(api: widget.api)),
+        if (!buyer)
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.all(12),
+            child: Wrap(
+              spacing: 12,
+              children: [
+                OutlinedButton(
+                  onPressed: history,
+                  child: const Text('Заказы'),
                 ),
-                child: const Text('Уведомления'),
-              ),
-              if (sites.isEmpty)
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
-                        builder: (_) => CustomerProfileScreen(api: widget.api)),
+                        builder: (_) => InboxScreen(api: widget.api)),
                   ),
-                  child: const Text('Профиль'),
+                  child: const Text('Уведомления'),
                 ),
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                      builder: (_) => PublicationsScreen(api: widget.api)),
+                if (sites.isEmpty)
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              CustomerProfileScreen(api: widget.api)),
+                    ),
+                    child: const Text('Профиль'),
+                  ),
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                        builder: (_) => PublicationsScreen(api: widget.api)),
+                  ),
+                  child: const Text('Новости и рецепты'),
                 ),
-                child: const Text('Новости и рецепты'),
-              ),
-              FilledButton(
-                onPressed: cart.isEmpty ? null : checkout,
-                child: Text('Корзина (${cart.length})'),
-              ),
-            ],
+                FilledButton(
+                  onPressed: cart.isEmpty ? null : checkout,
+                  child: Text('Корзина (${cart.length})'),
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
 
   void findProducts() => setState(() {
         query = search.text.trim();
-        feed = load();
+        feed = null;
       });
 }
 
@@ -301,6 +445,7 @@ class CheckoutScreen extends StatefulWidget {
   final Map<String, int> cart;
   final Map<String, Json> products;
   final String initialContact;
+  final String initialAddress;
 
   const CheckoutScreen({
     super.key,
@@ -309,6 +454,7 @@ class CheckoutScreen extends StatefulWidget {
     required this.cart,
     required this.products,
     required this.initialContact,
+    this.initialAddress = '',
   });
 
   @override
@@ -316,7 +462,7 @@ class CheckoutScreen extends StatefulWidget {
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  final address = TextEditingController();
+  late final address = TextEditingController(text: widget.initialAddress);
   final promo = TextEditingController();
   final bonus = TextEditingController();
   late final contact = TextEditingController(
