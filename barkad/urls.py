@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 
 from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, staff_web, web
-from commerce import integration_settings
+from commerce import integration_settings, marketing_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -11,6 +11,7 @@ admin.site.index_template = "commerce/admin_index.html"
 urlpatterns = [
     path("", web.storefront, name="storefront"),
     path("office/", web.office, name="office"),
+    path("office/marketing/", marketing_web.office, name="marketing_office"),
     path("office/orders/<uuid:order_id>/", registry_web.sales_order, name="sales_order"),
     path("office/content/", web.content_office, name="content_office"),
     path("office/partners/", business_web.office, name="partner_office"),
@@ -97,6 +98,12 @@ urlpatterns = [
     path("api/v1/office/warehouse/stock", api.warehouse_stock),
     path("api/v1/office/deliveries", api.delivery_monitoring),
     path("api/v1/office/finance/verification", api.finance_verification),
+    path("api/v1/office/marketing/segments", api.audience_segment_collection),
+    path("api/v1/office/marketing/segments/<uuid:segment_id>", api.audience_segment_write),
+    path("api/v1/office/marketing/campaigns", api.campaign_draft_collection),
+    path("api/v1/office/marketing/campaigns/<uuid:campaign_id>", api.campaign_draft_write),
+    path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/preview", api.campaign_preview),
+    path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/previews", api.campaign_preview_history),
     path("api/v1/office/finance/refunds", api.refund_collection),
     path("api/v1/office/finance/refunds/<uuid:refund_id>/decision", api.refund_decision),
     path("api/v1/office/orders.csv", api.orders_export),

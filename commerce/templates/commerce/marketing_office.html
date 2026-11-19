@@ -1,0 +1,39 @@
+{% extends "commerce/base.html" %}
+{% block title %}Маркетинг · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Маркетинг</h1>
+  <p><a href="{% url 'office' %}">Back Office</a></p>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <section class="work-item">
+    <h2>Сегменты розничной аудитории</h2>
+    {% for segment in segments %}
+    <details><summary>{{ segment.name }}</summary>
+      {% include "commerce/marketing_segment_form.html" %}
+    </details>
+    {% endfor %}
+    <h3>Новый сегмент</h3>
+    {% include "commerce/marketing_segment_form.html" with segment=None %}
+  </section>
+
+  <section class="work-item">
+    <h2>Черновики кампаний</h2>
+    <ul>{% for draft in drafts %}<li><a href="?campaign={{ draft.pk }}">{{ draft.name }}</a> · {{ draft.segment.name }}</li>
+    {% empty %}<li>Кампаний пока нет.</li>{% endfor %}</ul>
+    {% if selected %}
+    <h3>{{ selected.name }}</h3>
+    {% include "commerce/marketing_campaign_form.html" with draft=selected %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="target" value="{{ selected.pk }}"><input type="hidden" name="version" value="{{ selected.version }}">
+      <button name="action" value="preview">Пересчитать аудиторию с согласием</button>
+    </form>
+    <h3>История расчётов</h3>
+    <ol>{% for result in history %}<li>{{ result.calculated_at|date:"d.m.Y H:i" }} · человек: {{ result.audience_count }} · язык {{ result.criteria.language }} · версия сегмента {{ result.segment_version }}</li>
+    {% empty %}<li>Аудитория ещё не рассчитана.</li>{% endfor %}</ol>
+    {% elif segments %}
+    <h3>Новая кампания</h3>
+    {% include "commerce/marketing_campaign_form.html" with draft=None %}
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

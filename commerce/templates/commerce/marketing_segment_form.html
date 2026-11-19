@@ -1,0 +1,9 @@
+<form method="post" class="filters">
+  {% csrf_token %}
+  {% if segment %}<input type="hidden" name="target" value="{{ segment.pk }}"><input type="hidden" name="version" value="{{ segment.version }}">{% endif %}
+  <label>Название сегмента <input name="name" maxlength="120" value="{{ segment.name|default:'' }}" required></label>
+  <label>Язык <select name="language">{% for value, label in languages %}
+    <option value="{{ value }}" {% if segment.language == value %}selected{% endif %}>{{ label }}</option>
+  {% endfor %}</select></label>
+  <button name="action" value="segment">{% if segment %}Сохранить сегмент{% else %}Добавить сегмент{% endif %}</button>
+</form>

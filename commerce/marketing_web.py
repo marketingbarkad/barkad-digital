@@ -1,0 +1,61 @@
+from django.contrib.auth.decorators import login_required, permission_required
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from . import marketing
+from .contracts import Problem, bad_input, identity, missing
+
+
+def number(data, field):
+    try:
+        return int(data[field])
+    except (KeyError, ValueError):
+        raise bad_input(field) from None
+
+
+def write(request):
+    data = request.POST.dict()
+    target = identity(data["target"]) if data.get("target") else None
+    if target:
+        data["version"] = number(data, "version")
+    action = data.get("action")
+    if action == "segment":
+        marketing.save_segment(request.user, data, target)
+        return redirect("marketing_office")
+    if action == "campaign":
+        data["budget_minor"] = number(data, "budget_minor") if data.get("budget_minor") else None
+        campaign, _ = marketing.save_campaign(request.user, data, target, local=True)
+        target = campaign["id"]
+    elif action == "preview" and target:
+        marketing.preview(request.user, target, data)
+    else:
+        raise bad_input("action")
+    return redirect(reverse("marketing_office") + "?campaign=" + str(target))
+
+
+@never_cache
+@login_required
+@permission_required(marketing.PERMISSION, raise_exception=True)
+@require_http_methods(["GET", "POST"])
+def office(request):
+    error, status = "", 200
+    group = marketing.segments(request.user)
+    drafts = marketing.drafts(request.user)
+    selected, history = None, []
+    try:
+        if request.method == "POST":
+            return write(request)
+        if request.GET.get("campaign"):
+            selected = drafts.filter(pk=identity(request.GET["campaign"])).first()
+            if selected is None:
+                raise missing()
+            history = selected.previews.order_by("-calculated_at", "-pk")[:20]
+    except Problem as problem:
+        error, status = str(problem), problem.status
+    return render(request, "commerce/marketing_office.html", {
+        "segments": group, "drafts": drafts[:50], "selected": selected, "history": history,
+        "languages": marketing.LANGUAGES.items(), "channels": marketing.CHANNELS.items(),
+        "error": error,
+    }, status=status)

@@ -1,0 +1,15 @@
+<form method="post" class="filters">
+  {% csrf_token %}
+  {% if draft %}<input type="hidden" name="target" value="{{ draft.pk }}"><input type="hidden" name="version" value="{{ draft.version }}">{% endif %}
+  <label>Название кампании <input name="name" maxlength="120" value="{{ draft.name|default:'' }}" required></label>
+  <label>Сегмент <select name="segment_id" required>{% for row in segments %}
+    <option value="{{ row.pk }}" {% if draft.segment_id == row.pk %}selected{% endif %}>{{ row.name }}</option>
+  {% endfor %}</select></label>
+  <label>Канал <select name="channel">{% for value, label in channels %}
+    <option value="{{ value }}" {% if draft.channel == value %}selected{% endif %}>{{ label }}</option>
+  {% endfor %}</select></label>
+  <label>Запланировано, время Бишкека <input type="datetime-local" name="planned_at" value="{{ draft.planned_at|date:'Y-m-d\TH:i' }}"></label>
+  <label>Бюджет, тыйын <input type="number" name="budget_minor" min="0" max="1000000000000" value="{{ draft.budget_minor|default_if_none:'' }}"></label>
+  <label>Текст <textarea name="message" maxlength="2000" rows="3" required>{{ draft.message|default:'' }}</textarea></label>
+  <button name="action" value="campaign">Сохранить черновик</button>
+</form>

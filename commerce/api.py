@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay,
+    access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, marketing,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, refunds, reporting, sales,
     site_options, staff,
     stock_monitor,
@@ -333,6 +333,46 @@ def finance_verification(request, user, data):
 @api("GET")
 def refund_registry(request, user, data):
     return listing(request, refunds.registry(user), refunds.view)
+
+
+@api("GET")
+def audience_segments(request, user, data):
+    return listing(request, marketing.segments(user), marketing.segment_view)
+
+
+@api("POST")
+def audience_segment_write(request, user, data, segment_id=None):
+    return marketing.save_segment(user, data, segment_id)
+
+
+@csrf_exempt
+def audience_segment_collection(request):
+    return (audience_segment_write if request.method == "POST" else audience_segments)(request)
+
+
+@api("GET")
+def campaign_drafts(request, user, data):
+    return listing(request, marketing.drafts(user), marketing.campaign_view)
+
+
+@api("POST")
+def campaign_draft_write(request, user, data, campaign_id=None):
+    return marketing.save_campaign(user, data, campaign_id)
+
+
+@csrf_exempt
+def campaign_draft_collection(request):
+    return (campaign_draft_write if request.method == "POST" else campaign_drafts)(request)
+
+
+@api("POST")
+def campaign_preview(request, user, data, campaign_id):
+    return marketing.preview(user, campaign_id, data)
+
+
+@api("GET")
+def campaign_preview_history(request, user, data, campaign_id):
+    return listing(request, marketing.previews(user, campaign_id), marketing.preview_view)
 
 
 @api("POST")

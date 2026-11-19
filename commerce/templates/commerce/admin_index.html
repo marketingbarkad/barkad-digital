@@ -3,5 +3,6 @@
 {% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita %}
 <p><a href="{% url 'settings_office' %}">Настройки системы</a></p>
 {% endif %}
+{% if perms.commerce.manage_marketing_plans %}<p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>{% endif %}
 {{ block.super }}
 {% endblock %}

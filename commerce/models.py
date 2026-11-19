@@ -537,6 +537,38 @@ class MarketingConsent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class AudienceSegment(Identified):
+    name = models.CharField(max_length=120)
+    language = models.CharField(max_length=3, default="all")
+    version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        permissions = [("manage_marketing_plans", "Can manage audiences and campaign drafts")]
+
+
+class CampaignDraft(Identified):
+    segment = models.ForeignKey(AudienceSegment, on_delete=models.PROTECT)
+    name = models.CharField(max_length=120)
+    channel = models.CharField(max_length=12)
+    message = models.CharField(max_length=2000)
+    planned_at = models.DateTimeField(null=True, blank=True)
+    budget_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CampaignPreview(models.Model):
+    campaign = models.ForeignKey(CampaignDraft, related_name="previews", on_delete=models.PROTECT)
+    campaign_version = models.PositiveIntegerField()
+    segment_version = models.PositiveIntegerField()
+    criteria = models.JSONField()
+    audience_count = models.PositiveIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    calculated_at = models.DateTimeField(auto_now_add=True)
+
+
 class SavedAddress(Identified):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     label = models.CharField(max_length=80)
