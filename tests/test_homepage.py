@@ -97,3 +97,16 @@ class HomepageTests(TestCase):
         self.assertContains(filtered, self.first.name)
         self.assertNotContains(filtered, self.second.name)
         self.assertEqual(self.client.get(self.api, {"channel": "invalid"}).status_code, 400)
+
+
+    def test_website_language_uses_only_its_home_placements(self):
+        page = self.banner("kyrgyz-home", "ky", "Үйдөгү даам")
+        self.publish(page, ["web"])
+        self.assertEqual(self.client.post(self.url, {
+            "kind": "banner", "language": "ky", "rank": "1", "channels": ["web"],
+            "enabled": "on", "banner": page, "button_label": "Каталогду көрүү", "target": "catalog",
+        }).status_code, 302)
+        self.assertNotContains(self.client.get("/"), "Үйдөгү даам")
+        kyrgyz = self.client.get("/", {"language": "ky"})
+        self.assertContains(kyrgyz, "Үйдөгү даам")
+        self.assertContains(kyrgyz, 'name="language" value="ky"')
