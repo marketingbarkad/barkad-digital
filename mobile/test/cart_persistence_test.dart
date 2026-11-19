@@ -9,7 +9,8 @@ import 'package:barkad_digital/main.dart';
 import 'journeys_test.dart' show fakeApi, item, MemorySession, respond, retail;
 
 void main() {
-  testWidgets('retail cart survives restart per account and clears on acceptance',
+  testWidgets(
+      'retail cart survives restart per account and clears on acceptance',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     var account = 101;
@@ -20,7 +21,9 @@ void main() {
         case '/api/v1/content/home':
           return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
-          return respond({'items': [item]});
+          return respond({
+            'items': [item]
+          });
         case '/api/v1/cart/quote':
           expect(jsonDecode(request.body)['lines'], [
             {'sku': 'TEST', 'quantity': 2}
@@ -69,7 +72,8 @@ void main() {
     await openCart();
     await tester.tap(find.text('Оформить заказ'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Адрес доставки'), 'Бишкек');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Адрес доставки'), 'Бишкек');
     await tester.tap(find.text('Рассчитать'));
     await tester.pumpAndSettle();
     expect(find.text('К оплате 260,00 сом'), findsOneWidget);
@@ -85,6 +89,7 @@ void main() {
   testWidgets('wholesale carts restore independently for each ordering site',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
+    var catalogAvailable = true;
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
@@ -97,7 +102,11 @@ void main() {
             ],
           });
         case '/api/v1/catalog/products':
-          return respond({'items': [{...item, 'multiple': 2}]});
+          return respond({
+            'items': [
+              if (catalogAvailable) {...item, 'multiple': 2}
+            ]
+          });
       }
       throw StateError('Unexpected request: ${request.url}');
     });
@@ -131,5 +140,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Корзина (1)'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
+
+    catalogAvailable = false;
+    await restart();
+    await tester.tap(find.text('Корзина (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Манты'), findsOneWidget);
+    await tester.tap(find.byTooltip('Убрать товар'));
+    await tester.pumpAndSettle();
+    expect(find.text('Корзина пуста.'), findsOneWidget);
+    await restart();
+    expect(find.text('Корзина (0)'), findsOneWidget);
   });
 }
