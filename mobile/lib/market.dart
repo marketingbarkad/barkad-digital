@@ -262,6 +262,7 @@ class CheckoutScreen extends StatefulWidget {
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
   final address = TextEditingController();
+  final promo = TextEditingController();
   late final contact = TextEditingController(
     text: widget.initialContact.startsWith('+996')
         ? widget.initialContact
@@ -269,6 +270,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   );
   Json? quote;
   Json? pending;
+  Json? delivery;
   String? key;
   String? error;
   bool busy = false;
@@ -277,6 +279,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void dispose() {
     address.dispose();
     contact.dispose();
+    promo.dispose();
     super.dispose();
   }
 
@@ -298,6 +301,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         setState(() => quote = null);
         final result = await widget.api.post('/cart/quote', {
           if (widget.site != null) 'site_id': widget.site,
+          if (promo.text.trim().isNotEmpty) 'promo_code': promo.text.trim(),
+          if (delivery != null) 'delivery_window_id': delivery!['id'],
           'lines': [
             for (final entry in widget.cart.entries)
               {'sku': entry.key, 'quantity': entry.value},
@@ -305,6 +310,55 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         });
         if (mounted) setState(() => quote = result);
       });
+
+  Future<void> chooseDelivery() async {
+    final request = widget.api.get('/delivery/windows', query: {
+      if (widget.site != null) 'site_id': widget.site!,
+    });
+    final result = await showDialog<Json>(
+      context: context,
+      builder: (context) => FutureBuilder<Json>(
+        future: request,
+        builder: (context, snapshot) => AlertDialog(
+          title: const Text('Интервалы доставки'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (snapshot.connectionState != ConnectionState.done)
+                const CircularProgressIndicator(),
+              if (snapshot.hasError) Text(errorMessage(snapshot.error!)),
+              if (snapshot.hasData && jsonItems(snapshot.data!).isEmpty)
+                const Text('Нет опубликованных интервалов.'),
+              if (snapshot.hasData)
+                for (final entry in jsonItems(snapshot.data!))
+                  ListTile(
+                    title: Text(entry['name'] as String),
+                    subtitle: Text(
+                        '${localInterval(entry)} · ${formatSom(entry['fee_minor'] as int)}'),
+                    enabled: (entry['remaining'] as int) > 0,
+                    onTap: () => Navigator.pop(context, entry),
+                  ),
+            ],
+          ),
+          actions: [
+            if (delivery != null)
+              TextButton(
+                  onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+                  child: const Text('Убрать выбранный интервал')),
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Закрыть')),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      delivery = result.isEmpty ? null : result;
+      quote = null;
+    });
+  }
 
   Future<void> confirm() => perform(() async {
         if (pending == null) {
@@ -360,6 +414,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 title: Text(widget.products[item.key]!['name'] as String),
                 trailing: Text('× ${item.value}'),
               ),
+            if (widget.site == null)
+              TextField(
+                controller: promo,
+                readOnly: pending != null || busy,
+                decoration: const InputDecoration(labelText: 'Промокод'),
+                onChanged: (_) => setState(() => quote = null),
+              ),
             TextField(
                 controller: contact,
                 readOnly: pending != null,
@@ -372,10 +433,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 maxLength: 400,
                 decoration: const InputDecoration(labelText: 'Адрес доставки')),
             const Text('Оплата при получении'),
+            OutlinedButton(
+              onPressed: busy || pending != null ? null : chooseDelivery,
+              child: Text(delivery == null
+                  ? 'Выбрать интервал'
+                  : localInterval(delivery!)),
+            ),
             const SizedBox(height: 12),
             OutlinedButton(
                 onPressed: busy || pending != null ? null : calculate,
                 child: const Text('Рассчитать')),
+            if ((quote?['discount_minor'] as int? ?? 0) > 0)
+              Text('Скидка ${formatSom(quote!['discount_minor'] as int)}'),
+            if (quote?['delivery_window'] != null ||
+                (quote?['delivery_fee_minor'] as int? ?? 0) > 0)
+              Text(
+                  'Доставка ${formatSom(quote!['delivery_fee_minor'] as int)}'),
             if (quote != null)
               Text('К оплате ${formatSom(quote!['total_minor'] as int)}',
                   style: Theme.of(context).textTheme.titleLarge),
@@ -390,6 +463,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
     );
   }
+}
+
+String localInterval(Json row) {
+  DateTime time(String field) => DateTime.parse(row[field] as String)
+      .toUtc()
+      .add(const Duration(hours: 6));
+  String two(int value) => value.toString().padLeft(2, '0');
+  String clock(DateTime value) => '${two(value.hour)}:${two(value.minute)}';
+  final start = time('starts_at');
+  final end = time('ends_at');
+  final nextDay =
+      end.day == start.day ? '' : '${two(end.day)}.${two(end.month)} ';
+  return '${two(start.day)}.${two(start.month)} ${clock(start)} – $nextDay${clock(end)} (Бишкек)';
 }
 
 class OrderHistory extends StatefulWidget {

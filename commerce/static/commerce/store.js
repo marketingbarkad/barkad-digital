@@ -11,6 +11,8 @@ const address = document.querySelector('#address');
 const site = document.querySelector('#partner-cart')?.dataset.site;
 const partnerPhone = document.querySelector('#partner-phone');
 const changesList = document.querySelector('#repeat-items');
+const promoCode = document.querySelector('#promo-code');
+const windowPicker = document.querySelector('#delivery-window');
 let challenge;
 let token;
 let quote;
@@ -20,6 +22,23 @@ let busy = false;
 function clearQuote() {
   quote = undefined;
   confirm.disabled = true;
+}
+
+async function loadWindows() {
+  const query = site ? '?site_id=' + encodeURIComponent(site) : '';
+  const { items: windows } = await request('/delivery/windows' + query, { token });
+  const empty = new Option('Без выбора интервала', '');
+  const format = new Intl.DateTimeFormat('ru-KG', {
+    timeZone: 'Asia/Bishkek', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  windowPicker.replaceChildren(empty);
+  for (const row of windows) {
+    const span = format.format(new Date(row.starts_at)) + ' – ' + format.format(new Date(row.ends_at));
+    const entry = new Option(row.name + ' · ' + span + ' · ' + som(row.fee_minor), row.id);
+    entry.disabled = row.remaining === 0;
+    windowPicker.append(entry);
+  }
+  document.querySelector('#interval-field').hidden = windows.length === 0;
 }
 
 function renderBasket() {
@@ -68,6 +87,11 @@ for (const button of document.querySelectorAll('[data-sku]')) {
   button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step));
 }
 renderBasket();
+windowPicker?.addEventListener('change', clearQuote);
+promoCode?.addEventListener('input', clearQuote);
+if (site) {
+  loadWindows().catch((error) => { status.textContent = error.message; });
+}
 
 const changeLabels = {
   price_changed: 'изменилась цена',
@@ -122,6 +146,7 @@ codeForm?.addEventListener('submit', (event) => {
     orderForm.hidden = false;
     status.textContent = 'Телефон подтверждён.';
     address.focus();
+    await loadWindows();
   });
 });
 
@@ -136,9 +161,23 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
     status.textContent = 'Добавьте товар в корзину.';
     return;
   }
-  quote = await request('/cart/quote', { token, data: site ? { lines, site_id: site } : { lines } });
+  const data = { lines };
+  if (site) data.site_id = site;
+  if (promoCode?.value.trim()) data.promo_code = promoCode.value.trim();
+  if (windowPicker?.value) data.delivery_window_id = windowPicker.value;
+  const checked = await request('/cart/quote', { token, data });
+  if ((promoCode?.value.trim() || '') !== (data.promo_code || '') ||
+      (windowPicker?.value || '') !== (data.delivery_window_id || '')) {
+    status.textContent = 'Условия изменились. Рассчитайте корзину снова.';
+    return;
+  }
+  quote = checked;
   confirm.disabled = false;
-  status.textContent = 'К оплате ' + som(quote.total_minor);
+  const summary = [];
+  if (quote.discount_minor) summary.push('Скидка ' + som(quote.discount_minor));
+  if (quote.delivery_window) summary.push('Доставка ' + som(quote.delivery_fee_minor));
+  summary.push('К оплате ' + som(quote.total_minor));
+  status.textContent = summary.join(' · ');
 }));
 
 orderForm.addEventListener('submit', (event) => {
@@ -153,11 +192,15 @@ orderForm.addEventListener('submit', (event) => {
     }
     address.readOnly = true;
     if (partnerPhone) partnerPhone.readOnly = true;
+    if (promoCode) promoCode.readOnly = true;
+    windowPicker.disabled = true;
     try {
       const order = await request('/orders', { token, ...submission });
       submission = undefined;
       address.readOnly = false;
       if (partnerPhone) partnerPhone.readOnly = false;
+      if (promoCode) promoCode.readOnly = false;
+      windowPicker.disabled = false;
       items.clear();
       clearQuote();
       renderBasket();
@@ -167,6 +210,8 @@ orderForm.addEventListener('submit', (event) => {
         submission = undefined;
         address.readOnly = false;
         if (partnerPhone) partnerPhone.readOnly = false;
+        if (promoCode) promoCode.readOnly = false;
+        windowPicker.disabled = false;
         clearQuote();
       }
       throw error;

@@ -43,8 +43,11 @@
         <button>Войти</button>
       </form>
       <form id="order-form" hidden>
+        <label for="promo-code">Промокод</label>
+        <input id="promo-code" maxlength="40">
         <label for="address">Адрес доставки</label>
         <input id="address" maxlength="400" required>
+        <label id="interval-field" hidden>Интервал доставки <select id="delivery-window"></select></label>
         <p>Оплата при получении</p>
         <button type="button" id="get-quote">Рассчитать</button>
         <button type="submit" id="confirm" disabled>Подтвердить заказ</button>
