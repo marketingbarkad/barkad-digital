@@ -3,13 +3,17 @@
 {% block content %}
 <main class="bound office">
   <h1>Тестовые платежи GoPay</h1>
+  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}
+  <p><a href="{% url 'refund_cases' %}">Согласование возвратов</a></p>
+  {% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
   <h2>Платежи</h2>
   <div class="table-wrap"><table>
     <thead><tr><th>Заказ</th><th>ID GoPay</th><th>Статус</th><th>Сумма, тыйын</th><th>Обновлено</th></tr></thead>
     <tbody>{% for row in payments %}<tr>
       <td>{{ row.order_id }}</td><td>{{ row.provider_id|default_if_none:"—" }}</td>
-      <td>{{ row.status }}</td><td>{{ row.amount_minor }}</td><td>{{ row.updated_at }}</td>
+      <td>{{ row.status }}{% if row.status == 'committed' and perms.commerce.add_refundcase %}<br><a href="{% url 'refund_cases' %}?payment={{ row.id }}">Создать запрос возврата</a>{% endif %}</td>
+      <td>{{ row.amount_minor }}</td><td>{{ row.updated_at }}</td>
     </tr>{% empty %}<tr><td colspan="5">Платежей нет.</td></tr>{% endfor %}</tbody>
   </table></div>
   <h2>Расхождения подписанных уведомлений</h2>

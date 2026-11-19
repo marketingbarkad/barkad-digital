@@ -12,7 +12,8 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay,
-    operations, partner_finance, partners, pricing, redelivery, reporting, sales, site_options, staff, stock_monitor,
+    operations, partner_finance, partners, pricing, redelivery, refunds, reporting, sales, site_options, staff,
+    stock_monitor,
 )
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
@@ -326,6 +327,27 @@ def warehouse_stock(request, user, data):
 @api("GET")
 def finance_verification(request, user, data):
     return gopay.verification_register(user, *paging(request))
+
+
+@api("GET")
+def refund_registry(request, user, data):
+    return listing(request, refunds.registry(user), refunds.view)
+
+
+@api("POST")
+def refund_proposal(request, user, data):
+    return refunds.propose(user, data, request.headers.get("Idempotency-Key", ""))
+
+
+@csrf_exempt
+def refund_collection(request):
+    endpoint = refund_proposal if request.method == "POST" else refund_registry
+    return endpoint(request)
+
+
+@api("POST")
+def refund_decision(request, user, data, refund_id):
+    return refunds.decide(user, refund_id, data)
 
 
 @api("GET")

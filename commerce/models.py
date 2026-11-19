@@ -300,6 +300,29 @@ class GoPayDiscrepancy(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class RefundCase(Identified):
+    payment = models.ForeignKey(GoPayPayment, related_name="refund_cases", on_delete=models.PROTECT)
+    proposed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                    related_name="proposed_refund_cases")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT,
+                                    related_name="reviewed_refund_cases")
+    amount_minor = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=400)
+    review_reason = models.CharField(max_length=400, blank=True)
+    idempotency_key = models.CharField(max_length=80)
+    status = models.CharField(max_length=16, default="pending_review")
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        permissions = [("review_refundcase", "Can independently review a refund request")]
+        constraints = [
+            models.UniqueConstraint(fields=["proposed_by", "idempotency_key"], name="unique_refund_proposal_replay"),
+            models.CheckConstraint(condition=models.Q(amount_minor__gt=0), name="positive_refund_case_amount"),
+        ]
+
+
 class ContentPage(Identified):
     class Language(models.TextChoices):
         RUSSIAN = "ru", "Русский"

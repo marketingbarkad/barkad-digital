@@ -1,0 +1,39 @@
+{% extends "commerce/base.html" %}
+{% block title %}Согласование возвратов · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Согласование возвратов</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <p>Здесь согласуются суммы по тестовым платежам GoPay. Исполнение через провайдера ещё не подключено.</p>
+  {% if propose %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <input type="hidden" name="key" value="{{ key }}">
+    <label>ID платежа <input name="payment_id" maxlength="36" value="{{ request.GET.payment }}" required></label>
+    <label>Сумма в тыйынах <input name="amount_minor" type="number" min="1" max="99999999" required></label>
+    <label>Причина <input name="reason" maxlength="400" required></label>
+    <button name="flow" value="propose">Запросить согласование</button>
+  </form>
+  {% endif %}
+  {% for row in items %}
+  <section class="work-item">
+    <h2>{{ row.amount_minor }} тыйын · {{ row.status_label }}</h2>
+    <p>Заказ {{ row.order_id }} · {{ row.proposed_by }} · {{ row.created_at|date:"d.m.Y H:i" }}</p>
+    <p>{{ row.reason }}</p>
+    {% if row.reviewed_by %}<p>{{ row.reviewed_by }} · {{ row.review_reason }}</p>{% endif %}
+    {% if review and row.status == 'pending_review' and row.proposed_by_id != request.user.pk %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">
+      <label>Решение <select name="decision"><option value="approve">Согласовать</option><option value="reject">Отклонить</option></select></label>
+      <label>Основание <input name="reason" maxlength="400" required></label>
+      <button name="flow" value="decision">Сохранить решение</button>
+    </form>
+    {% endif %}
+  </section>
+  {% empty %}<p>Запросов пока нет.</p>{% endfor %}
+  {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
+  {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

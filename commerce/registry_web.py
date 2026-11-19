@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
@@ -9,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import bulk_crm, crm, delivery_monitor, gopay, redelivery, reporting, site_options, stock_monitor
+from . import bulk_crm, crm, delivery_monitor, gopay, redelivery, refunds, reporting, site_options, stock_monitor
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
@@ -48,6 +49,35 @@ def stock(request):
 def finance_verification(request):
     return register_page(request, "commerce/payment_verification.html",
                          lambda: gopay.verification_register(request.user, *paging(request)))
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def refund_cases(request):
+    if request.method == "POST":
+        data = request.POST.dict()
+        try:
+            if data.get("flow") == "propose":
+                try:
+                    data["amount_minor"] = int(data.get("amount_minor", ""))
+                except ValueError:
+                    raise bad_input("amount_minor") from None
+                refunds.propose(request.user, data, data.get("key", ""))
+            else:
+                from .operations_web import submission
+                case_id, data = submission(request)
+                refunds.decide(request.user, case_id, data)
+        except Problem as problem:
+            return render(request, "commerce/refund_cases.html", {"error": str(problem)}, status=problem.status)
+        return redirect("refund_cases")
+
+    def load_rows():
+        rows = listing(request, refunds.registry(request.user), refunds.view)
+        return {**rows, "propose": settings.BARKAD_DEMO and request.user.has_perm(refunds.PROPOSE),
+                "review": settings.BARKAD_DEMO and request.user.has_perm(refunds.REVIEW), "key": uuid.uuid4().hex}
+
+    return register_page(request, "commerce/refund_cases.html", load_rows)
 
 
 @never_cache

@@ -215,7 +215,7 @@ def verification_register(user, offset, limit):
     discrepancies = list(GoPayDiscrepancy.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
     return {
         "mode": "test",
-        "payments": [{"order_id": str(row.order_id), "provider": "gopay", "provider_id": row.provider_id,
+        "payments": [{"id": str(row.pk), "order_id": str(row.order_id), "provider": "gopay", "provider_id": row.provider_id,
                       "amount_minor": row.amount_minor, "currency": "KGS", "status": row.status,
                       "updated_at": row.updated_at.isoformat()} for row in payments[:limit]],
         "discrepancies": [{"order_ref": row.order_ref, "provider_id": row.provider_id, "event": row.event,

@@ -43,6 +43,10 @@ def office(request):
             return redirect("settings_office")
         if request.user.has_perm("commerce.view_gopaypayment"):
             return redirect("finance_verification")
+        if any(request.user.has_perm(permission) for permission in (
+            "commerce.add_refundcase", "commerce.review_refundcase", "commerce.view_refundcase",
+        )):
+            return redirect("refund_cases")
         if request.user.has_perm("commerce.change_contentpage") or request.user.has_perm("commerce.publish_contentpage"):
             return redirect("content_office")
         return HttpResponseForbidden("Рабочее место доступно только уполномоченным сотрудникам.")
