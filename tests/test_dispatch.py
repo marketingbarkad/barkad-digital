@@ -1,0 +1,98 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+
+from commerce.models import Company, Delivery, Order, OrderLine, Picking, Product, Site, StaffProfile
+
+
+API = "/api/v1"
+
+
+class DispatchTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.logist = users.objects.create_user("logist")
+        cls.courier = users.objects.create_user("courier")
+        cls.other_courier = users.objects.create_user("other")
+        cls.expediter = users.objects.create_user("expediter")
+        cls.warehouse = users.objects.create_user("warehouse")
+        cls.other_warehouse = users.objects.create_user("other-wh")
+        cls.quality = users.objects.create_user("quality")
+        cls.buyer = users.objects.create_user("buyer")
+        for user, role in [(cls.logist, "logist"), (cls.courier, "courier"), (cls.other_courier, "courier"),
+                           (cls.expediter, "expediter"), (cls.warehouse, "warehouse"), (cls.quality, "quality"),
+                           (cls.other_warehouse, "warehouse")]:
+            StaffProfile.objects.create(user=user, role=role)
+        cls.product = Product.objects.create(sku="M", name="Манты", external_id="SKU1", category="Заморозка",
+                                             unit="уп", available=20, retail_price_minor=4300)
+
+    def order(self, key, *, partner=False):
+        site = Site.objects.create(company=Company.objects.create(name="Тест"), name="Точка") if partner else None
+        result = Order.objects.create(user=self.buyer, site=site, address="Бишкек, учебная улица",
+                                      contact="+996555010101", total_minor=8600, payment_method="cash_on_delivery",
+                                      request_hash="fingerprint", idempotency_key=key, status="confirmed",
+                                      exchange_status="acknowledged")
+        OrderLine.objects.create(order=result, product=self.product, sku="M", name="Манты", unit="уп",
+                                 quantity=2, unit_price_minor=4300)
+        Picking.objects.create(order=result)
+        return result
+
+    def post(self, path, body):
+        return self.client.post(API + path, body, content_type="application/json")
+
+    def plan_payload(self, *orders):
+        return {"name":"Утренняя смена", "day":timezone.localdate().isoformat(), "shift":"Утро", "vehicle":"Тест-01",
+                "channel":"b2c", "capacity":2, "assignee_id":self.courier.pk,
+                "order_ids":[str(order.pk) for order in orders]}
+
+    def test_multi_stop_plan_is_atomic_and_reorders_before_pickup(self):
+        first, second, wholesale = self.order("first"), self.order("other"), self.order("wholesale", partner=True)
+        self.client.force_login(self.logist)
+        invalid = self.post("/delivery-plans", self.plan_payload(first, wholesale))
+        self.assertEqual(invalid.status_code, 409)
+        self.assertFalse(Delivery.objects.exists())
+        plan = self.post("/delivery-plans", self.plan_payload(first, second))
+        self.assertEqual(plan.status_code, 201, plan.content)
+        body = plan.json()
+        plan_path = "/delivery-plans/" + body["id"]
+        self.assertEqual([stop["order_id"] for stop in body["stops"]], [str(first.pk), str(second.pk)])
+        reverse = {"version": 1, "order_ids": [str(second.pk), str(first.pk)], "reason": "Приоритет точки"}
+        reordered = self.post(plan_path + "/reorder", reverse)
+        self.assertEqual(reordered.status_code, 200, reordered.content)
+        self.assertEqual(reordered.json()["stops"][0]["order_id"], str(second.pk))
+        self.assertEqual(self.post(plan_path + "/reorder", reverse).status_code, 409)
+        self.client.force_login(self.other_courier)
+        self.assertEqual(self.client.get(API + plan_path).status_code, 404)
+        self.client.force_login(self.courier)
+        self.assertEqual(self.client.get(API + "/my/deliveries").json()["items"][0]["position"], 1)
+        self.assertEqual(self.client.get(API + plan_path).status_code, 200)
+        Picking.objects.filter(order=second).update(status="ready")
+        stop = reordered.json()["stops"][0]
+        self.assertEqual(self.post(f"/deliveries/{stop['id']}/actions", {"version":1,"action":"collect"}).status_code, 200)
+        self.client.force_login(self.logist)
+        self.assertEqual(self.post(plan_path + "/reorder", {**reverse, "version":2}).status_code, 409)
+
+    def test_assigned_picker_counts_and_supervised_quality(self):
+        order = self.order("pick")
+        url = f"/picking-tasks/{order.pk}"
+        self.client.force_login(self.warehouse)
+        assigned = self.post(url + "/assign", {"version":1,"assignee_id":self.warehouse.pk,"quality_required":True})
+        self.assertEqual(assigned.status_code, 200, assigned.content)
+        self.client.force_login(self.other_warehouse)
+        self.assertEqual(self.client.get(API + "/picking-tasks").json()["items"], [])
+        self.assertEqual(self.post(url + "/actions", {"version":2,"action":"start"}).status_code, 404)
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.post(url + "/actions", {"version":2,"action":"start"}).status_code, 200)
+        self.assertEqual(self.post(url + "/actions", {"version":3,"action":"ready"}).status_code, 409)
+        pending = self.post(url + "/actions", {"version":3,"action":"submit",
+                                               "actual_lines":[{"sku":"M","quantity":2}]})
+        self.assertEqual(pending.status_code, 200, pending.content)
+        self.assertEqual(pending.json()["status"], "quality_pending")
+        self.assertEqual(self.post(url + "/quality", {"version":4,"decision":"accept","reason":"Осмотрено"}).status_code, 403)
+        self.client.force_login(self.quality)
+        result = self.post(url + "/quality", {"version":4,"decision":"accept","reason":"Осмотрено"})
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["status"], "ready")
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.available, 20)
