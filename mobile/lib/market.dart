@@ -4,7 +4,9 @@ import 'dart:math';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'address_book.dart';
 import 'api.dart';
+import 'customer.dart';
 import 'inbox.dart';
 
 class Market extends StatefulWidget {
@@ -25,6 +27,21 @@ class _MarketState extends State<Market> {
   late String? site = sites.isEmpty ? null : sites.first['id'] as String;
   late Future<Json> feed = load();
   String? query;
+
+  Future<void> saveFavorite(Json row) async {
+    try {
+      await widget.api
+          .post('/me/favorites', {'sku': row['sku'], 'selected': true});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Добавлено в избранное.')));
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+    }
+  }
 
   Future<Json> load() => widget.api.get('/catalog/products', query: {
         if (site != null) 'site_id': site!,
@@ -196,6 +213,12 @@ class _MarketState extends State<Market> {
                                       : () => change(p, step),
                               icon: const Icon(Icons.add_circle_outline),
                             ),
+                            if (sites.isEmpty)
+                              IconButton(
+                                tooltip: 'В избранное',
+                                onPressed: () => saveFavorite(p),
+                                icon: const Icon(Icons.favorite_border),
+                              ),
                           ]),
                         ],
                       ),
@@ -222,6 +245,21 @@ class _MarketState extends State<Market> {
                       builder: (_) => InboxScreen(api: widget.api)),
                 ),
                 child: const Text('Уведомления'),
+              ),
+              if (sites.isEmpty)
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                        builder: (_) => CustomerProfileScreen(api: widget.api)),
+                  ),
+                  child: const Text('Профиль'),
+                ),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                      builder: (_) => PublicationsScreen(api: widget.api)),
+                ),
+                child: const Text('Новости и рецепты'),
               ),
               FilledButton(
                 onPressed: cart.isEmpty ? null : checkout,
@@ -310,6 +348,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         });
         if (mounted) setState(() => quote = result);
       });
+
+  Future<void> chooseAddress() async {
+    final selected = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+          builder: (_) => AddressBook(api: widget.api, pick: true)),
+    );
+    if (mounted && selected != null) address.text = selected;
+  }
 
   Future<void> chooseDelivery() async {
     final request = widget.api.get('/delivery/windows', query: {
@@ -432,6 +478,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 readOnly: pending != null,
                 maxLength: 400,
                 decoration: const InputDecoration(labelText: 'Адрес доставки')),
+            if (widget.site == null)
+              TextButton(
+                onPressed: busy || pending != null ? null : chooseAddress,
+                child: const Text('Выбрать сохранённый адрес'),
+              ),
             const Text('Оплата при получении'),
             OutlinedButton(
               onPressed: busy || pending != null ? null : chooseDelivery,

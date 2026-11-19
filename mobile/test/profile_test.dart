@@ -79,6 +79,7 @@ void main() {
         find.widgetWithText(TextField, 'Название адреса'), 'Дом');
     await tester.enterText(
         find.widgetWithText(TextField, 'Адрес доставки'), 'Учебная улица');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Сохранить адрес'));
     await tester.pumpAndSettle();
     expect(savedAddress, isTrue);
