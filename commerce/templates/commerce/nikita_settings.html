@@ -1,0 +1,35 @@
+{% extends "commerce/base.html" %}
+{% block title %}Nikita SMSPRO · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <nav aria-label="Путь к настройкам">
+    <a href="{% url 'settings_office' %}">Настройки</a> ›
+    <a href="{% url 'integration_settings' %}">Интеграции</a> ›
+    <a href="{% url 'sms_settings' %}">SMS</a>
+  </nav>
+  <h1>Nikita SMSPRO</h1>
+  {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <p>Источник настроек · {{ source }}{% if environment_enabled %} · отправка включена{% endif %}</p>
+  {% if demo %}<p>Демо-режим выдаёт учебный код входа. Отправка через Nikita доступна в рабочем режиме.</p>{% endif %}
+  {% if not storage_ready %}<p role="alert">Для хранения реквизитов нужен отдельный секрет Django в окружении сервера.</p>{% endif %}
+  <form method="post" class="work-item" autocomplete="off">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ version }}">
+    <label>Имя отправителя <input name="sender" maxlength="14" value="{{ sender }}"></label>
+    <label>Логин SMSPRO <input name="login" maxlength="256" autocomplete="off"></label>
+    <label>Пароль SMSPRO <input type="password" name="password" maxlength="256" autocomplete="new-password"></label>
+    {% if saved %}<p>Пустые поля логина и пароля сохранят текущие реквизиты.</p>{% endif %}
+    <label><input type="checkbox" name="enabled" {% if enabled %}checked{% endif %}> Включить отправку кодов входа</label>
+    <button>Сохранить настройки</button>
+  </form>
+  {% if history %}
+  <h2>История изменений</h2>
+  <ul>{% for event in history %}
+    <li>{{ event.created_at|date:"d.m.Y H:i" }} · {{ event.actor }} · версия {{ event.version }} ·
+      {% if event.enabled %}отправка включена{% else %}отправка выключена{% endif %}
+      {% if event.credentials_changed %} · реквизиты обновлены{% endif %}</li>
+  {% endfor %}</ul>
+  {% endif %}
+</main>
+{% endblock %}

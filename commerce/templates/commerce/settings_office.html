@@ -3,6 +3,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Настройки системы</h1>
+  {% if perms.commerce.manage_nikita %}<p><a href="{% url 'integration_settings' %}">Интеграции</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'settings_office' %}">Обновить страницу</a></p>{% endif %}
   {% if options %}
   <form method="post" class="work-item">

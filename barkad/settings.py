@@ -6,11 +6,12 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 BARKAD_DEMO = os.environ.get("BARKAD_DEMO") == "1"
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
+DEMO_SECRET_KEY = "barkad-local-demo-key-not-for-production"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not BARKAD_DEMO:
         raise ImproperlyConfigured("Set DJANGO_SECRET_KEY.")
-    SECRET_KEY = "barkad-local-demo-key-not-for-production"
+    SECRET_KEY = DEMO_SECRET_KEY
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 ROOT_URLCONF = "barkad.urls"
 WSGI_APPLICATION = "barkad.wsgi.application"

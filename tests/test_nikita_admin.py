@@ -84,6 +84,7 @@ class NikitaAdminTests(TestCase):
 
     def test_public_demo_key_cannot_encrypt_credentials(self):
         with self.settings(SECRET_KEY="barkad-local-demo-key-not-for-production"):
+            self.client.force_login(self.admin)
             response = self.save()
         self.assertEqual(response.status_code, 503)
         self.assertNotContains(response, "panel-fixture", status_code=503)

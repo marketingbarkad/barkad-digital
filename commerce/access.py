@@ -9,7 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from . import nikita
+from . import nikita, nikita_config
 from .contracts import Problem, bad_input, phone_number, identity, text_field
 from .models import ApiSession, Membership, PhoneChallenge, StaffProfile
 
@@ -129,7 +129,8 @@ def reserve_phone_code(phone, is_demo):
 
 def start_phone(data, client_ip=""):
     is_demo = settings.BARKAD_DEMO
-    if not is_demo and not nikita.enabled():
+    config = None if is_demo else nikita_config.for_delivery()
+    if not is_demo and config is None:
         raise sms_unavailable()
     phone = phone_number(data)
     if not is_demo:
@@ -145,7 +146,7 @@ def start_phone(data, client_ip=""):
     result = {"id": str(challenge.pk), "expires_in": 300, "resend_in": 60}
     if is_demo:
         return result | {"demo_code": code}
-    accepted = nikita.send_code(phone, challenge.sms_reference, code)
+    accepted = nikita.send_code(phone, challenge.sms_reference, code, config)
     renewed = PhoneChallenge.objects.filter(pk=challenge.pk, sms_reference=challenge.sms_reference).update(
         sms_state="sent" if accepted else "failed",
     )
@@ -156,7 +157,7 @@ def start_phone(data, client_ip=""):
 
 def verify_phone(data, establish_session=new_session):
     is_demo = settings.BARKAD_DEMO
-    if not is_demo and not nikita.enabled():
+    if not is_demo and nikita_config.for_delivery() is None:
         raise sms_unavailable()
     challenge_id = identity(data.get("id"))
     code = text_field(data, "code", 6)

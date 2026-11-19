@@ -1,0 +1,15 @@
+{% extends "commerce/base.html" %}
+{% block title %}{% if sms %}SMS{% else %}Интеграции{% endif %} · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>{% if sms %}SMS{% else %}Интеграции{% endif %}</h1>
+  <nav aria-label="Путь к настройкам">
+    <a href="{% url 'settings_office' %}">Настройки</a>
+    {% if sms %} › <a href="{% url 'integration_settings' %}">Интеграции</a>{% endif %}
+  </nav>
+  <p>
+    {% if sms %}<a class="button" href="{% url 'nikita_settings' %}">Nikita SMSPRO</a>
+    {% else %}<a class="button" href="{% url 'sms_settings' %}">SMS</a>{% endif %}
+  </p>
+</main>
+{% endblock %}

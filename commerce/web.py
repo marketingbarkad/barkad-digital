@@ -39,7 +39,7 @@ def office(request):
             return redirect("staff_office")
         if request.user.has_perm("commerce.operate_exchange"):
             return redirect("exchange_office")
-        if request.user.has_perm("commerce.manage_publicsettings"):
+        if request.user.has_perm("commerce.manage_publicsettings") or request.user.has_perm("commerce.manage_nikita"):
             return redirect("settings_office")
         if request.user.has_perm("commerce.view_gopaypayment"):
             return redirect("finance_verification")

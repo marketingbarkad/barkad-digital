@@ -1,0 +1,7 @@
+{% extends "admin/index.html" %}
+{% block content %}
+{% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita %}
+<p><a href="{% url 'settings_office' %}">Настройки системы</a></p>
+{% endif %}
+{{ block.super }}
+{% endblock %}

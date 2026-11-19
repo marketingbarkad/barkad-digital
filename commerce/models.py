@@ -293,6 +293,27 @@ class PhoneChallenge(Identified):
     sms_reference = models.CharField(max_length=12, blank=True)
 
 
+class NikitaSettings(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    sender = models.CharField(max_length=14, blank=True)
+    ciphertext = models.BinaryField(default=bytes, editable=False)
+    enabled = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        permissions = [("manage_nikita", "Can configure the Nikita SMS integration")]
+        constraints = [models.CheckConstraint(condition=models.Q(pk=1), name="singleton_nikita_settings")]
+
+
+class NikitaSettingsChange(models.Model):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField(unique=True)
+    enabled = models.BooleanField()
+    sender = models.CharField(max_length=14, blank=True)
+    credentials_changed = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class GoPayPayment(Identified):
     order = models.OneToOneField(Order, related_name="gopay_payment", on_delete=models.PROTECT)
     amount_minor = models.PositiveBigIntegerField()

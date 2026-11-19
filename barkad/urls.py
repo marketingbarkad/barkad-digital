@@ -2,9 +2,11 @@ from django.contrib import admin
 from django.urls import path
 
 from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, staff_web, web
+from commerce import integration_settings
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
+admin.site.index_template = "commerce/admin_index.html"
 
 urlpatterns = [
     path("", web.storefront, name="storefront"),
@@ -21,6 +23,9 @@ urlpatterns = [
     path("office/clients/", registry_web.clients, name="crm_office"),
     path("office/reports/", registry_web.reports, name="report_office"),
     path("office/settings/", registry_web.settings_page, name="settings_office"),
+    path("office/settings/integrations/", integration_settings.index, name="integration_settings"),
+    path("office/settings/integrations/sms/", integration_settings.index, {"sms": True}, name="sms_settings"),
+    path("office/settings/integrations/sms/nikita/", integration_settings.nikita, name="nikita_settings"),
     path("office/stock/", registry_web.stock, name="stock_office"),
     path("office/deliveries/", registry_web.delivery_control, name="delivery_control"),
     path("office/finance/verification/", registry_web.finance_verification, name="finance_verification"),

@@ -1,39 +1,32 @@
-import re
 from xml.etree import ElementTree as xml
 
-from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
 
-from . import provider_http
+from . import nikita_config, provider_http
 
 
 INFO_NS = "http://Giper.mobi/schema/Info"
 
 
-def valid_sender():
-    return bool(re.fullmatch(r"(?:[A-Za-z0-9.-]{1,11}|[0-9]{14})", settings.BARKAD_NIKITA_SENDER))
-
-
-def enabled():
-    return (settings.BARKAD_SMS_PROVIDER == "nikita" and settings.BARKAD_NIKITA_ENABLED
-            and bool(settings.BARKAD_NIKITA_LOGIN and settings.BARKAD_NIKITA_PASSWORD)
-            and valid_sender())
-
-
-def credentials(root):
-    xml.SubElement(root, "login").text = settings.BARKAD_NIKITA_LOGIN
-    xml.SubElement(root, "pwd").text = settings.BARKAD_NIKITA_PASSWORD
+@sensitive_variables()
+def credentials(root, config):
+    xml.SubElement(root, "login").text = config.login
+    xml.SubElement(root, "pwd").text = config.password
     return root
 
 
-def message_xml(phone, reference, code):
-    root = credentials(xml.Element("message"))
-    fields = {"id": reference, "sender": settings.BARKAD_NIKITA_SENDER, "text": f"BARKAD. Код входа: {code}"}
+@sensitive_variables()
+def message_xml(phone, reference, code, config=None):
+    config = config or nikita_config.environment()
+    root = credentials(xml.Element("message"), config)
+    fields = {"id": reference, "sender": config.sender, "text": f"BARKAD. Код входа: {code}"}
     for field, value in fields.items():
         xml.SubElement(root, field).text = value
     xml.SubElement(xml.SubElement(root, "phones"), "phone").text = phone.removeprefix("+")
     return root
 
 
+@sensitive_variables()
 def request_xml(path, root):
     try:
         raw = provider_http.post("smspro.nikita.kg", path,
@@ -44,8 +37,9 @@ def request_xml(path, root):
         return None
 
 
-def account_status():
-    reply = request_xml("/api/info", credentials(xml.Element("info", xmlns=INFO_NS)))
+def account_status(config=None):
+    reply = request_xml("/api/info", credentials(xml.Element("info", xmlns=INFO_NS),
+                                                config or nikita_config.environment()))
     ns = "{" + INFO_NS + "}"
     if reply is None or reply.tag != ns + "response":
         return None, None
@@ -62,8 +56,8 @@ def message_response(root):
     return reply, namespace + separator
 
 
-def test_message_status(phone, reference):
-    root = message_xml(phone, reference, "000000")
+def test_message_status(phone, reference, config=None):
+    root = message_xml(phone, reference, "000000", config)
     xml.SubElement(root, "test").text = "1"
     reply, namespace = message_response(root)
     if reply is None:
@@ -74,7 +68,7 @@ def test_message_status(phone, reference):
     return status
 
 
-def send_code(phone, reference, code):
-    reply, namespace = message_response(message_xml(phone, reference, code))
+def send_code(phone, reference, code, config=None):
+    reply, namespace = message_response(message_xml(phone, reference, code, config))
     return (reply is not None and reply.findtext(namespace + "status") == "0" and
             reply.findtext(namespace + "id") == reference and reply.findtext(namespace + "phones") == "1")

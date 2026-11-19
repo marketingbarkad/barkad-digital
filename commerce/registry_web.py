@@ -202,6 +202,9 @@ def clients(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def settings_page(request):
+    if (request.method == "GET" and request.user.has_perm("commerce.manage_nikita")
+            and not request.user.has_perm("commerce.manage_publicsettings")):
+        return render(request, "commerce/settings_office.html")
     rows, options = [], {}
     version = 1
     error, status = "", 200

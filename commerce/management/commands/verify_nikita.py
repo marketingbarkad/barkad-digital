@@ -1,9 +1,8 @@
 import secrets
 
-from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from commerce import nikita
+from commerce import nikita, nikita_config
 from commerce.contracts import Problem, phone_number
 
 
@@ -22,20 +21,26 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--phone", help="Optional test number in +996XXXXXXXXX format.")
+        parser.add_argument("--saved", action="store_true", help="Use credentials saved in Back Office.")
 
     def handle(self, *args, **options):
-        if not settings.BARKAD_NIKITA_LOGIN or not settings.BARKAD_NIKITA_PASSWORD:
-            raise CommandError("Задайте BARKAD_NIKITA_LOGIN и BARKAD_NIKITA_PASSWORD в окружении стенда.")
+        try:
+            config = (nikita_config.saved_config(nikita_config.row()) if options["saved"]
+                      else nikita_config.environment())
+        except Problem as error:
+            raise CommandError(str(error)) from None
+        if not config.login or not config.password:
+            raise CommandError("Заполните логин и пароль в выбранном источнике настроек Nikita.")
         phone = options["phone"]
         if phone is not None:
-            if not nikita.valid_sender():
-                raise CommandError("Задайте зарегистрированное имя отправителя в BARKAD_NIKITA_SENDER.")
+            if not nikita_config.sender_valid(config.sender):
+                raise CommandError("Укажите зарегистрированное имя отправителя в Back Office или BARKAD_NIKITA_SENDER.")
             try:
                 phone = phone_number({"phone": phone})
             except Problem:
                 raise CommandError("Укажите тестовый номер в формате +996XXXXXXXXX.") from None
 
-        status, state = nikita.account_status()
+        status, state = nikita.account_status(config)
         if status != "0":
             raise CommandError(ERRORS.get(status, "Не удалось проверить аккаунт Nikita. Проверьте соединение и ответ API."))
         if state != "0":
@@ -43,7 +48,7 @@ class Command(BaseCommand):
         self.stdout.write("Аккаунт Nikita активен.")
 
         if phone is not None:
-            status = nikita.test_message_status(phone, secrets.token_hex(6))
+            status = nikita.test_message_status(phone, secrets.token_hex(6), config)
             if status != "11":
                 raise CommandError(ERRORS.get(status, "Nikita не подтвердил тестовый запрос статусом 11."))
             self.stdout.write("Nikita подтвердил тестовый запрос (статус 11). SMS не отправлено.")
