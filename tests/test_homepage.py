@@ -100,13 +100,13 @@ class HomepageTests(TestCase):
 
 
     def test_website_language_uses_only_its_home_placements(self):
-        page = self.banner("kyrgyz-home", "ky", "Үйдөгү даам")
+        page = self.banner("kyrgyz-home", "ky", "Манты жумалыгы")
         self.publish(page, ["web"])
         self.assertEqual(self.client.post(self.url, {
             "kind": "banner", "language": "ky", "rank": "1", "channels": ["web"],
             "enabled": "on", "banner": page, "button_label": "Каталогду көрүү", "target": "catalog",
         }).status_code, 302)
-        self.assertNotContains(self.client.get("/"), "Үйдөгү даам")
+        self.assertNotContains(self.client.get("/"), "Манты жумалыгы")
         kyrgyz = self.client.get("/", {"language": "ky"})
-        self.assertContains(kyrgyz, "Үйдөгү даам")
+        self.assertContains(kyrgyz, "Манты жумалыгы")
         self.assertContains(kyrgyz, 'name="language" value="ky"')

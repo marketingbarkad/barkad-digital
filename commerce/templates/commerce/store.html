@@ -7,6 +7,7 @@
     <section id="catalog" aria-labelledby="catalog-title">
       <h2 id="catalog-title">{% if category %}{{ category }}{% else %}Каталог{% endif %}</h2>
       <form class="search" method="get" action="{% url 'storefront' %}#catalog">
+        <input type="hidden" name="language" value="{{ language }}">
         {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
         <label for="search">Название или артикул</label>
         <div class="inline"><input id="search" name="q" value="{{ q }}" maxlength="100"><button>Найти</button></div>

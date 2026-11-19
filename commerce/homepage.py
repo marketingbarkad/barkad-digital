@@ -18,7 +18,7 @@ from .sales import available_for, product_view
 
 TARGETS = {
     "catalog": ("Каталог", "#catalog"),
-    "rewards": ("Акции и бонусы", "word_campaign_store"),
+    "rewards": ("Акция «Собери слово»", "word_campaign_store"),
 }
 CHANNELS = (("web", "Сайт"), ("mobile", "Flutter"))
 

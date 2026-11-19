@@ -50,7 +50,11 @@ def public_context(request):
     match = request.resolver_match
     if match is None or request.path.startswith(("/office/", "/admin/", "/staff/")):
         return {}
-    return {"website_menu": SimpleLazyObject(lambda: visible_links(match.kwargs.get("language", "ru")))}
+    language = (request.GET.get("language", "ru") if match.url_name == "storefront"
+                else match.kwargs.get("language", "ru"))
+    if language not in ContentPage.Language.values:
+        language = "ru"
+    return {"website_menu": SimpleLazyObject(lambda: visible_links(language))}
 
 
 def form_number(data, name, default=""):

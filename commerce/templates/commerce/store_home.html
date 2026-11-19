@@ -1,12 +1,21 @@
 {% load static %}
+<nav class="store-languages" aria-label="{% if language == 'ky' %}Тил{% else %}Язык сайта{% endif %}">
+  {% for code, label, url in store_languages %}
+  <a href="{{ url }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
 {% if not browse %}
 <section class="store-hero">
   <div class="store-hero-copy">
-    <p class="store-eyebrow">Продукты BARKAD с доставкой по Бишкеку</p>
+    <p class="store-eyebrow">{% if language == 'ky' %}Бишкек боюнча жеткирүү{% else %}Продукты BARKAD с доставкой по Бишкеку{% endif %}</p>
     {% if featured_banner %}
       <h1>{{ featured_banner.title }}</h1>
       <p>{{ featured_banner.body }}</p>
       <a class="button store-hero-button" href="{{ featured_banner.href }}">{{ featured_banner.button_label }}</a>
+    {% elif language == 'ky' %}
+      <h1>Үйдөгү даам</h1>
+      <p>Үй-бүлөлүк дасторконго манты, пельмень, вареник жана камыр.</p>
+      <a class="button store-hero-button" href="#catalog">Каталогду көрүү</a>
     {% else %}
       <h1>Домашний вкус с доставкой</h1>
       <p>Манты, пельмени, вареники и тесто для тех дней, когда хочется домашнего и сытного.</p>
@@ -17,7 +26,7 @@
     {% if featured_banner.image %}
       <img src="{{ featured_banner.image.url }}" alt="{{ featured_banner.image.alt }}" width="{{ featured_banner.image.width }}" height="{{ featured_banner.image.height }}" fetchpriority="high">
     {% else %}
-      <img src="{% static 'commerce/home-dinner.webp' %}" alt="Манты с зеленью на керамической тарелке" width="1200" height="800" fetchpriority="high">
+      <img src="{% static 'commerce/home-dinner.webp' %}" alt="{% if language == 'ky' %}Тарелкадагы манты{% else %}Манты с зеленью на керамической тарелке{% endif %}" width="1200" height="800" fetchpriority="high">
     {% endif %}
   </div>
 </section>
@@ -25,11 +34,11 @@
 
 {% if categories %}
 <section class="store-categories" aria-labelledby="category-title">
-  <h2 id="category-title">Категории</h2>
+  <h2 id="category-title">{% if language == 'ky' %}Категориялар{% else %}Категории{% endif %}</h2>
   <ul>
-    <li><a href="{% url 'storefront' %}{% if q %}?q={{ q|urlencode }}{% endif %}#catalog"{% if not category %} aria-current="true"{% endif %}>Все товары</a></li>
+    <li><a href="{% url 'storefront' %}?language={{ language }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if not category %} aria-current="true"{% endif %}>{% if language == 'ky' %}Бардык товарлар{% else %}Все товары{% endif %}</a></li>
     {% for name in categories %}
-    <li><a href="{% url 'storefront' %}?category={{ name|urlencode }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if category == name %} aria-current="true"{% endif %}>{{ name }}</a></li>
+    <li><a href="{% url 'storefront' %}?language={{ language }}&amp;category={{ name|urlencode }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if category == name %} aria-current="true"{% endif %}>{{ name }}</a></li>
     {% endfor %}
   </ul>
 </section>

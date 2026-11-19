@@ -34,11 +34,18 @@ def storefront(request):
     category = request.GET.get("category", "")[:120]
     browse = bool(query or category or draft)
     result = catalog(request.user, query=query, category=category)
-    options = homepage.public_feed("web", "ru", include_blocks=not browse)
+    language = request.GET.get("language", "ru")
+    if language not in ContentPage.Language.values:
+        language = "ru"
+    options = homepage.public_feed("web", language, include_blocks=not browse)
     blocks = options["blocks"]
     featured = blocks[0] if blocks and blocks[0]["type"] == "banner" else None
-    navigation = content.public_queryset("web", "ru").filter(page__kind="page")
+    navigation = content.public_queryset("web", language).filter(page__kind="page")
+    filters = {name: value for name, value in (("q", query), ("category", category)) if value}
+    languages = [(code, label, reverse("storefront") + "?" + urlencode(filters | {"language": code}))
+                 for code, label in ContentPage.Language.choices]
     return render(request, "commerce/store.html", {
+        "language": language, "store_languages": languages,
         "products": result["items"], "q": query, "category": category, "navigation": navigation[:12],
         "categories": options["categories"], "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
         "browse": browse,
