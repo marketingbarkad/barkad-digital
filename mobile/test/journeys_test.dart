@@ -182,6 +182,74 @@ void main() {
     expect(find.text('Частично принято'), findsOneWidget);
   });
 
+  testWidgets('courier retries the same submission after losing the response',
+      (tester) async {
+    final submissions = <(String?, String)>[];
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({'role': 'courier', 'sites': []});
+        case '/api/v1/my/deliveries':
+          return respond({
+            'items': [
+              {
+                'id': 'delivery',
+                'address': 'Адрес заказа',
+                'contact': '+996555010106',
+                'status': submissions.length > 1 ? 'delivered' : 'in_transit',
+                'version': 3,
+                'lines': [],
+                'actions': submissions.length > 1 ? [] : ['deliver'],
+                'payment': {
+                  'method': 'cash_on_delivery',
+                  'status': 'unpaid',
+                  'cash_due_minor': 8600,
+                },
+              },
+            ],
+          });
+        case '/api/v1/deliveries/delivery/actions':
+          submissions.add((request.headers['Idempotency-Key'], request.body));
+          if (submissions.length == 1) {
+            return respond({'message': 'Ответ потерян'}, 502);
+          }
+          return respond({'status': 'delivered'});
+        case '/api/v1/my/courier-report':
+          return respond({
+            'day': '2026-11-19',
+            'totals': {
+              'deliveries': 1,
+              'expected_cash_minor': 8600,
+              'documented_cash_minor': 0,
+              'cash_needs_confirmation_minor': 8600,
+              'online_deliveries': 0,
+            },
+            'routes': [],
+          });
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
+    await tester.pumpAndSettle();
+    expect(find.text('Наличными по заказу 86,00 сом'), findsOneWidget);
+    await tester.tap(find.text('Подтвердить доставку'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Принято покупателем');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Подтвердить'));
+    await tester.pumpAndSettle();
+    expect(submissions.single.$1, isNotEmpty);
+    await tester.tap(find.text('Проверить результат отправки'));
+    await tester.pumpAndSettle();
+    expect(submissions, hasLength(2));
+    expect(submissions.last, submissions.first);
+    expect(find.text('Доставлено'), findsOneWidget);
+    await tester.tap(find.text('Отчёт курьера'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ожидает сверки 86,00 сом'), findsOneWidget);
+  });
+
   test('API preserves server errors and converts non-JSON responses', () async {
     final api = fakeApi((request) async {
       if (request.url.path.endsWith('/conflict')) {

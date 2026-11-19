@@ -1,8 +1,10 @@
+from datetime import datetime, timezone as utc_timezone
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from commerce.models import Company, Delivery, Order, OrderLine, Picking, Product, Site, StaffProfile
+from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, Product, RetailReceipt, Site, StaffProfile
 
 
 API = "/api/v1"
@@ -96,3 +98,53 @@ class DispatchTests(TestCase):
         self.assertEqual(result.json()["status"], "ready")
         self.product.refresh_from_db()
         self.assertEqual(self.product.available, 20)
+
+
+    def test_delivery_retry_replays_one_result_and_preserves_current_assignment(self):
+        order = self.order("retry")
+        delivery = Delivery.objects.create(order=order, assignee=self.courier, status="in_transit", version=3)
+        self.client.force_login(self.courier)
+        url = f"{API}/deliveries/{delivery.pk}/actions"
+        data = {"version": 3, "action": "deliver", "reason": "Покупатель принял заказ"}
+        options = {"content_type": "application/json", "HTTP_IDEMPOTENCY_KEY": "delivery-attempt-retry"}
+        first = self.client.post(url, data, **options)
+        self.assertEqual(first.status_code, 200, first.content)
+        again = self.client.post(url, data, **options)
+        self.assertEqual(again.status_code, 200, again.content)
+        self.assertEqual(first.json(), again.json())
+        self.assertEqual(delivery.order.audit.filter(action="delivery_deliver").count(), 1)
+        self.assertEqual(delivery.order.audit.filter(action="order_deliver").count(), 1)
+        conflict = self.client.post(url, data | {"reason": "Другое подтверждение"}, **options)
+        self.assertEqual(conflict.json().get("code"), "idempotency_conflict")
+        self.client.force_login(self.other_courier)
+        self.assertEqual(self.client.post(url, data, **options).status_code, 404)
+
+    def test_courier_payment_instructions_and_shift_report_separate_cash_from_payment_status(self):
+        accepted, outstanding, online, foreign = [self.order(key) for key in ("cash", "waiting", "online", "foreign")]
+        online.payment_method = "gopay"
+        online.payment_status = "test_paid"
+        online.save(update_fields=["payment_method", "payment_status"])
+        for order in (accepted, outstanding, online, foreign):
+            delivery = Delivery.objects.create(order=order, assignee=self.other_courier if order == foreign else self.courier,
+                                               status="delivered")
+            event = Audit.objects.create(order=order, delivery=delivery, actor=delivery.assignee,
+                                         action="delivery_deliver", current="delivered")
+            Audit.objects.filter(pk=event.pk).update(happened_at=datetime(2026, 11, 18, 18, tzinfo=utc_timezone.utc))
+        RetailReceipt.objects.create(order=accepted, actor=self.logist, reference="test-cash-receipt")
+        self.client.force_login(self.courier)
+        records = self.client.get(API + "/my/deliveries").json()["items"]
+        methods = {row["order_id"]: row["payment"] for row in records}
+        self.assertEqual(methods[str(accepted.pk)]["cash_due_minor"], 0)
+        self.assertEqual(methods[str(outstanding.pk)]["cash_due_minor"], 8600)
+        self.assertEqual(methods[str(online.pk)]["cash_due_minor"], 0)
+        self.assertEqual(methods[str(online.pk)]["status"], "test_paid")
+        url = API + "/my/courier-report"
+        response = self.client.get(url, {"day": "2026-11-19"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["totals"], {
+            "deliveries": 3, "expected_cash_minor": 17200, "documented_cash_minor": 8600,
+            "cash_needs_confirmation_minor": 8600, "online_deliveries": 1,
+        })
+        self.assertEqual(self.client.get(url, {"day": "2026-11-18"}).json()["totals"]["deliveries"], 0)
+        self.client.force_login(self.expediter)
+        self.assertEqual(self.client.get(url).status_code, 403)
