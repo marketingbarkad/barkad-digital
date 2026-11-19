@@ -108,3 +108,25 @@ class WordCampaignTests(TestCase):
         self.assertEqual(self.progress(self.other)["awards"], [])
         self.deliver(self.order("card"))
         self.assertEqual(len(self.progress()["awards"]), 2)
+
+    def test_rare_schedule_multiset_and_prize_limit(self):
+        campaign_id = self.activate_round()
+        # Ordinary positions are controlled here so both А slots can be verified.
+        ordinary = iter(["Б", "А", "Р", "А", "Б", "Б", "Б", "Б"])
+        with patch("commerce.word_campaign.secrets.choice", side_effect=ordinary):
+            for index in range(1, 8):
+                self.deliver(self.order(f"winner-{index}"))
+                progress = self.progress()
+                if index == 2:
+                    self.assertEqual([slot["collected"] for slot in progress["slots"]], [True, True, False, False, False, False])
+                if index < 6:
+                    self.assertIsNone(progress["prize"])
+        self.assertEqual([row["letter"] for row in reversed(progress["awards"])], list("БАКДРАБ"))
+        self.assertTrue(all(row["collected"] for row in progress["slots"]))
+        self.assertEqual(progress["prize"]["status"], "pending")
+        self.assertIsNone(self.progress(self.other)["prize"])
+        self.client.force_login(self.manager)
+        handoff = self.client.post(OFFICE, {"action": "handoff", "id": campaign_id,
+                                           "prize_id": progress["prize"]["id"]})
+        self.assertEqual(handoff.status_code, 302)
+        self.assertEqual(self.progress()["prize"]["status"], "handed_over")
