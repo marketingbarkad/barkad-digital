@@ -1,5 +1,5 @@
 {% extends "commerce/base.html" %}
-{% load static %}
+{% load static l10n %}
 {% block title %}Кабинет партнёра · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
@@ -37,7 +37,7 @@
         {% empty %}<p>Для точки не найдено товаров с согласованными ценами.</p>{% endfor %}
       </div>
     </section>
-    <aside class="checkout" id="partner-cart" data-site="{{ site.pk }}">
+    <aside class="checkout" id="partner-cart" data-site="{{ site.pk }}" data-cart-account="{{ request.user.pk|unlocalize }}">
       <h2>Корзина</h2><ul id="basket"></ul>
       <form id="order-form">
         <label>Телефон для доставки <input id="partner-phone" type="tel" value="{{ site.company.phone }}" placeholder="+996…" required></label>

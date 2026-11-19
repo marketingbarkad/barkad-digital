@@ -48,6 +48,8 @@ def context(user):
     finance = list(financial_sites(user))
     role = staff_role(user) or ("partner" if sites or finance else "customer")
     result = {"role": role, "username": user.username, "sites": site_context(sites), "finance_sites": site_context(finance)}
+    if role in {"customer", "partner"}:
+        result["account_id"] = user.pk
     if role == "customer":
         profile = getattr(user, "customer_profile", None)
         result["language"] = profile.language if profile else "ru"

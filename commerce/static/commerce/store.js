@@ -1,6 +1,6 @@
 import { request, som } from './api.js';
+import { accountCart, guestCart, maxCartLines, maxCartQuantity, readCart, writeCart } from './cart-storage.js';
 
-const items = new Map();
 const basket = document.querySelector('#basket');
 const phoneForm = document.querySelector('#phone-form');
 const codeForm = document.querySelector('#code-form');
@@ -8,7 +8,10 @@ const orderForm = document.querySelector('#order-form');
 const status = document.querySelector('#status');
 const confirm = document.querySelector('#confirm');
 const address = document.querySelector('#address');
-const site = document.querySelector('#partner-cart')?.dataset.site;
+const storefront = document.querySelector('#storefront');
+const partnerCart = document.querySelector('#partner-cart');
+const site = partnerCart?.dataset.site;
+const cartAccount = (partnerCart || storefront)?.dataset.cartAccount;
 const partnerPhone = document.querySelector('#partner-phone');
 const changesList = document.querySelector('#repeat-items');
 const promoCode = document.querySelector('#promo-code');
@@ -17,11 +20,45 @@ const bonusInput = document.querySelector('#bonus-amount');
 const windowPicker = document.querySelector('#delivery-window');
 const paymentMethod = document.querySelector('#payment-method');
 let challenge;
-let buyerPhone = document.querySelector('#storefront')?.dataset.buyerPhone || '';
+let buyerPhone = storefront?.dataset.buyerPhone || '';
+let cartKey = cartAccount ? accountCart(cartAccount, site) : guestCart;
+let items = readCart(cartKey);
+let cartRevision = 0;
 let quote;
 let submission;
 let busy = false;
 let paymentRefresh = 0;
+
+function attachGuestCart(account) {
+  const signedInKey = accountCart(account);
+  const guest = cartKey === guestCart ? items : readCart(guestCart);
+  const draft = readCart(signedInKey);
+  if (guest.size) {
+    // Keep the quantity explicitly chosen in the guest basket for overlapping products.
+    const merged = new Map(guest);
+    for (const [sku, row] of draft) {
+      if (!merged.has(sku) && merged.size < maxCartLines) merged.set(sku, row);
+    }
+    items = merged;
+    if (writeCart(signedInKey, items)) writeCart(guestCart, new Map());
+  } else {
+    items = draft;
+  }
+  cartKey = signedInKey;
+  cartRevision++;
+}
+
+function replaceBasket(draft) {
+  items = draft;
+  cartRevision++;
+  clearQuote();
+  renderBasket();
+}
+
+function saveBasket() {
+  writeCart(cartKey, items);
+  replaceBasket(items);
+}
 
 function clearQuote() {
   quote = undefined;
@@ -100,10 +137,13 @@ function renderBasket() {
 function change(sku, name, delta, step) {
   if (busy || submission) return;
   const quantity = (items.get(sku)?.quantity || 0) + delta;
+  if (quantity > maxCartQuantity || (!items.has(sku) && items.size >= maxCartLines)) {
+    status.textContent = 'Достигнут лимит корзины.';
+    return;
+  }
   if (quantity > 0) items.set(sku, { quantity, name, step });
   else items.delete(sku);
-  clearQuote();
-  renderBasket();
+  saveBasket();
 }
 
 async function act(run) {
@@ -123,7 +163,11 @@ for (const button of document.querySelectorAll('[data-sku]')) {
   const step = Number(button.dataset.step || 1);
   button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step));
 }
+if (cartAccount && storefront) attachGuestCart(cartAccount);
 renderBasket();
+window.addEventListener('storage', (event) => {
+  if ((event.key === cartKey || event.key === null) && !submission) replaceBasket(readCart(cartKey));
+});
 loadPaymentMethods().catch(() => { /* Cash on delivery remains available. */ });
 windowPicker?.addEventListener('change', clearQuote);
 bonusInput?.addEventListener('input', clearQuote);
@@ -160,13 +204,17 @@ function useRepeat(draft) {
       changesList.append(row);
     }
   }
-  clearQuote();
-  renderBasket();
+  saveBasket();
   status.textContent = items.size ? 'Корзина обновлена. Рассчитайте заказ.' : 'В исходном заказе нет доступных позиций.';
 }
 
 const repeatDraft = document.querySelector('#repeat-draft');
-if (repeatDraft) useRepeat(JSON.parse(repeatDraft.textContent));
+if (repeatDraft) {
+  useRepeat(JSON.parse(repeatDraft.textContent));
+  const current = new URL(location.href);
+  current.searchParams.delete('repeat');
+  history.replaceState(history.state, '', current);
+}
 
 for (const button of document.querySelectorAll('[data-repeat]')) {
   button.addEventListener('click', () => act(async () => {
@@ -189,7 +237,10 @@ codeForm?.addEventListener('submit', (event) => {
   event.preventDefault();
   act(async () => {
     const code = document.querySelector('#code').value;
-    await request('/auth/web-verify', { data: { id: challenge.id, code } });
+    const session = await request('/auth/web-verify', { data: { id: challenge.id, code } });
+    attachGuestCart(session.account_id);
+    clearQuote();
+    renderBasket();
     buyerPhone = challenge.phone;
     phoneForm.hidden = true;
     codeForm.hidden = true;
@@ -228,8 +279,10 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
     data.delivery_window_id = windowPicker.value;
     if (address?.value.trim()) data.address = address.value.trim();
   }
+  const calculatingRevision = cartRevision;
   const checked = await request('/cart/quote', { data });
-  if ((promoCode?.value.trim() || '') !== (data.promo_code || '') ||
+  if (calculatingRevision !== cartRevision ||
+      (promoCode?.value.trim() || '') !== (data.promo_code || '') ||
       (bonusInput?.value.trim() || '') !== bonusValue ||
       (windowPicker?.value || '') !== (data.delivery_window_id || '')) {
     status.textContent = 'Условия изменились. Рассчитайте корзину снова.';
@@ -250,7 +303,8 @@ orderForm.addEventListener('submit', (event) => {
   act(async () => {
     if (!quote && !submission) return;
     if (!submission) {
-      submission = { key: crypto.randomUUID(), data: {
+      const savedCart = JSON.stringify([...readCart(cartKey)]);
+      submission = { key: crypto.randomUUID(), savedCart, data: {
         quote: quote.quote, contact: partnerPhone ? partnerPhone.value : buyerPhone,
         address: address.value, payment_method: paymentMethod.value,
       }};
@@ -263,6 +317,12 @@ orderForm.addEventListener('submit', (event) => {
     paymentMethod.disabled = true;
     try {
       const order = await request('/orders', submission);
+      const latestCart = readCart(cartKey);
+      // Keep any cart edited in a different tab while this order was being confirmed.
+      if (JSON.stringify([...latestCart]) === submission.savedCart) {
+        latestCart.clear();
+        writeCart(cartKey, latestCart);
+      }
       submission = undefined;
       address.readOnly = false;
       if (partnerPhone) partnerPhone.readOnly = false;
@@ -274,9 +334,7 @@ orderForm.addEventListener('submit', (event) => {
       }
       windowPicker.disabled = false;
       paymentMethod.disabled = false;
-      items.clear();
-      clearQuote();
-      renderBasket();
+      replaceBasket(latestCart);
       status.textContent = 'Заказ принят. Номер ' + order.id;
       if (paymentMethod.value === 'gopay' && order.payment_status !== 'paid') {
         const details = document.createElement('a');

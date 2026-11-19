@@ -1,7 +1,7 @@
 {% extends "commerce/base.html" %}
-{% load static %}
+{% load static l10n %}
 {% block content %}
-<main class="bound" id="storefront" data-buyer-phone="{{ buyer_phone }}">
+<main class="bound" id="storefront" data-buyer-phone="{{ buyer_phone }}"{% if buyer_phone %} data-cart-account="{{ request.user.pk|unlocalize }}"{% endif %}>
   {% include "commerce/store_home.html" %}
   <div class="store-layout">
     <section id="catalog" aria-labelledby="catalog-title">
