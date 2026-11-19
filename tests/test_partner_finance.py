@@ -3,7 +3,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from commerce.models import Company, Membership, Order, Site
+from commerce.models import Company, Membership, Order, Product, Site
 
 
 API = "/api/v1"
@@ -89,6 +89,7 @@ class PartnerFinanceTests(TestCase):
         self.assertTrue(file_response.content.startswith(b"%PDF-"))
         self.client.force_login(self.stranger)
         self.assertEqual(self.client.get(download).status_code, 404)
+
         bad = self.upload(1, number="ДРУГОЙ")
         self.assertEqual(bad.status_code, 409)
         failure = self.upload(2, "failed", pdf=False)
@@ -100,3 +101,17 @@ class PartnerFinanceTests(TestCase):
         self.assertContains(self.client.get(f"/business/account/finance/?site={self.site.pk}"), "Ошибка формирования")
         self.assertEqual(self.upload(1).status_code, 200)
         self.assertEqual(self.client.get(download).status_code, 404)
+
+    def test_finance_only_context_survives_ordering_suspension(self):
+        self.grant()
+        Site.objects.filter(pk=self.site.pk).update(active=False)
+        Product.objects.create(external_id="p", sku="SKU", name="Демо", category="Хлеб", unit="уп.",
+                               retail_price_minor=300, available=10)
+        self.client.force_login(self.finance)
+        result = self.client.get(API + "/me/contexts").json()
+        self.assertEqual(result["role"], "partner")
+        self.assertEqual(result["sites"], [])
+        self.assertEqual([row["id"] for row in result["finance_sites"]], [str(self.site.pk)])
+        self.assertEqual(self.client.get(API + self.url).status_code, 200)
+        self.assertEqual(self.client.post(API + "/cart/quote", {"lines": [{"sku": "SKU", "quantity": 1}]},
+                                          content_type="application/json").status_code, 400)
