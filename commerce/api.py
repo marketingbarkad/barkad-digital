@@ -7,10 +7,11 @@ from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
 from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, claims, content, crm, dispatch, exchange, fulfillment, gopay,
+    access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay,
     operations, partners, pricing, reporting, sales, site_options, staff, stock_monitor,
 )
 from .contracts import Problem, bad_input, forbidden, missing, text_field
@@ -320,6 +321,12 @@ def warehouse_stock(request, user, data):
 @api("GET")
 def finance_verification(request, user, data):
     return gopay.verification_register(user, *paging(request))
+
+
+@api("GET")
+def delivery_monitoring(request, user, data):
+    now = timezone.now()
+    return listing(request, delivery_monitor.deliveries(user, request.GET), lambda row: delivery_monitor.view(row, now))
 
 
 @api("GET")

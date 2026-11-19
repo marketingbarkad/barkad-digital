@@ -15,7 +15,7 @@ class DeliveryMonitorTests(TestCase):
             StaffProfile.objects.create(user=user, role=role)
             actors[role] = user
         buyer = get_user_model().objects.create_user("buyer")
-        now = timezone.now()
+        now = timezone.now().replace(microsecond=0)
         start = now - timedelta(hours=3)
         end = now - timedelta(hours=2)
         window = DeliveryWindow.objects.create(name="Утро", channel="b2c", starts_at=now,
@@ -46,7 +46,7 @@ class DeliveryMonitorTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         rows = {row["id"]: row for row in response.json()["items"]}
         self.assertEqual(rows[str(on_time.pk)]["timing"], "on_time")
-        self.assertEqual(rows[str(on_time.pk)]["finished_at"], finished_at.isoformat())
+        self.assertEqual(rows[str(on_time.pk)]["finished_at"], finished_at.strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.assertEqual(rows[str(late.pk)]["timing"], "overdue")
         self.assertIsNone(rows[str(late.pk)]["finished_at"])
         self.assertEqual(rows[str(undated.pk)]["timing"], "unknown")

@@ -38,6 +38,7 @@
     <small>Период определяется по дате создания заказа, время Бишкека.</small>
   </section>
   {% if role == 'warehouse' or role == 'director' %}<p><a href="{% url 'stock_office' %}">Мониторинг остатков</a></p>{% endif %}
+  {% if role == 'logist' or role == 'director' %}<p><a href="{% url 'delivery_control' %}">Контроль доставок</a></p>{% endif %}
   {% if perms.commerce.view_gopaypayment %}<p><a href="{% url 'finance_verification' %}">Тестовые платежи GoPay</a></p>{% endif %}
   {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<p><a href="{% url 'content_office' %}">Контент и сайт</a></p>{% endif %}
   {% if perms.commerce.manage_staffprofile %}<p><a href="{% url 'staff_office' %}">Сотрудники и доступы</a></p>{% endif %}

@@ -5,10 +5,11 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import bulk_crm, crm, gopay, reporting, site_options, stock_monitor
+from . import bulk_crm, crm, delivery_monitor, gopay, reporting, site_options, stock_monitor
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
 from .models import PublicSettings
@@ -46,6 +47,20 @@ def stock(request):
 def finance_verification(request):
     return register_page(request, "commerce/payment_verification.html",
                          lambda: gopay.verification_register(request.user, *paging(request)))
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def delivery_control(request):
+    def load_rows():
+        now = timezone.now()
+        rows = listing(request, delivery_monitor.deliveries(request.user, request.GET),
+                       lambda row: delivery_monitor.view(row, now))
+        employees = (get_user_model().objects.filter(delivery__isnull=False).order_by("username")
+                     .values_list("pk", "username").distinct())
+        return {**rows, "statuses": delivery_monitor.STATUSES, "employees": employees}
+    return register_page(request, "commerce/delivery_monitor.html", load_rows)
 
 
 @never_cache
