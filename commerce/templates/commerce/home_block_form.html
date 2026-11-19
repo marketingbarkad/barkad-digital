@@ -1,0 +1,34 @@
+{% load l10n %}
+<form method="post" class="home-block-form">
+  {% csrf_token %}
+  <input type="hidden" name="language" value="{{ language }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  {% if row %}<input type="hidden" name="block" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">{% endif %}
+  {% if kind == "banner" %}
+    <label>Баннер <select name="banner" required>
+      <option value="">Выберите баннер</option>
+      {% for item in banners %}<option value="{{ item.pk }}"{% if item.pk == row.banner_id %} selected{% endif %}>{{ item.title }} · {{ item.slug }}</option>{% endfor %}
+    </select></label>
+    <label>Текст кнопки <input name="button_label" value="{{ row.button_label|default:'Смотреть каталог' }}" maxlength="45" required></label>
+    <label>Куда ведёт кнопка <select name="target">
+      {% for code, target in targets %}<option value="{{ code }}"{% if code == row.target %} selected{% endif %}>{{ target.0 }}</option>{% endfor %}
+    </select></label>
+  {% else %}
+    <label>Заголовок <input name="title" value="{{ row.title }}" maxlength="140" required></label>
+    <label>Описание <textarea name="body" maxlength="280" rows="2">{{ row.body }}</textarea></label>
+    <label>Артикулы по порядку <textarea name="skus" rows="4" maxlength="800" required>{{ row.skus }}</textarea></label>
+    <small>До 12 товаров. Разделяйте артикулы пробелом или новой строкой.</small>
+  {% endif %}
+  <div class="filters">
+    <label>Порядок <input name="rank" type="number" min="0" max="9999" value="{% if row %}{{ row.rank|unlocalize }}{% else %}10{% endif %}" required></label>
+    <label>Начало, Бишкек <input name="starts_at" type="datetime-local" value="{{ row.starts_at|date:'Y-m-d\TH:i' }}"></label>
+    <label>Окончание, Бишкек <input name="ends_at" type="datetime-local" value="{{ row.ends_at|date:'Y-m-d\TH:i' }}"></label>
+  </div>
+  <fieldset>
+    <legend>Показывать в каналах</legend>
+    <label class="check"><input name="channels" type="checkbox" value="web"{% if not row or row.website %} checked{% endif %}> Сайт</label>
+    <label class="check"><input name="channels" type="checkbox" value="mobile"{% if row.mobile %} checked{% endif %}> Flutter</label>
+  </fieldset>
+  <label class="check"><input name="enabled" type="checkbox"{% if row.enabled %} checked{% endif %}> Показывать блок по расписанию</label>
+  <button>Сохранить блок</button>
+</form>

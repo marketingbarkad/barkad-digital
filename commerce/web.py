@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, content, media, reporting, word_campaign
+from . import account, content, homepage, media, reporting, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
@@ -30,10 +30,18 @@ def storefront(request):
             raise Http404 from problem
         if draft["site_id"] is not None:
             raise Http404
-    result = catalog(request.user, query=request.GET.get("q", "")[:100])
+    query = request.GET.get("q", "").strip()[:100]
+    category = request.GET.get("category", "")[:120]
+    browse = bool(query or category or draft)
+    result = catalog(request.user, query=query, category=category)
+    options = homepage.public_feed("web", "ru", include_blocks=not browse)
+    blocks = options["blocks"]
+    featured = blocks[0] if blocks and blocks[0]["type"] == "banner" else None
     navigation = content.public_queryset("web", "ru").filter(page__kind="page")
     return render(request, "commerce/store.html", {
-        "products": result["items"], "q": request.GET.get("q", "")[:100], "navigation": navigation[:12],
+        "products": result["items"], "q": query, "category": category, "navigation": navigation[:12],
+        "categories": options["categories"], "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
+        "browse": browse,
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer else "",
         "buyer_addresses": account.address_queryset(request.user) if buyer else [],
         "published_word_campaign": word_campaign.published(), "repeat_draft": draft,

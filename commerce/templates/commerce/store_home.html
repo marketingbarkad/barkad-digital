@@ -1,0 +1,63 @@
+{% load static %}
+{% if not browse %}
+<section class="store-hero">
+  <div class="store-hero-copy">
+    <p class="store-eyebrow">Продукты BARKAD с доставкой по Бишкеку</p>
+    {% if featured_banner %}
+      <h1>{{ featured_banner.title }}</h1>
+      <p>{{ featured_banner.body }}</p>
+      <a class="button store-hero-button" href="{{ featured_banner.href }}">{{ featured_banner.button_label }}</a>
+    {% else %}
+      <h1>Домашний вкус с доставкой</h1>
+      <p>Манты, пельмени, вареники и тесто для тех дней, когда хочется домашнего и сытного.</p>
+      <a class="button store-hero-button" href="#catalog">Смотреть каталог</a>
+    {% endif %}
+  </div>
+  <div class="store-hero-photo">
+    {% if featured_banner.image %}
+      <img src="{{ featured_banner.image.url }}" alt="{{ featured_banner.image.alt }}" width="{{ featured_banner.image.width }}" height="{{ featured_banner.image.height }}" fetchpriority="high">
+    {% else %}
+      <img src="{% static 'commerce/home-dinner.webp' %}" alt="Манты с зеленью на керамической тарелке" width="1200" height="800" fetchpriority="high">
+    {% endif %}
+  </div>
+</section>
+{% else %}<h1 class="store-browse-title">Каталог Barkad</h1>{% endif %}
+
+{% if categories %}
+<section class="store-categories" aria-labelledby="category-title">
+  <h2 id="category-title">Категории</h2>
+  <ul>
+    <li><a href="{% url 'storefront' %}{% if q %}?q={{ q|urlencode }}{% endif %}#catalog"{% if not category %} aria-current="true"{% endif %}>Все товары</a></li>
+    {% for name in categories %}
+    <li><a href="{% url 'storefront' %}?category={{ name|urlencode }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if category == name %} aria-current="true"{% endif %}>{{ name }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% for block in home_blocks %}
+  {% if block.type == 'collection' %}
+  <section class="store-curation" aria-labelledby="home-{{ block.id }}">
+    <h2 id="home-{{ block.id }}">{{ block.title }}</h2>
+    {% if block.body %}<p>{{ block.body }}</p>{% endif %}
+    <div class="products">
+      {% for item in block.products %}{% include "commerce/store_product.html" with compact=True %}{% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <section class="store-promo"{% if block.image %} data-with-image{% endif %}>
+    <div>
+      <h2>{{ block.title }}</h2>
+      {% if block.body %}<p>{{ block.body }}</p>{% endif %}
+      <a class="button" href="{{ block.href }}">{{ block.button_label }}</a>
+    </div>
+    {% if block.image %}<img src="{{ block.image.url }}" alt="{{ block.image.alt }}" width="{{ block.image.width }}" height="{{ block.image.height }}" loading="lazy">{% endif %}
+  </section>
+  {% endif %}
+{% endfor %}
+{% if published_word_campaign and not browse %}
+<section class="store-promo store-rewards">
+  <div><h2>{{ published_word_campaign.title }}</h2><p>Собирайте буквы за подходящие покупки. За полное слово — корзина продукции BARKAD.</p></div>
+  <a class="button" href="{% url 'word_campaign_store' %}">Условия акции</a>
+</section>
+{% endif %}

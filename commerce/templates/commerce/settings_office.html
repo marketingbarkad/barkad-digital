@@ -3,6 +3,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Настройки системы</h1>
+  {% if perms.commerce.publish_contentpage %}<p><a href="{% url 'homepage_office' %}">Главные экраны</a></p>{% endif %}
   {% if perms.commerce.manage_nikita %}<p><a href="{% url 'integration_settings' %}">Интеграции</a></p>{% endif %}
   {% if perms.commerce.manage_delivery_zones %}<p><a href="{% url 'delivery_zone_office' %}">Зоны доставки</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'settings_office' %}">Обновить страницу</a></p>{% endif %}

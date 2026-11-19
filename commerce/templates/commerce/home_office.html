@@ -1,0 +1,44 @@
+{% extends "commerce/base.html" %}
+{% block title %}Главные экраны · Back Office{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'content_office' %}">Контент и сайт</a></p>
+  <h1>Главные экраны</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+  <form method="get" class="filters">
+    <label>Язык <select name="language">
+      {% for code, label in languages %}<option value="{{ code }}"{% if code == language %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <button>Открыть</button>
+  </form>
+  <div class="store-layout">
+    <section>
+      <h2>Размещения</h2>
+      <p>Создайте и опубликуйте баннер в разделе «Контент и сайт». Здесь выберите, где и когда он появится.</p>
+      <details class="work-item"><summary>Добавить размещение баннера</summary>
+        {% include "commerce/home_block_form.html" with kind="banner" row=None %}
+      </details>
+      <details class="work-item"><summary>Добавить подборку товаров</summary>
+        {% include "commerce/home_block_form.html" with kind="collection" row=None %}
+      </details>
+      {% for row in rows %}
+      <details class="work-item">
+        <summary><strong>{% if row.banner_id %}{{ row.banner.title }}{% else %}{{ row.title }}{% endif %}</strong> · {{ row.get_kind_display }} · {{ row.rank }}{% if not row.enabled %} · скрыт{% endif %}</summary>
+        <p>Версия {{ row.version }} · {{ row.updated_at|date:"d.m.Y H:i" }}</p>
+        {% include "commerce/home_block_form.html" with kind=row.kind %}
+      </details>
+      {% endfor %}
+    </section>
+    <aside class="work-item">
+      <h2>Сейчас на главной</h2>
+      {% for label, items in previews %}
+      <h3>{{ label }}</h3>
+      <ol>{% for block in items %}
+        <li>{{ block.title }}{% if block.products %} · {{ block.products|length }} товар(ов){% endif %}</li>
+      {% empty %}<li>Дополнительные блоки скрыты.</li>{% endfor %}</ol>
+      {% endfor %}
+    </aside>
+  </div>
+</main>
+{% endblock %}

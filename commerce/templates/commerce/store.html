@@ -2,36 +2,24 @@
 {% load static %}
 {% block content %}
 <main class="bound" id="storefront" data-buyer-phone="{{ buyer_phone }}">
-  <section class="intro">
-    <h1>Продукция Barkad</h1>
-    <p>Выберите продукты и оформите доставку по Бишкеку.</p>
-    <a class="button" href="#catalog">Смотреть каталог</a>
-    {% if published_word_campaign %}<p><a href="{% url 'word_campaign_store' %}">{{ published_word_campaign.title }}</a></p>{% endif %}
-  </section>
+  {% include "commerce/store_home.html" %}
   <div class="store-layout">
     <section id="catalog" aria-labelledby="catalog-title">
-      <h2 id="catalog-title">Каталог</h2>
-      <form class="search" method="get" action="/">
+      <h2 id="catalog-title">{% if category %}{{ category }}{% else %}Каталог{% endif %}</h2>
+      <form class="search" method="get" action="{% url 'storefront' %}#catalog">
+        {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
         <label for="search">Название или артикул</label>
         <div class="inline"><input id="search" name="q" value="{{ q }}" maxlength="100"><button>Найти</button></div>
       </form>
       <div class="products">
         {% for item in products %}
-        <article class="product">
-          {% if item.image %}<img class="product-image" src="{{ item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy">{% endif %}
-          <p class="category">{{ item.category }}</p>
-          <h3><a href="{% url 'product_page' item.id %}">{{ item.name }}</a></h3>
-          {% if item.description %}<p>{{ item.description }}</p>{% endif %}
-          <p><strong><span data-minor="{{ item.unit_price_minor }}"></span></strong> / {{ item.unit }}</p>
-          <p>{{ item.available }} {{ item.unit }} доступно</p>
-          <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" {% if not item.available %}disabled{% endif %}>В корзину</button>
-        </article>
+        {% include "commerce/store_product.html" %}
         {% empty %}
         <p>Товары не найдены.</p>
         {% endfor %}
       </div>
     </section>
-    <aside class="checkout" aria-labelledby="basket-title">
+    <aside class="checkout store-checkout" aria-labelledby="basket-title">
       <h2 id="basket-title">Корзина</h2>
       <p id="buyer-account" {% if not buyer_phone %}hidden{% endif %}><a href="{% url 'buyer_account' %}">Кабинет покупателя</a></p>
       <ul id="basket"></ul>
@@ -67,6 +55,7 @@
       {% if repeat_draft %}<ul id="repeat-items" aria-label="Изменения в повторном заказе"></ul>{% endif %}
     </aside>
   </div>
+  <a class="button store-cart-shortcut" href="#basket-title" id="cart-shortcut"><span>Корзина</span><span id="cart-count"></span></a>
   {% if repeat_draft %}{{ repeat_draft|json_script:"repeat-draft" }}{% endif %}
 </main>
 {% endblock %}

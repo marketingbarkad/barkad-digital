@@ -1,0 +1,11 @@
+<article class="product">
+  {% if item.image %}
+  <a class="product-photo" href="{% url 'product_page' item.id %}" tabindex="-1"><img class="product-image" src="{{ item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy"></a>
+  {% endif %}
+  <p class="category">{{ item.category }}</p>
+  <h3><a href="{% url 'product_page' item.id %}">{{ item.name }}</a></h3>
+  {% if item.description and not compact %}<p class="product-description">{{ item.description }}</p>{% endif %}
+  <p class="product-price"><strong><span data-minor="{{ item.unit_price_minor }}"></span></strong> <span>/ {{ item.unit }}</span></p>
+  <p class="product-stock{% if not item.available %} product-stock-out{% endif %}">{% if item.available %}В наличии · {{ item.available }} {{ item.unit }}{% else %}Временно нет{% endif %}</p>
+  <button type="button" class="product-add" data-sku="{{ item.sku }}" data-name="{{ item.name }}" {% if not item.available %}disabled{% endif %}>В корзину</button>
+</article>

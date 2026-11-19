@@ -73,6 +73,11 @@ async function loadPaymentMethods() {
 }
 
 function renderBasket() {
+  const count = document.querySelector('#cart-count');
+  if (count) {
+    const quantity = Array.from(items.values()).reduce((total, item) => total + item.quantity, 0);
+    count.textContent = quantity ? String(quantity) : '';
+  }
   basket.replaceChildren();
   for (const [sku, { name, quantity, step }] of items) {
     const row = document.createElement('li');

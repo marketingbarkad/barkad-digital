@@ -425,6 +425,42 @@ class WebsiteMenuItem(Identified):
         )]
 
 
+class HomeBlock(Identified):
+    class Kind(models.TextChoices):
+        BANNER = "banner", "Баннер"
+        COLLECTION = "collection", "Подборка товаров"
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    language = models.CharField(max_length=2, choices=ContentPage.Language.choices)
+    rank = models.PositiveSmallIntegerField(default=10)
+    website = models.BooleanField(default=True)
+    mobile = models.BooleanField(default=False)
+    enabled = models.BooleanField(default=False)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    banner = models.ForeignKey(ContentPage, null=True, blank=True, on_delete=models.PROTECT)
+    target = models.CharField(max_length=12, blank=True)
+    button_label = models.CharField(max_length=45, blank=True)
+    title = models.CharField(max_length=140, blank=True)
+    body = models.CharField(max_length=280, blank=True)
+    product_ids = models.JSONField(default=list, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["language", "enabled", "rank"])]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(website=True) | models.Q(mobile=True),
+                                   name="homepage_block_has_channel"),
+            models.CheckConstraint(
+                condition=(models.Q(starts_at__isnull=True) | models.Q(ends_at__isnull=True)
+                           | models.Q(ends_at__gt=models.F("starts_at"))),
+                name="homepage_block_valid_schedule",
+            ),
+        ]
+
+
 class ContentRevision(Identified):
     page = models.ForeignKey(ContentPage, related_name="revisions", on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
