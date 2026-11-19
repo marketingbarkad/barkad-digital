@@ -32,6 +32,11 @@ async function run() {
     await page.getByRole('link', { name: id, exact: true }).click();
     await page.getByText(/учебный адрес/).waitFor();
     await page.getByRole('link', { name: 'Вернуться в кабинет' }).click();
+    await page.getByRole('link', { name: id, exact: true }).click();
+    await page.getByRole('link', { name: 'Повторить заказ' }).click();
+    await status.filter({ hasText: 'Корзина обновлена' }).waitFor();
+    assert.equal(await page.locator('#basket li').count(), 1);
+    await page.getByRole('link', { name: 'Кабинет покупателя' }).click();
     await page.getByRole('button', { name: 'Выйти' }).click();
     assert.deepEqual(errors, []);
     await page.goto(base + '/office/');
