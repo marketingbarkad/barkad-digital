@@ -3,7 +3,43 @@
 {% block title %}Back Office · Barkad Digital{% endblock %}
 {% block content %}
 <main class="bound office" id="office" data-role="{{ role }}">
-  <h1>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h1>
+  <h1>Главная панель</h1>
+  <form method="get" class="filters" aria-label="Период и канал">
+    <label>С <input name="start" type="date" value="{{ overview.period.start }}" required></label>
+    <label>По <input name="end" type="date" value="{{ overview.period.end }}" required></label>
+    <label>Канал
+      <select name="channel">
+        <option value="all" {% if overview.period.channel == 'all' %}selected{% endif %}>Все</option>
+        <option value="b2c" {% if overview.period.channel == 'b2c' %}selected{% endif %}>Розница</option>
+        <option value="b2b" {% if overview.period.channel == 'b2b' %}selected{% endif %}>Опт</option>
+      </select>
+    </label>
+    <button>Применить</button>
+  </form>
+  <section class="work-item" aria-label="Показатели">
+    {% if overview.source == 'digital_orders' %}
+    <p>Заказов за период · <strong>{{ overview.metrics.orders }}</strong></p>
+    <p>Сумма заказов · <strong data-minor="{{ overview.metrics.ordered_total_minor }}">{{ overview.metrics.ordered_total_minor }} тыйын</strong></p>
+    <p>Учётная выручка недоступна.</p>
+    <p><a href="/api/v1/office/orders.csv?{{ export_query }}">Скачать CSV</a></p>
+    {% elif overview.source == 'picking_tasks' %}
+    <p>Заданий по заказам периода · <strong>{{ overview.metrics.picking_tasks }}</strong></p>
+    {% else %}
+    <p>Доставок по заказам периода · <strong>{{ overview.metrics.deliveries }}</strong></p>
+    {% endif %}
+    <ul>
+      {% for state, count in overview.states.items %}
+      <li><span data-state="{{ state }}">{{ state }}</span> · {{ count }}
+        {% if overview.registry_url %}<a href="#work-items" data-filter="{{ state }}">Открыть в реестре</a>{% endif %}
+      </li>
+      {% empty %}<li>За период нет записей.</li>{% endfor %}
+    </ul>
+    <small>Период определяется по дате создания заказа, время Бишкека.</small>
+  </section>
+  {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<p><a href="{% url 'content_office' %}">Контент и сайт</a></p>{% endif %}
+  <div id="office-filter" data-query="{{ export_query }}"></div>
+  {% if role != 'director' %}
+  <h2>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h2>
   {% if role == 'logist' %}
   <form id="assignment" class="checkout">
     <label for="order-id">Номер заказа из реестра продаж</label>
@@ -21,6 +57,7 @@
   <button type="button" id="refresh">Обновить</button>
   <div id="work-items"></div>
   <button type="button" id="next-page" hidden>Следующая страница</button>
+  {% endif %}
   {% endif %}
   <p id="office-status" role="status" aria-live="polite"></p>
   <p><a href="{% url 'admin:index' %}">Справочники и журнал обмена</a></p>

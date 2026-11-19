@@ -1,0 +1,14 @@
+{% extends "commerce/base.html" %}
+{% block title %}{{ page.title }} · Barkad Digital{% endblock %}
+{% block metadata %}
+<meta name="description" content="{{ page.seo_description }}">
+{% if not page.indexable %}<meta name="robots" content="noindex">{% endif %}
+{% endblock %}
+{% block content %}
+<main class="bound office">
+  <article class="company-copy">
+    <h1>{{ page.title }}</h1>
+    {{ page.body|linebreaks }}
+  </article>
+</main>
+{% endblock %}

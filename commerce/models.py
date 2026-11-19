@@ -44,6 +44,7 @@ class StaffProfile(models.Model):
         LOGIST = "logist", "Логист"
         COURIER = "courier", "Курьер"
         EXPEDITER = "expediter", "Экспедитор"
+        DIRECTOR = "director", "Руководитель"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="staff_profile")
     role = models.CharField(max_length=24, choices=Role.choices)
@@ -176,3 +177,49 @@ class PhoneChallenge(Identified):
     window_started_at = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
     used = models.BooleanField(default=False)
+
+
+class ContentPage(Identified):
+    class Language(models.TextChoices):
+        RUSSIAN = "ru", "Русский"
+        KYRGYZ = "ky", "Кыргызча"
+
+    class Kind(models.TextChoices):
+        PAGE = "page", "Страница"
+        BANNER = "banner", "Баннер"
+        NEWS = "news", "Новость"
+        RECIPE = "recipe", "Рецепт"
+
+    slug = models.SlugField(max_length=80)
+    language = models.CharField(max_length=2, choices=Language.choices)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    title = models.CharField(max_length=160)
+    body = models.TextField()
+    seo_description = models.CharField(max_length=300, blank=True)
+    indexable = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        permissions = [("publish_contentpage", "Can publish and withdraw content")]
+        constraints = [models.UniqueConstraint(fields=["language", "slug"], name="unique_content_path")]
+
+
+class ContentRevision(Identified):
+    page = models.ForeignKey(ContentPage, related_name="revisions", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    action = models.CharField(max_length=12)
+    reason = models.CharField(max_length=400, blank=True)
+    title = models.CharField(max_length=160)
+    body = models.TextField()
+    seo_description = models.CharField(max_length=300, blank=True)
+    indexable = models.BooleanField(default=True)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    website = models.BooleanField(default=False)
+    mobile = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["page", "version"], name="unique_publication_version")]

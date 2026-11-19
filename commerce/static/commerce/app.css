@@ -32,4 +32,11 @@ button:disabled { cursor: default; color: #624e49; background: #f0e6e2; }
 .office { padding-block: 2.5rem; }
 .work-item { margin-block: .8rem; }
 .footer { margin-top: 3rem; padding-block: 1.6rem; border-top: 1px solid var(--line); color: #67433d; }
+.header-inner, nav { flex-wrap: wrap; }
+.filters { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); align-items: end; }
+.filters button { min-height: 2.75rem; }
+.company-copy { max-width: 44rem; overflow-wrap: anywhere; }
+textarea { width: 100%; display: block; resize: vertical; font: inherit; padding: .65rem; border: 1px solid #9f8983; border-radius: .5rem; }
+.check { display: flex; align-items: center; gap: .55rem; }
+.check input { width: auto; }
 @media (max-width: 48rem) { .store-layout { grid-template-columns: 1fr; } }

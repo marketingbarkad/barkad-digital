@@ -1,10 +1,11 @@
 {% load static %}
 <!doctype html>
-<html lang="ru">
+<html lang="{{ language|default:'ru' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Barkad Digital{% endblock %}</title>
+  {% block metadata %}{% endblock %}
   <link rel="stylesheet" href="{% static 'commerce/app.css' %}">
 </head>
 <body>
@@ -13,6 +14,9 @@
     <a class="wordmark" href="{% url 'storefront' %}">BARKAD</a>
     <nav aria-label="Основная навигация">
       <a href="{% url 'storefront' %}#catalog">Каталог</a>
+      {% for item in navigation %}
+      <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>
+      {% endfor %}
       <a href="{% url 'office' %}">Back Office</a>
     </nav>
   </div>

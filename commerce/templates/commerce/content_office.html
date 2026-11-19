@@ -1,0 +1,80 @@
+{% extends "commerce/base.html" %}
+{% block title %}Контент и сайт · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Контент и сайт</h1>
+  {% if errors %}<p role="alert">{{ errors }}</p>{% endif %}
+  <div class="store-layout cms-layout">
+    <section aria-label="Редактирование и публикация">
+      {% if can_edit %}
+      <form method="post" class="work-item">
+        {% csrf_token %}
+        <h2>{% if selected %}Редактирование черновика{% else %}Новый черновик{% endif %}</h2>
+        <input type="hidden" name="action" value="draft">
+        {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}">{% endif %}
+        <input type="hidden" name="version" value="{{ selected.version }}">
+        <label>Адрес <input name="slug" value="{{ draft.slug }}" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required {% if selected %}readonly{% endif %}></label>
+        {% if selected %}
+        <p>{{ selected.get_language_display }} · {{ selected.get_kind_display }}</p>
+        <input type="hidden" name="language" value="{{ selected.language }}">
+        <input type="hidden" name="kind" value="{{ selected.kind }}">
+        {% else %}
+        <label>Язык <select name="language">
+          {% for value, label in languages %}<option value="{{ value }}" {% if draft.language == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+        <label>Тип <select name="kind">
+          {% for value, label in kinds %}<option value="{{ value }}" {% if draft.kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+        {% endif %}
+        <label>Заголовок <input name="title" value="{{ draft.title }}" maxlength="160" required></label>
+        <label>Текст <textarea name="body" rows="8" maxlength="10000" required>{{ draft.body }}</textarea></label>
+        <label>SEO-описание <input name="seo_description" value="{{ draft.seo_description }}" maxlength="300"></label>
+        <label class="check"><input type="checkbox" name="indexable" {% if draft.indexable %}checked{% endif %}> Включать в карту сайта</label>
+        <button>Сохранить черновик</button>
+      </form>
+      {% endif %}
+      {% if selected %}
+      <section class="work-item">
+        <h2>Предпросмотр черновика · версия {{ selected.version }}</h2>
+        <h3>{{ draft.title }}</h3>
+        {{ draft.body|linebreaks }}
+      </section>
+      {% if can_publish %}
+      <form method="post" class="work-item">
+        {% csrf_token %}
+        <input type="hidden" name="id" value="{{ selected.pk }}">
+        <input type="hidden" name="version" value="{{ selected.version }}">
+        <h2>Публикация</h2>
+        <label class="check"><input type="checkbox" name="channels" value="web"> Сайт</label>
+        <label class="check"><input type="checkbox" name="channels" value="mobile"> Приложение</label>
+        <label>Начало <input name="starts_at" placeholder="2026-11-19T14:00:00+06:00"></label>
+        <label>Окончание <input name="ends_at" placeholder="2026-11-19T18:00:00+06:00"></label>
+        <small>Пустое начало означает немедленную публикацию. Для расписания укажите смещение часового пояса.</small>
+        <label>Причина <input name="reason" maxlength="400"></label>
+        <div class="inline">
+          <button name="action" value="publish">Опубликовать</button>
+          <button name="action" value="withdraw">Снять публикацию</button>
+        </div>
+      </form>
+      {% endif %}
+      <section class="work-item">
+        <h2>История публикаций</h2>
+        <ol>
+          {% for row in history %}<li>{{ row.created_at|date:"d.m.Y H:i" }} · {{ row.actor.username }} · версия {{ row.version }} · {% if row.action == 'publish' %}публикация{% else %}снятие{% endif %} {{ row.reason }}</li>
+          {% empty %}<li>Публикаций пока нет.</li>{% endfor %}
+        </ol>
+      </section>
+      {% endif %}
+    </section>
+    <aside class="work-item">
+      <h2>Страницы и блоки</h2>
+      {% if can_edit %}<p><a href="{% url 'content_office' %}">Новый черновик</a></p>{% endif %}
+      <ul>
+        {% for row in pages %}<li><a href="?page={{ row.pk }}">{{ row.title }} · {{ row.language }}</a></li>
+        {% empty %}<li>Контента пока нет.</li>{% endfor %}
+      </ul>
+    </aside>
+  </div>
+</main>
+{% endblock %}

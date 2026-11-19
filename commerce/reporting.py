@@ -1,0 +1,121 @@
+import csv
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from django.db.models import Count, Sum
+from django.http import HttpResponse
+from django.utils import timezone
+
+from .access import staff_role
+from .contracts import Problem, bad_input
+from .fulfillment import require_role
+from .models import Delivery, Order, Picking
+
+
+BISHKEK = ZoneInfo("Asia/Bishkek")
+REPORT_ROLES = {"manager", "warehouse", "logist", "director"}
+WORKFLOW_STATES = frozenset({"accepted", "confirmed", "in_progress", "fulfilled", "exception", "cancelled"})
+
+
+def date_field(params, key, default):
+    value = params.get(key)
+    if not value:
+        return default
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise bad_input(key) from None
+    if parsed.isoformat() != value or not 2000 <= parsed.year <= 2100:
+        raise bad_input(key)
+    return parsed
+
+
+@dataclass(frozen=True)
+class Period:
+    start: date
+    end: date
+    channel: str
+
+    @classmethod
+    def read(cls, params, *, default_today=True):
+        today = timezone.localdate(timezone=BISHKEK)
+        start = date_field(params, "start", today if default_today else None)
+        end = date_field(params, "end", today if default_today else None)
+        if (start is None) != (end is None) or start and (start > end or (end - start).days > 365):
+            raise bad_input("end")
+        channel = params.get("channel", "all")
+        if channel not in {"all", "b2c", "b2b"}:
+            raise bad_input("channel")
+        return cls(start, end, channel)
+
+    def filter(self, queryset, prefix=""):
+        if self.start is not None:
+            start_at = datetime.combine(self.start, time.min, BISHKEK)
+            end_at = datetime.combine(self.end + timedelta(days=1), time.min, BISHKEK)
+            queryset = queryset.filter(**{prefix + "created_at__gte": start_at, prefix + "created_at__lt": end_at})
+        if self.channel != "all":
+            queryset = queryset.filter(**{prefix + "site__isnull": self.channel == "b2c"})
+        return queryset
+
+    def params(self):
+        return {"start": self.start.isoformat(), "end": self.end.isoformat(), "channel": self.channel}
+
+
+def registry_filter(queryset, params):
+    queryset = Period.read(params, default_today=False).filter(queryset)
+    status = params.get("status")
+    if status:
+        if status not in WORKFLOW_STATES:
+            raise bad_input("status")
+        queryset = queryset.filter(status=status)
+    return queryset
+
+
+def dashboard(user, params):
+    require_role(user, *REPORT_ROLES)
+    role = staff_role(user)
+    period = Period.read(params)
+    if role in {"manager", "director"}:
+        rows = period.filter(Order.objects.all())
+        metrics = rows.aggregate(orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0))
+        source = "digital_orders"
+    elif role == "warehouse":
+        rows = period.filter(Picking.objects.all(), "order__")
+        metrics = {"picking_tasks": rows.count()}
+        source = "picking_tasks"
+    else:
+        rows = period.filter(Delivery.objects.all(), "order__")
+        metrics = {"deliveries": rows.count()}
+        source = "deliveries"
+    result = {
+        "source": source, "period": period.params(), "time_zone": str(BISHKEK),
+        "as_of": timezone.now().isoformat(), "metrics": metrics,
+        "states": dict(rows.order_by().values_list("status").annotate(total=Count("pk"))),
+    }
+    if source == "digital_orders":
+        result["accounting_revenue_minor"] = None
+        result["export_query"] = urlencode(period.params())
+        if role == "manager":
+            result["registry_url"] = "/api/v1/orders?" + result["export_query"]
+    return result
+
+
+def export_orders(user, params):
+    require_role(user, "manager", "director")
+    rows = registry_filter(Order.objects.all(), Period.read(params).params() | {"status": params.get("status")})
+    dataset = list(rows.order_by("created_at", "pk").values_list(
+        "pk", "created_at", "site_id", "status", "total_minor")[:10001])
+    if len(dataset) > 10000:
+        raise Problem("export_too_large", "Сузьте период выгрузки.", 422)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="barkad-orders.csv"'
+    response["Cache-Control"] = "no-store"
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(["order_id", "created_at", "channel", "state", "ordered_minor", "currency"])
+    for order_id, created_at, site_id, status, total in dataset:
+        writer.writerow([order_id, created_at.astimezone(BISHKEK).isoformat(), "b2b" if site_id else "b2c",
+                         status if status in WORKFLOW_STATES else "unknown", total, "KGS"])
+    return response

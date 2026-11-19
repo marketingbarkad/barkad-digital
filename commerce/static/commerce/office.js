@@ -4,8 +4,10 @@ const role = document.querySelector('#office').dataset.role;
 const output = document.querySelector('#office-status');
 const items = document.querySelector('#work-items');
 const next = document.querySelector('#next-page');
+const filters = new URLSearchParams(document.querySelector('#office-filter')?.dataset.query || '');
 let nextOffset;
 let busy = false;
+let stateFilter = '';
 
 async function act(run) {
   if (busy) return;
@@ -43,10 +45,26 @@ function action(article, label, path, data) {
 
 const managerLabels = { accepted: 'Принят', confirmed: 'Подтверждён', in_progress: 'В работе',
   fulfilled: 'Выполнен', exception: 'Исключение' };
+const operationLabels = { pending: 'Ожидает сборки', working: 'В работе', ready: 'Готово',
+  handed_off: 'Передано', discrepancy: 'Расхождение', assigned: 'Назначено', collected: 'Получено',
+  in_transit: 'В пути', delivered: 'Доставлено', failed: 'Неудачная доставка', partial: 'Частично принято' };
+for (const amount of document.querySelectorAll('[data-minor]')) amount.textContent = som(Number(amount.dataset.minor));
+for (const label of document.querySelectorAll('[data-state]')) {
+  label.textContent = managerLabels[label.dataset.state] || operationLabels[label.dataset.state] || label.dataset.state;
+}
+for (const link of document.querySelectorAll('[data-filter]')) {
+  link.addEventListener('click', () => {
+    stateFilter = link.dataset.filter;
+    act(refresh);
+  });
+}
 
 async function refresh(offset = 0) {
   const path = role === 'manager' ? '/orders' : '/picking-tasks';
-  const data = await request(path + '?offset=' + offset);
+  const params = role === 'manager' ? new URLSearchParams(filters) : new URLSearchParams();
+  params.set('offset', offset);
+  if (stateFilter) params.set('status', stateFilter);
+  const data = await request(path + '?' + params);
   if (offset === 0) items.replaceChildren();
   nextOffset = data.next_offset;
   next.hidden = nextOffset === null;
@@ -87,8 +105,11 @@ if (role === 'logist') {
       output.textContent = 'Доставка назначена. Номер ' + delivery.id;
     });
   });
-} else {
-  document.querySelector('#refresh').addEventListener('click', () => act(refresh));
+} else if (items) {
+  document.querySelector('#refresh').addEventListener('click', () => {
+    stateFilter = '';
+    act(refresh);
+  });
   next.addEventListener('click', () => act(() => refresh(nextOffset)));
   act(refresh);
 }

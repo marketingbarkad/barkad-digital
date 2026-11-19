@@ -5,13 +5,13 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, claims, fulfillment, sales
-from .contracts import Problem, bad_input, text_field
-from .models import ApiSession, Outbox, Picking
+from . import access, claims, content, fulfillment, reporting, sales
+from .contracts import Problem, bad_input, missing, text_field
+from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
 
 def error_response(problem):
@@ -66,6 +66,8 @@ def api(method, *, public=False, exchange=False):
                     if not isinstance(data, dict):
                         raise bad_input("body")
                 result = view(request, user, data, *args, **kwargs)
+                if isinstance(result, HttpResponse):
+                    return result
                 body, status = result if isinstance(result, tuple) else (result, 200)
                 response = JsonResponse(body, status=status)
                 response["Cache-Control"] = "no-store"
@@ -156,7 +158,49 @@ def checkout(request, user, data):
 @api("GET")
 def orders(request, user, data):
     queryset = sales.visible_orders(user).prefetch_related("lines").order_by("-created_at", "pk")
+    queryset = reporting.registry_filter(queryset, request.GET)
     return listing(request, queryset, sales.order_view)
+
+
+@api("GET")
+def dashboard(request, user, data):
+    return reporting.dashboard(user, request.GET)
+
+
+@api("GET")
+def orders_export(request, user, data):
+    return reporting.export_orders(user, request.GET)
+
+
+@api("GET", public=True)
+def public_content(request, user, data):
+    channel = content.query_code(request.GET, "channel", content.CHANNELS, "web")
+    language = content.query_code(request.GET, "language", ContentPage.Language.values, "ru")
+    return listing(request, content.public_queryset(channel, language), content.public_view)
+
+
+@api("POST")
+def content_draft(request, user, data, page_id=None):
+    return content.save_draft(user, data, page_id)
+
+
+@api("POST")
+def content_publish(request, user, data, page_id):
+    return content.publish(user, page_id, data)
+
+
+@api("POST")
+def content_withdraw(request, user, data, page_id):
+    return content.publish(user, page_id, data, withdraw=True)
+
+
+@api("GET")
+def content_revisions(request, user, data, page_id):
+    content.require_permission(user, "publish")
+    if not ContentPage.objects.filter(pk=page_id).exists():
+        raise missing()
+    queryset = ContentRevision.objects.filter(page_id=page_id).select_related("actor").order_by("-version")
+    return listing(request, queryset, content.revision_view)
 
 
 def order_collection(request):
