@@ -19,6 +19,9 @@ async function run() {
     await page.getByLabel('Код подтверждения').fill((await status.textContent()).match(/\d{6}/)[0]);
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     await page.getByLabel('Адрес доставки').fill('Бишкек, учебная проверка');
+    const before = await page.request.get(base + '/api/v1/me/referrals');
+    assert.equal(before.status(), 200);
+    const balanceBefore = (await before.json()).balance_minor;
     const bonus = page.getByLabel('Списать бонусов, сом');
     await bonus.waitFor({ timeout: 3000 });
     await bonus.fill('1.00');
@@ -32,7 +35,11 @@ async function run() {
     await status.filter({ hasText: 'Заказ принят' }).waitFor();
     await page.getByRole('link', { name: 'Кабинет покупателя' }).click();
     await page.getByRole('link', { name: 'Пригласить друга и мои бонусы' }).click();
-    await page.getByText('Оплата заказа', { exact: false }).waitFor();
+    const latest = page.locator('li').filter({ hasText: 'Оплата заказа' }).first();
+    await latest.locator('[data-minor="-100"]').waitFor();
+    const after = await page.request.get(base + '/api/v1/me/referrals');
+    assert.equal(after.status(), 200);
+    assert.equal((await after.json()).balance_minor, balanceBefore - 100);
     assert.deepEqual(errors, []);
     console.log('PASS: browser submits a bonus-funded quote and displays the wallet entry');
   } finally {

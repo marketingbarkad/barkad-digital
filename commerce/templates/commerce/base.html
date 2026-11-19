@@ -20,7 +20,11 @@
         <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>
         {% endfor %}
       {% endif %}
+      {% if request.resolver_match.url_name == 'storefront' %}
+      <a href="#basket-title">{% if language == 'ky' %}Себет{% else %}Корзина{% endif %}</a>
+      {% else %}
       <a href="{% url 'office' %}">Back Office</a>
+      {% endif %}
     </nav>
   </div>
   <div class="bound">
@@ -37,6 +41,7 @@
 <footer class="bound footer">{{ site_options.display_name|default:"Barkad Digital" }} · Бишкек
   {% if site_options.support_email %} · <a href="mailto:{{ site_options.support_email }}">{{ site_options.support_email }}</a>{% endif %}
   {% if site_options.support_phone %} · <a href="tel:{{ site_options.support_phone }}">{{ site_options.support_phone }}</a>{% endif %}
+  {% if request.resolver_match.url_name == 'storefront' %} · <a href="{% url 'office' %}">Back Office</a>{% endif %}
   {% include "commerce/navigation_links.html" with items=website_menu.footer label="Ссылки в подвале" %}
 </footer>
 {% block scripts %}{% endblock %}

@@ -56,7 +56,7 @@
       {% if repeat_draft %}<ul id="repeat-items" aria-label="Изменения в повторном заказе"></ul>{% endif %}
     </aside>
   </div>
-  <a class="button store-cart-shortcut" href="#basket-title" id="cart-shortcut"><span>Корзина</span><span id="cart-count"></span></a>
+  <a class="button store-cart-shortcut" href="#basket-title" id="cart-shortcut" hidden><span>Корзина</span><span id="cart-count"></span></a>
   {% if repeat_draft %}{{ repeat_draft|json_script:"repeat-draft" }}{% endif %}
 </main>
 {% endblock %}

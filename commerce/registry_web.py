@@ -236,9 +236,9 @@ def clients(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def settings_page(request):
-    if (request.method == "GET" and (
-            request.user.has_perm("commerce.manage_nikita") or request.user.has_perm("commerce.manage_delivery_zones"))
-            and not request.user.has_perm("commerce.manage_publicsettings")):
+    sections = ("commerce.manage_nikita", "commerce.manage_delivery_zones", "commerce.publish_contentpage")
+    if (request.method == "GET" and not request.user.has_perm("commerce.manage_publicsettings")
+            and any(request.user.has_perm(permission) for permission in sections)):
         return render(request, "commerce/settings_office.html")
     rows, options = [], {}
     version = 1

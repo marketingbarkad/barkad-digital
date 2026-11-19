@@ -60,15 +60,15 @@ textarea { width: 100%; display: block; resize: vertical; font: inherit; padding
 #storefront { padding-top: clamp(1.2rem, 4vw, 3rem); }
 .store-hero {
   display: grid;
-  grid-template-columns: minmax(0, .87fr) minmax(0, 1.13fr);
+  grid-template-columns: minmax(0, .98fr) minmax(0, 1.02fr);
   align-items: stretch;
   overflow: hidden;
   border: 1px solid #ecdac9;
   border-radius: 1.6rem;
   background: #f8ebdd;
 }
-.store-hero-copy { padding: clamp(1.35rem, 4vw, 3.65rem); align-self: center; overflow-wrap: anywhere; }
-.store-hero h1 { max-width: 12ch; font-size: clamp(2.65rem, 5.7vw, 4.75rem); line-height: 1.02; }
+.store-hero-copy { padding: clamp(1.35rem, 3.6vw, 2.85rem); align-self: center; overflow-wrap: anywhere; }
+.store-hero h1 { font-size: clamp(2.35rem, 4.5vw, 4.15rem); line-height: 1.04; text-wrap: balance; }
 .store-hero-copy > p:not(.store-eyebrow) { max-width: 34ch; font-size: clamp(1rem, 2vw, 1.18rem); }
 .store-eyebrow { color: #7e3b35; font-size: .84rem; font-weight: 700; margin-bottom: 1.25rem; }
 .store-hero-button { padding: .8rem 1.15rem; }
