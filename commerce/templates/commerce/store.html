@@ -48,6 +48,11 @@
       <form id="order-form" {% if not buyer_phone %}hidden{% endif %}>
         <label for="promo-code">Промокод</label>
         <input id="promo-code" maxlength="40">
+        <div id="bonus-field" hidden>
+          <p id="bonus-balance"></p>
+          <label for="bonus-amount">Списать бонусов, сом</label>
+          <input id="bonus-amount" inputmode="decimal" maxlength="12">
+        </div>
         <label for="address">Адрес доставки</label>
         <input id="address" maxlength="400" required>
         <label id="interval-field" hidden>Интервал доставки <select id="delivery-window"></select></label>

@@ -560,15 +560,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             Text(paymentMethod == 'gopay'
                 ? 'GoPay · тестовая оплата'
                 : 'Оплата при получении'),
-            TextButton(
-              onPressed: busy || pending != null ? null : choosePayment,
-              child: const Text('Способ оплаты'),
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: busy || pending != null ? null : choosePayment,
+                  child: const Text('Способ оплаты'),
+                ),
+                if (widget.site == null)
+                  TextButton(
+                    onPressed:
+                        busy || pending != null ? null : showBonusBalance,
+                    child: const Text('Использовать бонусы'),
+                  ),
+              ],
             ),
-            if (widget.site == null)
-              TextButton(
-                onPressed: busy || pending != null ? null : showBonusBalance,
-                child: const Text('Использовать бонусы'),
-              ),
             if (bonusBalance == 0) const Text('Доступных бонусов нет.'),
             if ((bonusBalance ?? 0) > 0) ...[
               Text('Доступно бонусов: ${formatSom(bonusBalance!)}'),

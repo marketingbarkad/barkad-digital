@@ -21,7 +21,8 @@ export async function request(path, { data, token, key } = {}) {
 }
 
 export function som(minor) {
-  const whole = Math.floor(minor / 100);
-  const fraction = String(minor % 100).padStart(2, '0');
-  return whole.toLocaleString('ru') + ',' + fraction + ' сом';
+  const amount = Math.abs(minor);
+  const whole = Math.floor(amount / 100);
+  const fraction = String(amount % 100).padStart(2, '0');
+  return (minor < 0 ? '−' : '') + whole.toLocaleString('ru') + ',' + fraction + ' сом';
 }

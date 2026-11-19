@@ -42,4 +42,8 @@ button:disabled { cursor: default; color: #624e49; background: #f0e6e2; }
 textarea { width: 100%; display: block; resize: vertical; font: inherit; padding: .65rem; border: 1px solid #9f8983; border-radius: .5rem; }
 .check { display: flex; align-items: center; gap: .55rem; }
 .check input { width: auto; }
+.letter-slots { display: flex; flex-wrap: wrap; gap: .65rem; padding: 0; list-style: none; }
+.letter-slots li { min-width: 5rem; padding: .55rem .65rem; border: 1px solid var(--line); border-radius: .75rem; text-align: center; }
+.letter-slots li span { display: block; font-size: 1.5rem; font-weight: 700; }
+.letter-slots .collected { border-color: #156839; background: #e7f3ea; }
 @media (max-width: 48rem) { .store-layout { grid-template-columns: 1fr; } }
