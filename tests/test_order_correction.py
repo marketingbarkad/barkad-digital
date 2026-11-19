@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from commerce.models import Order, Outbox, StaffProfile
+from commerce.models import DeliveryWindow, Order, OrderLine, Outbox, Product, StaffProfile
 
 
 @override_settings(BARKAD_1C_TOKEN="synthetic-adapter")
@@ -48,3 +51,52 @@ class OrderCorrectionTests(TestCase):
         self.assertEqual(late.status_code, 409)
         self.assertEqual(self.client.get(queue, **service).json()["items"][0], fetched)
         self.assertNotContains(self.client.get(f"/office/orders/{order.pk}/"), "Сохранить уточнение")
+
+
+    def test_composition_edit_reuses_own_stock_and_delivery_slot_and_freezes_on_export(self):
+        users = get_user_model().objects
+        buyer = users.create_user("composition-buyer")
+        manager = users.create_user("composition-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        common = {"category": "Продукты", "unit": "уп."}
+        old = Product.objects.create(external_id="old", sku="OLD", name="Тесто", available=4,
+                                     retail_price_minor=12000, **common)
+        added = Product.objects.create(external_id="new", sku="NEW", name="Вареники", available=2,
+                                       retail_price_minor=17000, **common)
+        now = timezone.now()
+        slot = DeliveryWindow.objects.create(name="Интервал", channel="b2c", active=True, capacity=1,
+                                             starts_at=now + timedelta(hours=1), ends_at=now + timedelta(hours=2),
+                                             fee_minor=5000, minimum_minor=25000)
+        order = Order.objects.create(user=buyer, contact="999", address="Бишкек", total_minor=45000,
+                                     delivery_window=slot, payment_method="cash_on_delivery",
+                                     idempotency_key="composition", request_hash="order-hash")
+        OrderLine.objects.create(order=order, product=old, sku=old.sku, name=old.name, unit=old.unit,
+                                 quantity=4, unit_price_minor=10000)
+        event = Outbox.objects.create(order=order, payload={"lines": [], "total_minor": 45000})
+        url = f"/api/v1/orders/{order.pk}/corrections"
+        self.client.force_login(manager)
+        office = self.client.get(f"/office/orders/{order.pk}/")
+        self.assertContains(office, "Изменить состав")
+        body = {"version": 1, "reason": "Уточнили количество",
+                "lines": [{"sku": "OLD", "quantity": 4}, {"sku": "NEW", "quantity": 3}]}
+        failure = self.client.post(url, body, content_type="application/json")
+        self.assertEqual(failure.json()["code"], "insufficient_stock")
+        order.refresh_from_db()
+        self.assertEqual(order.version, 1)
+        self.assertEqual(order.lines.get().quantity, 4)
+        body["lines"][1]["quantity"] = 1
+        saved = self.client.post(url, body, content_type="application/json")
+        self.assertEqual(saved.status_code, 200, saved.content)
+        self.assertEqual(saved.json()["total_minor"], 70000)
+        entry = saved.json()["corrections"][0]
+        self.assertEqual(entry["before"]["lines"][0]["unit_price_minor"], 10000)
+        self.assertEqual(entry["after"]["total_minor"], 70000)
+        self.assertEqual(order.lines.filter(held=True).count(), 2)
+        self.assertEqual(self.client.post(url, body, content_type="application/json").status_code, 409)
+        path = "/api/v1/integration/1c/orders"
+        queue = self.client.get(path, HTTP_AUTHORIZATION="Bearer synthetic-adapter").json()["items"][0]
+        self.assertEqual(queue["id"], str(event.pk))
+        self.assertEqual(queue["payload"]["lines"], entry["after"]["lines"])
+        self.assertEqual(queue["payload"]["pricing"]["delivery_fee_minor"], 5000)
+        late = self.client.post(url, body | {"version": 2}, content_type="application/json")
+        self.assertEqual(late.status_code, 409)
