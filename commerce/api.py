@@ -9,8 +9,8 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, fulfillment, operations, partners, reporting, sales
-from .contracts import Problem, bad_input, missing, text_field
+from . import access, account, claims, content, fulfillment, operations, partners, pricing, reporting, sales
+from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
 
@@ -201,6 +201,14 @@ def catalog(request, user, data):
 @api("POST")
 def quote(request, user, data):
     return sales.quote(user, data)
+
+
+@api("GET")
+def delivery_windows(request, user, data):
+    if access.staff_role(user):
+        raise forbidden()
+    site = sales.scoped_site(user, request.GET.get("site_id"))
+    return listing(request, pricing.listed_windows(user, site), pricing.window_view)
 
 
 @api("POST")

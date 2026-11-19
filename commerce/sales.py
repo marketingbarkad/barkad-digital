@@ -9,8 +9,9 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import sites_for, staff_role
+from . import pricing
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
-from .models import Audit, Order, OrderLine, Outbox, Product, SitePrice
+from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
 
 QUOTE_SALT = "barkad.quote.v1"
@@ -138,11 +139,18 @@ def quote(user, data):
     site = scoped_site(user, data.get("site_id"))
     if site is None and sites_for(user).exists():
         raise bad_input("site_id")
-    lines, _ = calculate(requested_lines(data), site)
-    signed = signing.dumps({"user": user.pk, "site": str(site.pk) if site else None, "lines": lines},
+    lines, products = calculate(requested_lines(data), site)
+    _, _, terms = pricing.terms_for(user, site, lines, products, amount(lines), pricing.code_from(data),
+                                    data.get("delivery_window_id"))
+    signed = signing.dumps({"user": user.pk, "site": str(site.pk) if site else None,
+                            "lines": lines, "pricing": terms},
                            salt=QUOTE_SALT, compress=True)
-    return {"quote": signed, "lines": lines, "total_minor": amount(lines), "currency": CURRENCY,
-            "expires_in": 600}
+    return {"quote": signed, "lines": lines, "total_minor": total(terms), "currency": CURRENCY,
+            "expires_in": 600, **terms}
+
+
+def total(terms):
+    return terms["subtotal_minor"] - terms["discount_minor"] + terms["delivery_fee_minor"]
 
 
 def audit(order, actor, action, previous, current, reason=""):
@@ -153,7 +161,7 @@ def order_view(order):
     return {
         "id": str(order.pk), "site_id": str(order.site_id) if order.site_id else None,
         "status": order.status, "payment_status": order.payment_status, "exchange_status": order.exchange_status,
-        "total_minor": order.total_minor, "currency": CURRENCY, "address": order.address,
+        "total_minor": order.total_minor, "currency": CURRENCY, "address": order.address, "pricing": order.pricing,
         "version": order.version, "created_at": order.created_at.isoformat(),
         "lines": list(order.lines.order_by("sku").values("sku", "name", "unit", "quantity", "unit_price_minor")),
     }
@@ -244,20 +252,31 @@ def checkout(user, data, key):
     lines, products = calculate(quantities, site, lock=True)
     if snapshot["lines"] != lines:
         raise Problem("quote_changed", "Условия изменились. Пересчитайте корзину.", 409)
+    quoted_terms = snapshot.get("pricing", {})
+    quoted_window = quoted_terms.get("delivery_window") or {}
+    window, promo, terms = pricing.terms_for(
+        user, site, lines, products, amount(lines), quoted_terms.get("promo_code", ""),
+        quoted_window.get("id"), lock=True,
+    )
+    if quoted_terms and quoted_terms != terms:
+        raise Problem("quote_changed", "Условия изменились. Пересчитайте корзину.", 409)
     order = Order.objects.create(
         user=user, site=site, contact=normalized["contact"], address=normalized["address"],
-        comment=normalized["comment"], total_minor=amount(lines), payment_method=normalized["payment_method"],
+        comment=normalized["comment"], total_minor=total(terms), pricing=terms,
+        delivery_window=window, payment_method=normalized["payment_method"],
         idempotency_key=key, request_hash=fingerprint,
     )
     OrderLine.objects.bulk_create([
         OrderLine(order=order, product=products[line["sku"]], **line) for line in lines
     ])
+    if promo:
+        PromoRedemption.objects.create(promo=promo, order=order, user=user, discount_minor=terms["discount_minor"])
     result = order_view(order)
     order.initial_result = result
     order.save(update_fields=("initial_result",))
     Outbox.objects.create(order=order, payload={
         "order_id": str(order.pk), "site_id": result["site_id"], "currency": CURRENCY,
-        "total_minor": order.total_minor, "lines": lines, "contact": order.contact,
+        "total_minor": order.total_minor, "pricing": terms, "lines": lines, "contact": order.contact,
         "address": order.address, "payment_method": order.payment_method,
         "created_at": result["created_at"],
     })

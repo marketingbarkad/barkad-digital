@@ -96,6 +96,8 @@ class Order(Identified):
     address = models.CharField(max_length=400)
     comment = models.CharField(max_length=500, blank=True)
     total_minor = models.PositiveBigIntegerField()
+    pricing = models.JSONField(default=dict, blank=True)
+    delivery_window = models.ForeignKey("DeliveryWindow", null=True, blank=True, on_delete=models.PROTECT)
     payment_method = models.CharField(max_length=32)
     status = models.CharField(max_length=24, default="accepted")
     payment_status = models.CharField(max_length=24, default="unpaid")
@@ -362,3 +364,60 @@ class Favorite(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "product"], name="unique_customer_favorite")]
+
+
+class DeliveryWindow(Identified):
+    name = models.CharField(max_length=180)
+    channel = models.CharField(max_length=3, choices=[("b2c", "Розница"), ("b2b", "Опт")])
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    capacity = models.PositiveIntegerField()
+    fee_minor = models.PositiveIntegerField()
+    minimum_minor = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(capacity__gte=1), name="delivery_window_positive_capacity"),
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F("starts_at")), name="delivery_window_valid_range"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} · {self.starts_at}"
+
+
+class PromoCode(Identified):
+    code = models.CharField(max_length=40, unique=True)
+    name = models.CharField(max_length=180)
+    fixed_minor = models.PositiveIntegerField(null=True, blank=True)
+    rate_bps = models.PositiveIntegerField(null=True, blank=True)
+    minimum_minor = models.PositiveIntegerField(default=0)
+    category = models.CharField(max_length=120, blank=True)
+    target_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    max_uses = models.PositiveIntegerField(null=True, blank=True)
+    per_user_limit = models.PositiveIntegerField(default=1)
+    budget_minor = models.PositiveIntegerField(null=True, blank=True)
+    active = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F("starts_at")), name="promo_valid_range"),
+            models.CheckConstraint(condition=models.Q(per_user_limit__gte=1), name="promo_positive_user_limit"),
+            models.CheckConstraint(condition=(
+                models.Q(fixed_minor__isnull=False, fixed_minor__gte=1, rate_bps__isnull=True)
+                | models.Q(fixed_minor__isnull=True, rate_bps__isnull=False, rate_bps__gte=1, rate_bps__lte=10000)
+            ), name="promo_single_positive_discount"),
+        ]
+
+    def __str__(self):
+        return self.code
+
+
+class PromoRedemption(models.Model):
+    promo = models.ForeignKey(PromoCode, related_name="redemptions", on_delete=models.PROTECT)
+    order = models.OneToOneField(Order, on_delete=models.PROTECT)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    discount_minor = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)

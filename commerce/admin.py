@@ -1,6 +1,9 @@
 from django.contrib import admin
+from django import forms
+from django.core.validators import RegexValidator
 
-from .models import Audit, Claim, Company, Delivery, Membership, Order, Outbox, Picking, Product, Site, SitePrice
+from .models import (Audit, Claim, Company, Delivery, DeliveryWindow, Membership, Order, Outbox, Picking,
+                     Product, PromoCode, PromoRedemption, Site, SitePrice)
 
 
 @admin.register(Product)
@@ -50,3 +53,35 @@ class IntegrationAdmin(ReadOnlyAdmin):
 admin.site.register([Company, Site, SitePrice, Membership])
 admin.site.register([Delivery, Picking, Audit, Claim], ReadOnlyAdmin)
 admin.site.register(Outbox, IntegrationAdmin)
+admin.site.register(PromoRedemption, ReadOnlyAdmin)
+
+
+class PromoForm(forms.ModelForm):
+    class Meta:
+        model = PromoCode
+        fields = "__all__"
+
+    def clean_code(self):
+        code = self.cleaned_data["code"].upper()
+        RegexValidator(r"^[A-Z0-9][A-Z0-9_-]{1,39}$")(code)
+        return code
+
+
+@admin.register(PromoCode)
+class PromoCodeAdmin(admin.ModelAdmin):
+    form = PromoForm
+    list_display = ("code", "name", "starts_at", "ends_at", "active")
+    list_filter = ("active",)
+    search_fields = ("code", "name")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(DeliveryWindow)
+class DeliveryWindowAdmin(admin.ModelAdmin):
+    list_display = ("name", "channel", "starts_at", "ends_at", "capacity", "fee_minor", "active")
+    list_filter = ("channel", "active")
+
+    def has_delete_permission(self, request, obj=None):
+        return False

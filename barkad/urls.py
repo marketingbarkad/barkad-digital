@@ -34,6 +34,7 @@ urlpatterns = [
     path("api/v1/me/favorites", api.favorite_collection),
     path("api/v1/catalog/products", api.catalog),
     path("api/v1/cart/quote", api.quote),
+    path("api/v1/delivery/windows", api.delivery_windows),
     path("api/v1/orders", api.order_collection),
     path("api/v1/orders/<uuid:order_id>", api.detail),
     path("api/v1/orders/<uuid:order_id>/repeat", api.repeat_order),
