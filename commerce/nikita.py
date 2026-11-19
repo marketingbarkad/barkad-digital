@@ -52,19 +52,29 @@ def account_status():
     return reply.findtext(ns + "status"), reply.findtext(ns + "state")
 
 
+def message_response(root):
+    reply = request_xml("/api/message", root)
+    if reply is None:
+        return None, ""
+    namespace, separator, name = reply.tag.rpartition("}")
+    if name != "response":
+        return None, ""
+    return reply, namespace + separator
+
+
 def test_message_status(phone, reference):
     root = message_xml(phone, reference, "000000")
     xml.SubElement(root, "test").text = "1"
-    reply = request_xml("/api/message", root)
-    if reply is None or reply.tag != "response":
+    reply, namespace = message_response(root)
+    if reply is None:
         return None
-    status = reply.findtext("status")
-    if status == "11" and reply.findtext("id") != reference:
+    status = reply.findtext(namespace + "status")
+    if status == "11" and reply.findtext(namespace + "id") != reference:
         return None
     return status
 
 
 def send_code(phone, reference, code):
-    reply = request_xml("/api/message", message_xml(phone, reference, code))
-    return (reply is not None and reply.tag == "response" and reply.findtext("status") == "0" and
-            reply.findtext("id") == reference and reply.findtext("phones") == "1")
+    reply, namespace = message_response(message_xml(phone, reference, code))
+    return (reply is not None and reply.findtext(namespace + "status") == "0" and
+            reply.findtext(namespace + "id") == reference and reply.findtext(namespace + "phones") == "1")
