@@ -3,7 +3,7 @@ import re
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-from .access import sites_for
+from .access import has_partner_access
 from .contracts import Problem, bad_input, identity, text_field
 from .models import DeliveryWindow, Order, PromoCode
 
@@ -16,7 +16,7 @@ def code_from(data):
 
 
 def choices_for(user, site):
-    if site is None and sites_for(user).exists():
+    if site is None and has_partner_access(user):
         raise bad_input("site_id")
     return DeliveryWindow.objects.filter(active=True, channel="b2b" if site else "b2c",
                                          starts_at__gt=timezone.now())

@@ -28,11 +28,26 @@ def sites_for(user):
     ).select_related("site__company")
 
 
+def financial_sites(user):
+    if user.is_staff or staff_role(user) or not user.is_active:
+        return Membership.objects.none()
+    return (Membership.objects.filter(user=user, active=True, finance_access=True)
+            .select_related("site__company").order_by("site__company__name", "site__name", "site_id"))
+
+
+def has_partner_access(user):
+    return sites_for(user).exists() or financial_sites(user).exists()
+
+
+def site_context(rows):
+    return [{"id": str(link.site_id), "name": link.site.name, "company": link.site.company.name} for link in rows]
+
+
 def context(user):
     sites = list(sites_for(user))
-    return {"role": staff_role(user) or ("partner" if sites else "customer"), "username": user.username,
-            "sites": [{"id": str(link.site_id), "name": link.site.name, "company": link.site.company.name}
-                      for link in sites]}
+    finance = list(financial_sites(user))
+    return {"role": staff_role(user) or ("partner" if sites or finance else "customer"), "username": user.username,
+            "sites": site_context(sites), "finance_sites": site_context(finance)}
 
 
 def token_digest(token):
@@ -165,11 +180,11 @@ def verify_phone(data, establish_session=new_session):
                 username="customer:" + challenge.phone,
                 defaults={"password": "!phone-only"},
             )
-            if user.is_active and not staff_role(user) and not sites_for(user).exists() and not user.is_staff:
+            if user.is_active and not staff_role(user) and not has_partner_access(user) and not user.is_staff:
                 return establish_session(user)
     raise Problem("invalid_code", "Неверный код.", 400)
 
 
 def buyer_browser(user):
     return (user.is_authenticated and not user.is_staff and user.username.startswith("customer:")
-            and not staff_role(user) and not sites_for(user).exists())
+            and not staff_role(user) and not has_partner_access(user))

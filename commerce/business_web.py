@@ -4,12 +4,13 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
 from . import claims, fulfillment, gopay, operations, partner_finance, partners, sales
-from .access import buyer_browser, password_user, sites_for, staff_role
+from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing
 from .models import GoPayPayment, PartnerApplication
 
@@ -34,20 +35,25 @@ def apply(request):
 @require_http_methods(["GET", "POST"])
 def sign_in(request):
     error = ""
+    target = request.POST.get("next", request.GET.get("next", ""))
+    finance_path = reverse("partner_finance")
+    if not (target.split("?", 1)[0] == finance_path
+            and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()})):
+        target = ""
     if request.method == "POST":
         try:
             user = password_user(request, request.POST)
             can_order = sites_for(user).exists()
-            if user.is_staff or staff_role(user) or not (can_order or partner_finance.memberships(user).exists()):
+            if user.is_staff or staff_role(user) or not (can_order or financial_sites(user).exists()):
                 raise Problem("invalid_credentials", "Этот аккаунт не может войти в кабинет партнёра.", 401)
         except Problem as problem:
             error, status = str(problem), problem.status
         else:
             login(request, user)
-            return redirect("partner_cabinet" if can_order else "partner_finance")
+            return redirect(target or ("partner_cabinet" if can_order else "partner_finance"))
     else:
         status = 200
-    return render(request, "commerce/partner_login.html", {"error": error}, status=status)
+    return render(request, "commerce/partner_login.html", {"error": error, "next": target}, status=status)
 
 
 @never_cache
@@ -75,7 +81,7 @@ def cabinet(request):
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
     return render(request, "commerce/partner_cabinet.html", {
         "site": site, "memberships": memberships, "products": product_feed["items"],
-        "has_finance": partner_finance.memberships(request.user).exists(),
+        "has_finance": financial_sites(request.user).exists(),
         "orders": rows[:30], "claims": claims_feed[:30], "q": query,
     })
 
@@ -87,7 +93,7 @@ def finance_page(request):
     from .api import paging
 
     try:
-        memberships = list(partner_finance.memberships(request.user))
+        memberships = list(financial_sites(request.user))
         if not memberships:
             raise forbidden()
         selected = identity(request.GET.get("site") or memberships[0].site_id)

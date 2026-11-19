@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'market.dart';
+import 'partner_finance.dart';
 
 class Workspace extends StatelessWidget {
   final BarkadApi api;
@@ -19,8 +20,14 @@ class Workspace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final role = profile['role'] as String;
+    final finance =
+        (profile['finance_sites'] as List? ?? const []).cast<Json>();
+    final financeOnly = role == 'partner' &&
+        finance.isNotEmpty &&
+        (profile['sites'] as List).isEmpty;
     final Widget page = switch (role) {
       'courier' || 'expediter' => DeliveryList(api: api),
+      'partner' when financeOnly => PartnerFinance(api: api, sites: finance),
       'partner' || 'customer' => Market(api: api, profile: profile),
       _ => const Center(child: Text('Откройте рабочее место в Back Office.')),
     };
@@ -29,10 +36,23 @@ class Workspace extends StatelessWidget {
         title: Text(switch (role) {
           'courier' => 'Курьер',
           'expediter' => 'Экспедитор',
-          'partner' => 'Оптовые закупки',
+          'partner' => financeOnly ? 'Финансы и документы' : 'Оптовые закупки',
           _ => 'Barkad Digital',
         }),
         actions: [
+          if (role == 'partner' && finance.isNotEmpty && !financeOnly)
+            IconButton(
+              tooltip: 'Финансы и документы',
+              icon: const Icon(Icons.receipt_long_outlined),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(title: const Text('Финансы и документы')),
+                    body: PartnerFinance(api: api, sites: finance),
+                  ),
+                ),
+              ),
+            ),
           IconButton(
               onPressed: logout,
               tooltip: 'Выйти',

@@ -8,7 +8,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .access import sites_for, staff_role
+from .access import has_partner_access, sites_for, staff_role
 from . import media, pricing
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
@@ -143,7 +143,7 @@ def quote(user, data):
     if staff_role(user):
         raise forbidden()
     site = scoped_site(user, data.get("site_id"))
-    if site is None and sites_for(user).exists():
+    if site is None and has_partner_access(user):
         raise bad_input("site_id")
     lines, products = calculate(requested_lines(data), site)
     _, _, terms = pricing.terms_for(user, site, lines, products, amount(lines), pricing.code_from(data),
@@ -180,7 +180,7 @@ def visible_orders(user):
         return Order.objects.all()
     if staff_role(user):
         raise forbidden()
-    if sites_for(user).exists():
+    if has_partner_access(user):
         return Order.objects.filter(site_id__in=sites_for(user).values("site_id"))
     return Order.objects.filter(user=user, site__isnull=True)
 
@@ -256,7 +256,7 @@ def checkout(user, data, key):
     if snapshot["user"] != user.pk:
         raise forbidden()
     site = scoped_site(user, snapshot["site"])
-    if site is None and sites_for(user).exists():
+    if site is None and has_partner_access(user):
         raise bad_input("site_id")
     quantities = {line["sku"]: line["quantity"] for line in snapshot["lines"]}
     lines, products = calculate(quantities, site, lock=True)

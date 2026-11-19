@@ -8,9 +8,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
-from .access import staff_role
+from .access import financial_sites
 from .contracts import Problem, bad_input, identity, missing, natural, text_field
-from .models import AccountSnapshot, AccountingDocument, AccountingDocumentRevision, Membership, Order, Site
+from .models import AccountingDocument, AccountingDocumentRevision, Order, Site
 
 
 DOCUMENT_KINDS = {"invoice": "Счёт", "waybill": "Накладная", "receipt": "Чек",
@@ -19,15 +19,8 @@ DOCUMENT_STATES = {"available": "Копия доступна", "failed": "Оши
 MAX_PDF_BYTES = 2 * 1024 * 1024
 
 
-def memberships(user):
-    if user.is_staff or staff_role(user) or not user.is_active:
-        return Membership.objects.none()
-    return (Membership.objects.filter(user=user, active=True, finance_access=True)
-            .select_related("site__company").order_by("site__company__name", "site__name", "site_id"))
-
-
 def site_for(user, site_id):
-    link = memberships(user).filter(site_id=site_id).first()
+    link = financial_sites(user).filter(site_id=site_id).first()
     if link is None:
         raise missing()
     return link.site

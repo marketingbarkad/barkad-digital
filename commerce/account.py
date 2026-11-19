@@ -2,14 +2,14 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F
 
-from .access import sites_for, staff_role
+from .access import has_partner_access, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
 from .models import ContentPage, CustomerProfile, Favorite, Product, SavedAddress
 from .sales import available_for, product_view
 
 
 def customer_only(user):
-    if staff_role(user) or sites_for(user).exists():
+    if staff_role(user) or has_partner_access(user):
         raise forbidden()
 
 

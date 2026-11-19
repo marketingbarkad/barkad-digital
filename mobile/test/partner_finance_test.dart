@@ -11,7 +11,9 @@ void main() {
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/catalog/products':
-          return respond({'items': [item]});
+          return respond({
+            'items': [item]
+          });
         case '/api/v1/partner/sites/finance-a/finance':
           expect(request.headers['authorization'], 'Bearer partner-session');
           return respond({
@@ -26,14 +28,17 @@ void main() {
           });
       }
       throw StateError('Unexpected request: ${request.url}');
-    })..token = 'partner-session';
+    })
+      ..token = 'partner-session';
     addTearDown(api.close);
     await tester.pumpWidget(MaterialApp(
       home: Workspace(
         api: api,
         profile: const {
           'role': 'partner',
-          'sites': [{'id': 'ordering', 'name': 'Закупки', 'company': 'Тест'}],
+          'sites': [
+            {'id': 'ordering', 'name': 'Закупки', 'company': 'Тест'}
+          ],
           'finance_sites': [
             {'id': 'finance-a', 'name': 'Разрешённая точка', 'company': 'Тест'}
           ],
@@ -44,7 +49,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Финансы и документы'));
     await tester.pumpAndSettle();
-    expect(find.text('Данные о задолженности ещё не получены.'), findsOneWidget);
+    expect(
+        find.text('Данные о задолженности ещё не получены.'), findsOneWidget);
     expect(find.text('Накладная · ДЕМО-04'), findsOneWidget);
     expect(find.text('Ошибка формирования'), findsOneWidget);
     expect(find.text('Закупки'), findsNothing);
