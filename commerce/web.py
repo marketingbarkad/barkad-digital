@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
@@ -10,8 +12,8 @@ from django.views.decorators.http import require_POST
 from . import content, media, reporting
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
-from .models import ContentImage, ContentPage, ContentRoute
-from .sales import catalog
+from .models import ContentImage, ContentPage, ContentRoute, Product
+from .sales import available_for, catalog
 
 
 @never_cache
@@ -68,10 +70,25 @@ def company_page(request, language, slug):
 
 
 @never_cache
+def product_page(request, product_id):
+    product = get_object_or_404(Product, pk=product_id, active=True)
+    whole, fraction = divmod(product.retail_price_minor, 100)
+    return render(request, "commerce/product_page.html", {
+        "product": product, "price": f"{whole},{fraction:02} сом",
+        "available": available_for([product])[product.pk],
+        "canonical": request.build_absolute_uri(reverse("product_page", args=(product.pk,))),
+        "catalog_url": reverse("storefront") + "?" + urlencode({"q": product.sku}) + "#catalog",
+    })
+
+
+@never_cache
 def sitemap(request):
     urls = [request.build_absolute_uri(reverse("storefront"))]
     urls.extend(request.build_absolute_uri(reverse("company_page", args=(row.page.language, row.page.slug)))
                 for row in content.public_queryset("web", indexable=True)[:49999])
+    product_ids = Product.objects.filter(active=True).order_by("pk").values_list("pk", flat=True)
+    urls.extend(request.build_absolute_uri(reverse("product_page", args=(product_id,)))
+                for product_id in product_ids[:50000 - len(urls)])
     return render(request, "commerce/sitemap.xml", {"urls": urls}, content_type="application/xml")
 
 

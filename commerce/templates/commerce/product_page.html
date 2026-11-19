@@ -1,0 +1,19 @@
+{% extends "commerce/base.html" %}
+{% block title %}{{ product.name }} · Barkad Digital{% endblock %}
+{% block metadata %}
+<link rel="canonical" href="{{ canonical }}">
+<meta name="description" content="{{ product.description|default:product.name|truncatechars:155 }}">
+{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p class="category">{{ product.category }}</p>
+  <h1>{{ product.name }}</h1>
+  <article class="work-item company-copy">
+    {% if product.description %}{{ product.description|linebreaks }}{% endif %}
+    <p>Артикул {{ product.sku }}</p>
+    <p><strong>{{ price }}</strong> / {{ product.unit }}</p>
+    <p>{% if available %}Доступно {{ available }} {{ product.unit }}{% else %}Временно нет в наличии{% endif %}</p>
+    <a class="button" href="{{ catalog_url }}">Открыть в каталоге</a>
+  </article>
+</main>
+{% endblock %}

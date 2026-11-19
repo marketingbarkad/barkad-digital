@@ -27,6 +27,7 @@ urlpatterns = [
     path("account/logout/", buyer_web.logout_browser, name="buyer_logout"),
     path("account/orders/<uuid:order_id>/", buyer_web.order_page, name="buyer_order"),
     path("pages/<slug:language>/<slug:slug>/", web.company_page, name="company_page"),
+    path("products/<uuid:product_id>/", web.product_page, name="product_page"),
     path("media/content/<uuid:image_id>/", web.content_image, name="content_image"),
     path("office/content/assets/<uuid:image_id>/", web.content_preview_image, name="content_preview_image"),
     path("sitemap.xml", web.sitemap, name="sitemap"),

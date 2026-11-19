@@ -41,7 +41,7 @@ def available_for(products):
 
 def product_view(product, price, available, multiple=1):
     return {
-        "sku": product.sku, "name": product.name, "category": product.category, "unit": product.unit,
+        "id": str(product.pk), "sku": product.sku, "name": product.name, "category": product.category, "unit": product.unit,
         "description": product.description, "unit_price_minor": price, "currency": CURRENCY,
         "available": available, "multiple": multiple,
         "stock_at": product.stock_at.isoformat() if product.stock_at else None,
