@@ -1,0 +1,99 @@
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.test import TestCase
+
+from commerce.models import ContentImage, Product
+
+
+class HomepageTests(TestCase):
+    def setUp(self):
+        users = get_user_model().objects
+        self.publisher = users.create_superuser("home-publisher")
+        self.editor = users.create_user("home-editor")
+        self.editor.user_permissions.add(Permission.objects.get(codename="change_contentpage"))
+        self.url = "/office/content/home/"
+        self.api = "/api/v1/content/home"
+        self.client.force_login(self.publisher)
+        self.first = self.product("FIRST", "Манты с тыквой")
+        self.second = self.product("SECOND", "Пельмени классические")
+        self.extra = self.product("EXTRA", "Домашнее тесто")
+        self.image = ContentImage.objects.create(alt="Баннер коллекции", body=b"test", width=4, height=3,
+                                                 uploaded_by=self.publisher)
+
+    def product(self, sku, name):
+        return Product.objects.create(external_id=sku, sku=sku, name=name, category="Полуфабрикаты",
+                                      unit="уп.", retail_price_minor=23900, available=8)
+
+    def banner(self, slug, language, title):
+        response = self.client.post("/api/v1/content/drafts", {
+            "slug": slug, "kind": "banner", "language": language, "title": title, "body": "К ужину на этой неделе",
+            "image_id": str(self.image.pk),
+        }, content_type="application/json")
+        self.assertEqual(response.status_code, 201)
+        return response.json()["id"]
+
+    def publish(self, page, channels):
+        url = f"/api/v1/content/{page}/publish"
+        self.assertEqual(self.client.post(url, {"version": 1, "channels": channels},
+                                          content_type="application/json").status_code, 200)
+
+    def blocks(self, channel="web", language="ru"):
+        response = self.client.get(self.api, {"channel": channel, "language": language})
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["blocks"]
+
+    def test_channels_schedule_published_banner_and_collection_order(self):
+        self.assertContains(self.client.get(self.url), "Главные экраны")
+        page = self.banner("weekly", "ru", "Неделя домашних обедов")
+        banner = {"kind": "banner", "language": "ru", "rank": "3", "channels": ["web"],
+                  "enabled": "on", "banner": page, "button_label": "Выбрать продукты", "target": "catalog"}
+        collection = {"kind": "collection", "language": "ru", "rank": "8", "channels": ["web", "mobile"],
+                      "title": "Семейный ужин", "skus": "SECOND\nFIRST", "enabled": "on"}
+        self.client.force_login(self.editor)
+        self.assertEqual(self.client.post(self.url, collection).status_code, 403)
+        self.client.force_login(self.publisher)
+        self.assertEqual(self.client.post(self.url, banner).status_code, 302)
+        self.assertEqual(self.client.post(self.url, collection).status_code, 302)
+        self.assertEqual([row["type"] for row in self.blocks()], ["collection"])
+        self.publish(page, ["web", "mobile"])
+        banners_and_collections = self.blocks()
+        self.assertEqual([row["type"] for row in banners_and_collections], ["banner", "collection"])
+        self.assertEqual(banners_and_collections[0]["image"]["alt"], "Баннер коллекции")
+        self.assertEqual([row["sku"] for row in banners_and_collections[1]["products"]], ["SECOND", "FIRST"])
+        self.assertEqual([row["type"] for row in self.blocks("mobile")], ["collection"])
+        self.assertEqual(self.blocks("web", "ky"), [])
+        self.assertContains(self.client.get("/"), "Неделя домашних обедов")
+        self.assertContains(self.client.get("/"), "Семейный ужин")
+        self.assertContains(self.client.get("/"), 'id="catalog"')
+        self.first.active = False
+        self.first.save(update_fields=("active",))
+        self.assertEqual([row["sku"] for row in self.blocks()[1]["products"]], ["SECOND"])
+
+    def test_placement_version_visibility_and_validation(self):
+        data = {"kind": "collection", "language": "ru", "rank": "1", "channels": ["mobile"],
+                "title": "Повседневный выбор", "skus": "FIRST\nSECOND", "enabled": "on",
+                "starts_at": "2026-11-19T10:00", "ends_at": "2026-11-19T12:00"}
+        self.assertEqual(self.client.post(self.url, data | {"skus": "FIRST FIRST"}).status_code, 400)
+        self.assertEqual(self.client.post(self.url, data | {"skus": "MISSING"}).status_code, 400)
+        self.assertEqual(self.client.post(self.url, data | {"ends_at": "2026-11-19T09:00"}).status_code, 400)
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        for hour, expected in ((3, []), (4, ["Повседневный выбор"]), (6, [])):
+            with patch("commerce.homepage.timezone.now", return_value=datetime(2026, 11, 19, hour, tzinfo=timezone.utc)):
+                planned = self.blocks("mobile")
+                self.assertEqual([row["title"] for row in planned], expected)
+        with patch("commerce.homepage.timezone.now", return_value=datetime(2026, 11, 19, 5, tzinfo=timezone.utc)):
+            block_id = self.blocks("mobile")[0]["id"]
+            self.assertEqual(self.client.post(self.url, data | {"block": block_id, "version": 1, "enabled": ""}).status_code, 302)
+            self.assertEqual(self.blocks("mobile"), [])
+            self.assertEqual(self.client.post(self.url, data | {"block": block_id, "version": 1}).status_code, 409)
+
+    def test_storefront_pages_categories_and_search(self):
+        self.assertContains(self.client.get("/"), "Категории")
+        self.assertContains(self.client.get("/"), "Полуфабрикаты")
+        filtered = self.client.get("/", {"q": "Манты"})
+        self.assertContains(filtered, self.first.name)
+        self.assertNotContains(filtered, self.second.name)
+        self.assertEqual(self.client.get(self.api, {"channel": "invalid"}).status_code, 400)
