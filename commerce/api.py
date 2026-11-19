@@ -13,7 +13,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import (
     access, account, bulk_crm, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
-    site_options, staff,
+    shared_cart, site_options, staff,
     stock_monitor,
     word_campaign,
 )
@@ -268,6 +268,21 @@ def catalog(request, user, data):
         user, request.GET.get("site_id"), text_field(request.GET, "q", 100, required=False),
         text_field(request.GET, "category", 120, required=False), *paging(request),
     )
+
+
+@api("GET")
+def cart_get(request, user, data):
+    return shared_cart.read(user)
+
+
+@api("POST")
+def cart_post(request, user, data):
+    return shared_cart.change(user, data)
+
+
+@csrf_exempt
+def cart_collection(request):
+    return (cart_post if request.method == "POST" else cart_get)(request)
 
 
 @api("POST")

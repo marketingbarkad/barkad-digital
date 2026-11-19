@@ -773,6 +773,12 @@ class BonusLedgerEntry(models.Model):
         ]
 
 
+class SharedCart(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    version = models.PositiveIntegerField(default=0)
+    quantities = models.JSONField(default=dict, blank=True)
+
+
 class SavedAddress(Identified):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     label = models.CharField(max_length=80)

@@ -9,7 +9,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sites_for, staff_role
-from . import media, pricing, referrals
+from . import media, pricing, referrals, shared_cart
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
@@ -88,9 +88,10 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
     return {"items": items, "next_offset": offset + limit if has_next else None}
 
 
-def requested_lines(data):
+def requested_lines(data, *, allow_empty=False):
     rows = data.get("lines")
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 50:
+    minimum = 0 if allow_empty else 1
+    if not isinstance(rows, list) or not minimum <= len(rows) <= shared_cart.MAX_LINES:
         raise bad_input("lines")
     result = {}
     for row in rows:
@@ -99,7 +100,7 @@ def requested_lines(data):
         sku = text_field(row, "sku", 64)
         if sku in result:
             raise bad_input("lines")
-        result[sku] = natural(row, "quantity", maximum=10000)
+        result[sku] = natural(row, "quantity", maximum=shared_cart.MAX_QUANTITY)
     return result
 
 
@@ -151,7 +152,14 @@ def quote(user, data):
     site = scoped_site(user, data.get("site_id"))
     if site is None and has_partner_access(user):
         raise bad_input("site_id")
-    lines, products = calculate(requested_lines(data), site)
+    quantities = requested_lines(data)
+    cart_version = None
+    if "cart_version" in data:
+        if site is not None:
+            raise bad_input("cart_version")
+        cart_version = natural(data, "cart_version", 0)
+        shared_cart.verify(user, cart_version, quantities)
+    lines, products = calculate(quantities, site)
     _, _, terms = pricing.terms_for(user, site, lines, products, amount(lines), pricing.code_from(data),
                                     data.get("delivery_window_id"),
                                     address=text_field(data, "address", 400, required=False) or None)
@@ -159,9 +167,10 @@ def quote(user, data):
     if bonus:
         referrals.wallet_for_spend(user, site, bonus, total(terms))
         terms["bonus_minor"] = bonus
-    signed = signing.dumps({"user": user.pk, "site": str(site.pk) if site else None,
-                            "lines": lines, "pricing": terms},
-                           salt=QUOTE_SALT, compress=True)
+    snapshot = {"user": user.pk, "site": str(site.pk) if site else None, "lines": lines, "pricing": terms}
+    if cart_version is not None:
+        snapshot["cart_version"] = cart_version
+    signed = signing.dumps(snapshot, salt=QUOTE_SALT, compress=True)
     return {"quote": signed, "lines": lines, "total_minor": total(terms), "currency": CURRENCY,
             "expires_in": 600, **terms}
 
@@ -271,6 +280,9 @@ def checkout(user, data, key):
     if site is None and has_partner_access(user):
         raise bad_input("site_id")
     quantities = {line["sku"]: line["quantity"] for line in snapshot["lines"]}
+    cart = None
+    if "cart_version" in snapshot:
+        cart = shared_cart.verify(user, snapshot["cart_version"], quantities)
     lines, products = calculate(quantities, site, lock=True)
     if snapshot["lines"] != lines:
         raise Problem("quote_changed", "Условия изменились. Пересчитайте корзину.", 409)
@@ -315,6 +327,8 @@ def checkout(user, data, key):
         "created_at": result["created_at"],
     })
     audit(order, user, "accept", "", order.status)
+    if cart is not None:
+        shared_cart.save(cart, {})
     return result, 201
 
 

@@ -53,6 +53,7 @@ def context(user):
     if role == "customer":
         profile = getattr(user, "customer_profile", None)
         result["language"] = profile.language if profile else "ru"
+        result["cart_sync"] = not user.is_staff
     return result
 
 
