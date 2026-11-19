@@ -22,6 +22,7 @@
     <p>Сумма заказов · <strong data-minor="{{ overview.metrics.ordered_total_minor }}">{{ overview.metrics.ordered_total_minor }} тыйын</strong></p>
     <p>Учётная выручка недоступна.</p>
     <p><a href="/api/v1/office/orders.csv?{{ export_query }}">Скачать CSV</a></p>
+    <p><a href="{% url 'report_office' %}?{{ export_query }}">Сохранённые отчёты</a></p>
     {% elif overview.source == 'picking_tasks' %}
     <p>Заданий по заказам периода · <strong>{{ overview.metrics.picking_tasks }}</strong></p>
     {% else %}
@@ -40,6 +41,7 @@
   {% if perms.commerce.manage_staffprofile %}<p><a href="{% url 'staff_office' %}">Сотрудники и доступы</a></p>{% endif %}
   {% if role == 'manager' %}
   <p><a href="{% url 'partner_office' %}">Заявки партнёров</a> · <a href="{% url 'support_office' %}">Претензии и отмены</a></p>
+  <p><a href="{% url 'crm_office' %}">Клиенты и партнёры</a></p>
   {% elif role == 'warehouse' %}<p><a href="{% url 'return_office' %}">Возвраты на склад</a></p>{% endif %}
   <div id="office-filter" data-query="{{ export_query }}"></div>
   {% if role != 'director' %}

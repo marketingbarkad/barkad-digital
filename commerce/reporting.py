@@ -9,9 +9,9 @@ from django.http import HttpResponse
 from django.utils import timezone
 
 from .access import staff_role
-from .contracts import Problem, bad_input
+from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role
-from .models import Delivery, Order, Picking
+from .models import Delivery, Order, Picking, ReportPreset
 
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
@@ -119,3 +119,35 @@ def export_orders(user, params):
         writer.writerow([order_id, created_at.astimezone(BISHKEK).isoformat(), "b2b" if site_id else "b2c",
                          status if status in WORKFLOW_STATES else "unknown", total, "KGS"])
     return response
+
+
+def saved_reports(user):
+    require_role(user, "manager", "director")
+    return ReportPreset.objects.filter(user=user).order_by("name", "pk")
+
+
+def preset_view(row):
+    return {"id": str(row.pk), "name": row.name, "parameters": row.parameters,
+            "export_url": f"/api/v1/office/saved-reports/{row.pk}/export"}
+
+
+def save_report(user, data):
+    rows = saved_reports(user)
+    name = text_field(data, "name", 120)
+    period = Period.read(data)
+    params = period.params()
+    status = text_field(data, "status", 24, required=False)
+    registry_filter(Order.objects.all(), params | {"status": status})
+    if status:
+        params["status"] = status
+    row, created = rows.get_or_create(user=user, name=name, defaults={"parameters": params})
+    if not created and row.parameters != params:
+        raise Problem("preset_name_used", "Используйте другое название отчёта.", 409)
+    return preset_view(row), 201 if created else 200
+
+
+def export_preset(user, preset_id):
+    row = saved_reports(user).filter(pk=preset_id).first()
+    if row is None:
+        raise missing()
+    return export_orders(user, row.parameters)

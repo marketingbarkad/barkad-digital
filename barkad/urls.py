@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, business_web, operations_web, staff_web, web
+from commerce import api, business_web, operations_web, registry_web, staff_web, web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -14,6 +14,8 @@ urlpatterns = [
     path("office/returns/", operations_web.returns, name="return_office"),
     path("office/support/", operations_web.support, name="support_office"),
     path("office/staff/", staff_web.office, name="staff_office"),
+    path("office/clients/", registry_web.clients, name="crm_office"),
+    path("office/reports/", registry_web.reports, name="report_office"),
     path("staff/activate/", staff_web.activation, name="staff_activation"),
     path("business/", business_web.apply, name="partner_apply"),
     path("business/sign-in/", business_web.sign_in, name="partner_login"),
@@ -61,6 +63,13 @@ urlpatterns = [
     path("api/v1/partner-applications/<uuid:application_id>/review", api.partner_review),
     path("api/v1/office/dashboard", api.dashboard),
     path("api/v1/office/orders.csv", api.orders_export),
+    path("api/v1/office/saved-reports", api.saved_report_collection),
+    path("api/v1/office/saved-reports/<uuid:preset_id>/export", api.saved_report_export),
+    path("api/v1/crm/companies", api.crm_companies),
+    path("api/v1/crm/customers", api.crm_customers),
+    path("api/v1/crm/companies/<uuid:company_id>", api.crm_company),
+    path("api/v1/crm/companies/<uuid:company_id>/notes", api.crm_note),
+    path("api/v1/crm/companies/<uuid:company_id>/transfer", api.crm_transfer),
     path("api/v1/content/public", api.public_content),
     path("api/v1/content/drafts", api.content_draft),
     path("api/v1/content/drafts/<uuid:page_id>", api.content_draft),

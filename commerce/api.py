@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, fulfillment, operations, partners, pricing, reporting, sales, staff
+from . import access, account, claims, content, crm, fulfillment, operations, partners, pricing, reporting, sales, staff
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
@@ -261,6 +261,64 @@ def dashboard(request, user, data):
 @api("GET")
 def orders_export(request, user, data):
     return reporting.export_orders(user, request.GET)
+
+
+@api("GET")
+def saved_report_list(request, user, data):
+    return listing(request, reporting.saved_reports(user), reporting.preset_view)
+
+
+@api("POST")
+def saved_report_create(request, user, data):
+    return reporting.save_report(user, data)
+
+
+@csrf_exempt
+def saved_report_collection(request):
+    endpoint = saved_report_create if request.method == "POST" else saved_report_list
+    return endpoint(request)
+
+
+@api("GET")
+def saved_report_export(request, user, data, preset_id):
+    return reporting.export_preset(user, preset_id)
+
+
+@api("GET")
+def crm_companies(request, user, data):
+    keyword = text_field(request.GET, "q", 100, required=False)
+    rows = crm.companies(user).select_related("manager")
+    if keyword:
+        from django.db.models import Q
+
+        rows = rows.filter(Q(name__icontains=keyword) | Q(tax_id__icontains=keyword))
+    return listing(request, rows, crm.company_view)
+
+
+@api("GET")
+def crm_customers(request, user, data):
+    keyword = text_field(request.GET, "q", 100, required=False)
+    rows = crm.customers(user)
+    if keyword:
+        from django.db.models import Q
+
+        rows = rows.filter(Q(customer_profile__name__icontains=keyword) | Q(username__icontains=keyword))
+    return listing(request, rows, crm.customer_view)
+
+
+@api("GET")
+def crm_company(request, user, data, company_id):
+    return crm.company_detail(user, company_id)
+
+
+@api("POST")
+def crm_note(request, user, data, company_id):
+    return crm.note(user, company_id, data)
+
+
+@api("POST")
+def crm_transfer(request, user, data, company_id):
+    return crm.transfer(user, company_id, data)
 
 
 @api("GET", public=True)

@@ -1,0 +1,53 @@
+{% extends "commerce/base.html" %}
+{% block title %}Клиенты и партнёры · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Клиенты и партнёры</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="get" class="work-item">
+    <label>Поиск по имени, телефону или ИНН <input name="q" value="{{ query }}" maxlength="100"></label>
+    <button>Найти</button>
+  </form>
+  {% if selected %}
+  <section class="work-item">
+    <h2>{{ selected.name }}</h2>
+    <p>ИНН {{ selected.tax_id|default:"—" }} · менеджер {{ selected.manager|default:"не назначен" }}</p>
+    <p>{{ selected.legal_address }} {{ selected.contact_name }} {{ selected.phone }} {{ selected.email }}</p>
+    <h3>Торговые точки</h3>
+    <ul>{% for site in selected.sites %}<li>{{ site.name }} · {{ site.address }} · пользователей {{ site.members }}</li>
+    {% empty %}<li>Точек пока нет.</li>{% endfor %}</ul>
+    <h3>Внутренние заметки</h3>
+    <ul>{% for note in selected.notes %}<li>{{ note.author }} · {{ note.text }}</li>
+    {% empty %}<li>Записей пока нет.</li>{% endfor %}</ul>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="company" value="{{ selected.id }}">
+      <label>Заметка <textarea name="text" rows="3" maxlength="1000" required></textarea></label>
+      <button name="action" value="note">Добавить заметку</button>
+    </form>
+    <h3>Передача компании</h3>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="company" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
+      <label>Менеджер <select name="manager_id" required>
+        {% for person in managers %}<option value="{{ person.pk }}">{{ person.username }}</option>{% endfor %}
+      </select></label>
+      <label>Основание <input name="reason" maxlength="400" required></label>
+      <button name="action" value="transfer">Назначить менеджера</button>
+    </form>
+    <ol>{% for row in selected.transfers %}<li>{{ row.from|default:"Без ответственного" }} → {{ row.to }} · {{ row.reason }}</li>{% endfor %}</ol>
+  </section>
+  {% endif %}
+  <div class="store-layout">
+    <section class="work-item">
+      <h2>Компании</h2>
+      <ul>{% for row in companies %}<li><a href="?company={{ row.pk }}">{{ row.name }}</a></li>
+      {% empty %}<li>Компании не найдены.</li>{% endfor %}</ul>
+    </section>
+    <section class="work-item">
+      <h2>Покупатели</h2>
+      <ul>{% for row in individuals %}<li>{{ row.name|default:"Без имени" }} {{ row.phone|default:"" }} · заказов {{ row.retail_orders }}</li>
+      {% empty %}<li>Покупатели не найдены.</li>{% endfor %}</ul>
+    </section>
+  </div>
+</main>
+{% endblock %}
