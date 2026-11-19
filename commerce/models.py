@@ -243,6 +243,17 @@ class GoPayPayment(Identified):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class GoPayDiscrepancy(models.Model):
+    fingerprint = models.CharField(max_length=64, unique=True)
+    order_ref = models.CharField(max_length=32)
+    provider_id = models.CharField(max_length=32, blank=True)
+    event = models.CharField(max_length=32)
+    reason = models.CharField(max_length=24)
+    amount_minor = models.PositiveBigIntegerField(null=True)
+    expected_minor = models.PositiveBigIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ContentPage(Identified):
     class Language(models.TextChoices):
         RUSSIAN = "ru", "Русский"

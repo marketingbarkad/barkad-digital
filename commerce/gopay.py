@@ -10,8 +10,8 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from . import provider_http
-from .contracts import Problem, missing
-from .models import GoPayPayment, Order
+from .contracts import Problem, forbidden, missing
+from .models import GoPayDiscrepancy, GoPayPayment, Order
 from .sales import audit, visible_orders
 
 
@@ -104,6 +104,13 @@ def mismatch():
     return Problem("gopay_mismatch", "Реквизиты оповещения не совпали с платежом.", 409)
 
 
+def amount_minor(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,2})?", value):
+        return None
+    whole, _, cents = value.partition(".")
+    return int(whole) * 100 + int(cents.ljust(2, "0"))
+
+
 @transaction.atomic
 def apply(order_id, data):
     order = Order.objects.select_for_update().filter(pk=order_id, payment_method="gopay").first()
@@ -112,19 +119,17 @@ def apply(order_id, data):
     payment = GoPayPayment.objects.select_for_update().filter(order_id=order_id).first()
     if payment is None:
         raise missing()
-    amount = data.get("amount")
+    amount = amount_minor(data.get("amount"))
     payment_id = data.get("payment_id")
     state = data.get("status")
     if (
         data.get("testing_mode") is not True or data.get("order_id") != order.pk.hex
         or not isinstance(payment_id, str) or not PAYMENT_ID.fullmatch(payment_id)
-        or not isinstance(amount, str) or not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,2})?", amount)
         or not isinstance(state, str) or state not in STATUSES
         or payment.provider_id not in (None, payment_id)
     ):
         raise mismatch()
-    whole, _, cents = amount.partition(".")
-    if int(whole) * 100 + int(cents.ljust(2, "0")) != payment.amount_minor or payment.amount_minor != order.total_minor:
+    if amount != payment.amount_minor or payment.amount_minor != order.total_minor:
         raise mismatch()
     checkout_url = data.get("checkout_url") or ""
     expected = f"https://pay.gopay.kg/p/{payment_id}"
@@ -184,6 +189,42 @@ def refresh(user, order_id):
     return apply(order_id, data)
 
 
+def record_discrepancy(order_id, event_type, data, problem):
+    if data.get("testing_mode") is not True or problem.code not in {"gopay_mismatch", "not_found"}:
+        return
+    expected = GoPayPayment.objects.filter(order_id=order_id).values_list("amount_minor", flat=True).first()
+    amount = amount_minor(data.get("amount"))
+    candidate = data.get("payment_id")
+    provider_id = candidate if isinstance(candidate, str) and PAYMENT_ID.fullmatch(candidate) else ""
+    if problem.code == "not_found":
+        reason = "unknown_order"
+    elif amount is not None and expected is not None and amount != expected:
+        reason = "amount_mismatch"
+    else:
+        reason = "details_mismatch"
+    values = {"order_ref": order_id.hex, "provider_id": provider_id, "event": event_type, "reason": reason,
+              "amount_minor": amount, "expected_minor": expected}
+    digest = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+    GoPayDiscrepancy.objects.get_or_create(fingerprint=digest, defaults=values)
+
+
+def verification_register(user, offset, limit):
+    if not user.has_perm("commerce.view_gopaypayment"):
+        raise forbidden()
+    payments = list(GoPayPayment.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
+    discrepancies = list(GoPayDiscrepancy.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
+    return {
+        "mode": "test",
+        "payments": [{"order_id": str(row.order_id), "provider": "gopay", "provider_id": row.provider_id,
+                      "amount_minor": row.amount_minor, "currency": "KGS", "status": row.status,
+                      "updated_at": row.updated_at.isoformat()} for row in payments[:limit]],
+        "discrepancies": [{"order_ref": row.order_ref, "provider_id": row.provider_id, "event": row.event,
+                           "reason": row.reason, "amount_minor": row.amount_minor, "expected_minor": row.expected_minor,
+                           "created_at": row.created_at.isoformat()} for row in discrepancies[:limit]],
+        "next_offset": offset + limit if max(len(payments), len(discrepancies)) > limit else None,
+    }
+
+
 def handle_event(body, nonce, supplied):
     require_enabled()
     if not NONCE.fullmatch(nonce or "") or not re.fullmatch(r"[A-Fa-f0-9]{128}", supplied or ""):
@@ -206,5 +247,9 @@ def handle_event(body, nonce, supplied):
         order_id = uuid.UUID(hex=external_order)
     except (KeyError, TypeError, ValueError, UnicodeError):
         raise Problem("invalid_event", "Некорректное событие оплаты.", 400) from None
-    apply(order_id, data)
+    try:
+        apply(order_id, data)
+    except Problem as problem:
+        record_discrepancy(order_id, event_type, data, problem)
+        raise
     return {"acknowledged": True}

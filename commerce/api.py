@@ -9,7 +9,10 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, bulk_crm, claims, content, crm, dispatch, exchange, fulfillment, gopay, operations, partners, pricing, reporting, sales, site_options, staff
+from . import (
+    access, account, bulk_crm, claims, content, crm, dispatch, exchange, fulfillment, gopay,
+    operations, partners, pricing, reporting, sales, site_options, staff, stock_monitor,
+)
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
 
@@ -306,6 +309,17 @@ def orders(request, user, data):
     queryset = sales.visible_orders(user).prefetch_related("lines").order_by("-created_at", "pk")
     queryset = reporting.registry_filter(queryset, request.GET)
     return listing(request, queryset, sales.order_view)
+
+
+@api("GET")
+def warehouse_stock(request, user, data):
+    result = listing(request, stock_monitor.products(user, request.GET), stock_monitor.view)
+    return {**result, "fresh_for_minutes": stock_monitor.FRESH_FOR_MINUTES}
+
+
+@api("GET")
+def finance_verification(request, user, data):
+    return gopay.verification_register(user, *paging(request))
 
 
 @api("GET")

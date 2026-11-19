@@ -1,0 +1,28 @@
+{% extends "commerce/base.html" %}
+{% block title %}Тестовые платежи GoPay · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Тестовые платежи GoPay</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <h2>Платежи</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Заказ</th><th>ID GoPay</th><th>Статус</th><th>Сумма, тыйын</th><th>Обновлено</th></tr></thead>
+    <tbody>{% for row in payments %}<tr>
+      <td>{{ row.order_id }}</td><td>{{ row.provider_id|default_if_none:"—" }}</td>
+      <td>{{ row.status }}</td><td>{{ row.amount_minor }}</td><td>{{ row.updated_at }}</td>
+    </tr>{% empty %}<tr><td colspan="5">Платежей нет.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h2>Расхождения подписанных уведомлений</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Внешний номер заказа</th><th>ID GoPay</th><th>Причина</th><th>Сумма, тыйын</th><th>Ожидалось, тыйын</th><th>Получено</th></tr></thead>
+    <tbody>{% for row in discrepancies %}<tr>
+      <td>{{ row.order_ref }}</td><td>{{ row.provider_id|default:"—" }}</td>
+      <td>{% if row.reason == 'amount_mismatch' %}Сумма расходится{% elif row.reason == 'unknown_order' %}Платёж не найден{% else %}Реквизиты расходятся{% endif %}</td>
+      <td>{{ row.amount_minor|default_if_none:"—" }}</td><td>{{ row.expected_minor|default_if_none:"—" }}</td><td>{{ row.created_at }}</td>
+    </tr>{% empty %}<tr><td colspan="6">Расхождений нет.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
+  {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

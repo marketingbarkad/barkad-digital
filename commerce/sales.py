@@ -48,13 +48,7 @@ def product_view(product, price, available, multiple=1):
     }
 
 
-def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
-    site = scoped_site(user, site_id)
-    products = Product.objects.filter(active=True).order_by("sku")
-    if site is not None:
-        products = products.filter(siteprice__site=site)
-    if category:
-        products = products.filter(category=category)
+def search_products(products, query):
     if query:
         # SQLite's case-insensitive comparison does not casefold Cyrillic.
         if connection.vendor == "sqlite":
@@ -64,7 +58,17 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
             products = products.filter(pk__in=ids)
         else:
             products = products.filter(Q(name__icontains=query) | Q(sku__icontains=query))
-    page = list(products[offset:offset + limit + 1])
+    return products
+
+
+def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
+    site = scoped_site(user, site_id)
+    products = Product.objects.filter(active=True).order_by("sku")
+    if site is not None:
+        products = products.filter(siteprice__site=site)
+    if category:
+        products = products.filter(category=category)
+    page = list(search_products(products, query)[offset:offset + limit + 1])
     page, has_next = page[:limit], len(page) > limit
     prices = {row.product_id: row for row in SitePrice.objects.filter(
         site=site, product_id__in=[p.pk for p in page],

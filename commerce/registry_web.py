@@ -8,9 +8,44 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import bulk_crm, crm, reporting, site_options
+from . import bulk_crm, crm, gopay, reporting, site_options, stock_monitor
+from .api import listing, paging
 from .contracts import Problem, bad_input, identity
 from .models import PublicSettings
+
+
+def register_page(request, template, load_rows):
+    try:
+        rows = load_rows()
+        offset, limit = paging(request)
+    except Problem as problem:
+        return render(request, template, {"error": str(problem)}, status=problem.status)
+    query = request.GET.copy()
+    if offset:
+        query["offset"] = max(0, offset - limit)
+        rows["prev_query"] = query.urlencode()
+    if rows["next_offset"] is not None:
+        query["offset"] = rows["next_offset"]
+        rows["next_query"] = query.urlencode()
+    return render(request, template, rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def stock(request):
+    def load_rows():
+        rows = listing(request, stock_monitor.products(request.user, request.GET), stock_monitor.view)
+        return {**rows, "fresh_for": stock_monitor.FRESH_FOR_MINUTES}
+    return register_page(request, "commerce/stock_monitor.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def finance_verification(request):
+    return register_page(request, "commerce/payment_verification.html",
+                         lambda: gopay.verification_register(request.user, *paging(request)))
 
 
 @never_cache

@@ -1,0 +1,31 @@
+{% extends "commerce/base.html" %}
+{% block title %}Мониторинг остатков · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Мониторинг остатков</h1>
+  <p><a href="{% url 'office' %}">Главная панель</a></p>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <p>Возраст проекции свыше {{ fresh_for }} мин отмечается для проверки. Доступность рассчитана по последнему снимку и локальным резервам.</p>
+  <form method="get" class="filters">
+    <label>Товар или артикул <input name="q" maxlength="180" value="{{ request.GET.q }}"></label>
+    <label>Давность <select name="freshness">
+      <option value="">Все</option>
+      <option value="fresh" {% if request.GET.freshness == 'fresh' %}selected{% endif %}>Актуально</option>
+      <option value="stale" {% if request.GET.freshness == 'stale' %}selected{% endif %}>Просрочено</option>
+      <option value="unknown" {% if request.GET.freshness == 'unknown' %}selected{% endif %}>Нет данных</option>
+    </select></label>
+    <button>Показать</button>
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Товар</th><th>Обновление</th><th>Снимок</th><th>Локальный резерв</th><th>Доступно по оценке</th></tr></thead>
+    <tbody>{% for row in items %}<tr>
+      <td>{{ row.sku }} · {{ row.name }}</td>
+      <td>{% if row.freshness == 'unknown' %}Нет данных{% elif row.freshness == 'stale' %}Просрочено{% else %}Актуально{% endif %}{% if row.stock_at %} · {{ row.stock_at }}{% endif %}</td>
+      <td>{{ row.source_available|default_if_none:"—" }}</td><td>{{ row.local_holds }}</td><td>{{ row.estimated_free|default_if_none:"—" }}</td>
+    </tr>{% empty %}<tr><td colspan="5">Товары не найдены.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
+  {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}
