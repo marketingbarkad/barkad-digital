@@ -9,7 +9,7 @@ import 'package:barkad_digital/market.dart';
 import 'journeys_test.dart' show fakeApi, respond, item;
 
 void main() {
-  testWidgets('the selected delivery interval and promo go into the same quote',
+  testWidgets('address, selected delivery interval and promo go into the quote',
       (tester) async {
     final api = fakeApi((request) async {
       switch (request.url.path) {
@@ -30,6 +30,7 @@ void main() {
           final data = jsonDecode(request.body);
           expect(data['promo_code'], 'DEMO');
           expect(data['delivery_window_id'], 'slot');
+          expect(data['address'], 'Бишкек, Чуй 10');
           return respond({
             'quote': 'signed',
             'subtotal_minor': 12990,
@@ -51,6 +52,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Промокод'), 'DEMO');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Адрес доставки'), 'Бишкек, Чуй 10');
     await tester.tap(find.text('Выбрать интервал'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Бишкек'));
