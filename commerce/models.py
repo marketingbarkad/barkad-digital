@@ -53,6 +53,7 @@ class StaffProfile(models.Model):
         COURIER = "courier", "Курьер"
         EXPEDITER = "expediter", "Экспедитор"
         DIRECTOR = "director", "Руководитель"
+        QUALITY = "quality", "Контроль качества"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="staff_profile")
     role = models.CharField(max_length=24, choices=Role.choices)
@@ -147,6 +148,7 @@ class Claim(Identified):
     status = models.CharField(max_length=24, default="open")
     idempotency_key = models.CharField(max_length=80)
     created_at = models.DateTimeField(auto_now_add=True)
+    version = models.PositiveIntegerField(default=1)
 
     class Meta:
         constraints = [
@@ -277,3 +279,50 @@ class PartnerDecision(models.Model):
     after = models.CharField(max_length=16)
     reason = models.CharField(max_length=400)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ClaimDecision(models.Model):
+    claim = models.ForeignKey(Claim, related_name="decisions", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    state = models.CharField(max_length=24)
+    reason = models.CharField(max_length=400)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class WarehouseReturn(Identified):
+    delivery = models.OneToOneField(Delivery, related_name="warehouse_return", on_delete=models.PROTECT)
+    status = models.CharField(max_length=24, default="expected")
+    version = models.PositiveIntegerField(default=1)
+    expected_lines = models.JSONField()
+    actual_lines = models.JSONField(default=dict)
+    decision = models.CharField(max_length=24, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    received_at = models.DateTimeField(null=True)
+    assessed_at = models.DateTimeField(null=True)
+
+
+class Cancellation(Identified):
+    order = models.ForeignKey(Order, related_name="cancellations", on_delete=models.PROTECT)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    status = models.CharField(max_length=24, default="pending_review")
+    version = models.PositiveIntegerField(default=1)
+    reason = models.CharField(max_length=400)
+    review_reason = models.CharField(max_length=400, blank=True)
+    idempotency_key = models.CharField(max_length=80)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["order", "idempotency_key"], name="unique_cancellation_replay"),
+            models.UniqueConstraint(fields=["order"], condition=models.Q(status__in=["pending_review", "external_pending"]),
+                                    name="one_active_cancellation"),
+        ]
+
+
+class NotificationReceipt(models.Model):
+    event = models.ForeignKey(Audit, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event", "user"], name="unique_inbox_receipt")]

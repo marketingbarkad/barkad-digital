@@ -3,7 +3,8 @@ from django.db import transaction
 from django.db.models import Sum
 
 from .access import staff_role
-from .contracts import Problem, forbidden, identity, missing, natural, operation_key, text_field
+from .contracts import Problem, check_version, forbidden, identity, missing, natural, operation_key, text_field
+from .fulfillment import require_role
 from .models import Claim, Delivery
 from .sales import audit, visible_orders
 
@@ -12,7 +13,7 @@ def claim_view(claim):
     return {
         "id": str(claim.pk), "order_id": str(claim.line.order_id), "sku": claim.line.sku,
         "quantity": claim.quantity, "reason": claim.reason, "status": claim.status,
-        "created_at": claim.created_at.isoformat(),
+        "created_at": claim.created_at.isoformat(), "version": claim.version,
     }
 
 
@@ -46,9 +47,44 @@ def create_claim(user, data, key):
     if delivery is None:
         raise Problem("delivery_unconfirmed", "Ожидается подтверждение приёмки.", 409)
     accepted = delivery.actual_lines.get(sku, 0) if delivery.status == "partial" else line.quantity
-    claimed = Claim.objects.filter(line=line).aggregate(total=Sum("quantity"))["total"] or 0
+    claimed = Claim.objects.filter(line=line).exclude(status="rejected").aggregate(total=Sum("quantity"))["total"] or 0
     if quantity > accepted - claimed:
         raise Problem("claim_quantity", "Количество превышает доступное для обращения.", 409)
     claim = Claim.objects.create(line=line, user=user, quantity=quantity, reason=reason, idempotency_key=key)
     audit(order, user, "claim_open", "", "open", f"claim_id={claim.pk}")
     return claim_view(claim), 201
+
+
+def claim_detail(user, claim_id):
+    claim = visible_claims(user).filter(pk=claim_id).first()
+    if claim is None:
+        raise missing()
+    return claim_view(claim) | {"history": [
+        {"state": event.state, "reason": event.reason, "created_at": event.created_at.isoformat()}
+        for event in claim.decisions.order_by("created_at", "pk")
+    ]}
+
+
+@transaction.atomic
+def decide_claim(user, claim_id, data):
+    require_role(user, "manager")
+    order_id = Claim.objects.filter(pk=claim_id).values_list("line__order_id", flat=True).first()
+    if order_id is None:
+        raise missing()
+    order = visible_orders(user).select_for_update().get(pk=order_id)
+    claim = Claim.objects.select_for_update().get(pk=claim_id)
+    check_version(claim, data)
+    action = text_field(data, "action", 16)
+    transitions = {"review": ("reviewing", {"open"}), "reject": ("rejected", {"open", "reviewing"}),
+                   "accept": ("accepted", {"reviewing"})}
+    transition = transitions.get(action)
+    if transition is None or claim.status not in transition[1]:
+        raise Problem("invalid_transition", "Действие недоступно для этой претензии.", 409)
+    previous = claim.status
+    reason = text_field(data, "reason", 400)
+    claim.status = transition[0]
+    claim.version += 1
+    claim.save(update_fields=("status", "version"))
+    claim.decisions.create(actor=user, state=claim.status, reason=reason)
+    audit(order, user, "claim_" + action, previous, claim.status, f"claim_id={claim.pk}")
+    return claim_detail(user, claim_id)

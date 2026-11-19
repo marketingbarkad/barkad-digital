@@ -3,7 +3,7 @@ from django.db import transaction
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
-from .models import Delivery, Order, Picking
+from .models import Delivery, Order, Picking, WarehouseReturn
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -190,6 +190,12 @@ def delivery_action(user, delivery_id, data):
     delivery.version += 1
     delivery.save(update_fields=("status", "version", "actual_lines"))
     audit(order, user, "delivery_" + action, previous, delivery.status, reason)
+    if action in {"fail", "partial"}:
+        shipped = dict(order.lines.values_list("sku", "quantity"))
+        expected = {sku: count - delivery.actual_lines.get(sku, 0) for sku, count in shipped.items()
+                    if count > delivery.actual_lines.get(sku, 0)}
+        if expected:
+            WarehouseReturn.objects.create(delivery=delivery, expected_lines=expected)
     if action in {"collect", "deliver", "fail", "partial"}:
         previous = order.status
         order.status = {"collect": "in_progress", "deliver": "fulfilled", "fail": "exception",

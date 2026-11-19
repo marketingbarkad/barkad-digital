@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, claims, content, fulfillment, partners, reporting, sales
+from . import access, claims, content, fulfillment, operations, partners, reporting, sales
 from .contracts import Problem, bad_input, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Outbox, Picking
 
@@ -257,6 +257,31 @@ def order_action(request, user, data, order_id):
     return fulfillment.order_action(user, order_id, data)
 
 
+@api("POST")
+def cancel_order(request, user, data, order_id):
+    return operations.request_cancellation(user, order_id, data, request.headers.get("Idempotency-Key", ""))
+
+
+@api("GET")
+def cancellation_list(request, user, data):
+    return listing(request, operations.cancellations(user), operations.cancellation_view)
+
+
+@api("POST")
+def cancellation_decision(request, user, data, cancellation_id):
+    return operations.decide_cancellation(user, cancellation_id, data)
+
+
+@api("GET")
+def notification_list(request, user, data):
+    return listing(request, operations.notifications(user), operations.notification_view)
+
+
+@api("POST")
+def notification_read(request, user, data, event_id):
+    return operations.mark_notification(user, event_id)
+
+
 @api("GET")
 def claim_list(request, user, data):
     return listing(request, claims.visible_claims(user), claims.claim_view)
@@ -265,6 +290,16 @@ def claim_list(request, user, data):
 @api("POST")
 def claim_create(request, user, data):
     return claims.create_claim(user, data, request.headers.get("Idempotency-Key", ""))
+
+
+@api("GET")
+def claim_detail(request, user, data, claim_id):
+    return claims.claim_detail(user, claim_id)
+
+
+@api("POST")
+def claim_decision(request, user, data, claim_id):
+    return claims.decide_claim(user, claim_id, data)
 
 
 @csrf_exempt
@@ -304,6 +339,21 @@ def delivery_action(request, user, data, delivery_id):
 @api("POST")
 def reassign(request, user, data, delivery_id):
     return fulfillment.reassign(user, delivery_id, data)
+
+
+@api("GET")
+def warehouse_returns(request, user, data):
+    return listing(request, operations.return_tasks(user), operations.return_view)
+
+
+@api("POST")
+def warehouse_receive(request, user, data, return_id):
+    return operations.receive_return(user, return_id, data)
+
+
+@api("POST")
+def warehouse_quality(request, user, data, return_id):
+    return operations.assess_return(user, return_id, data)
 
 
 @api("POST", exchange=True)
