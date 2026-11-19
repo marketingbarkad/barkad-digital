@@ -41,6 +41,25 @@
 - Для планирования маркетинга выдайте `commerce.manage_marketing_plans` и откройте `/office/marketing/`. Расчёт использует язык профиля и последнее согласие активного розничного покупателя. В журнале остаются дата, критерии, версии и агрегированное число. Черновик хранит выбранный канал для планирования.
 - Для изменения зон выдайте `commerce.manage_delivery_zones`. В «Настройки системы → Зоны доставки» внесите адреса и включите нужную зону. В Django Admin привяжите к ней интервалы раздела доставки. Сайт и приложение проверяют адрес при расчёте, сервер повторно проверяет его при оформлении. Используются точные адреса с нормализацией регистра, пробелов и запятых. Для обязательной зоны включите `BARKAD_REQUIRE_DELIVERY_ZONE=1` после настройки всех обслуживаемых интервалов. Отключённая зона закрывает новые бронирования и сохраняет данные ранее оформленных заказов.
 
+## Главные экраны сайта и Flutter
+
+В Back Office откройте «Контент и сайт → Главные экраны» или ссылку «Главные экраны» в настройках системы. Требуется право `commerce.publish_contentpage`. Подготовка баннера в CMS требует также `commerce.change_contentpage`.
+
+1. Для баннера создайте в «Контент и сайт» публикацию типа «Баннер». Добавьте заголовок, короткий текст и изображение из медиатеки. Опубликуйте баннер для сайта, Flutter или обоих каналов.
+2. В «Главные экраны» выберите язык, добавьте размещение баннера и укажите подпись и действие кнопки. Кнопка открывает каталог или акцию «Собери слово».
+3. Для подборки добавьте заголовок и артикулы в нужном порядке. Размещение можно направить на один или оба канала. Архивные товары скрываются, цена и остаток берутся из текущего каталога.
+4. Укажите порядок блоков, при необходимости задайте интервал показа по Бишкеку, поставьте флаг «Показывать блок по расписанию» и сохраните. Меньшее число означает более раннее место. В сайдбаре видно, что показывается сейчас. Баннер в первом блоке становится основным.
+5. Проверьте сайт через переключатель RU/KY. Во Flutter главная подбирает блоки по языку профиля. Корзина сохраняется между четырьмя вкладками в текущей сессии приложения.
+
+При пустых настройках действует исходная главная. Редакционная фотография мантов сгенерирована встроенным ImageGen. Файлы `commerce/static/commerce/home-dinner.webp` и `mobile/assets/home-dinner.webp` используются соответственно на сайте и во Flutter. Опубликованный баннер позволяет поставить фотографию BARKAD через CMS.
+
+<details>
+<summary>Промпт фотографии</summary>
+
+Generate a real-looking editorial food photograph to be cropped on a Central Asian frozen-food grocery website. 3:2 landscape. The subject is a single shallow hand-glazed ivory ceramic serving plate full of seven distinctive Central Asian steamed manty dumplings with neat hand-pinched seams, appetizing warm color and thin translucent dough, a little chopped dill and freshly cracked black pepper, a tiny yogurt/sour cream dish at the top corner, wheat colored linen and pale warm beige limestone surface. Camera at oblique 50 degrees, restrained warm daylight from right, subtle shadow. Plate centered slightly to right and fully visible with space around it so crop works on mobile. Palette warm oat, pale terracotta hints and restrained herb green. Photorealistic premium everyday family food, no packaging, no utensils with logos, no text, no people, no graphics, one coherent scene.
+
+</details>
+
 ## Меню сайта
 
 В «Контент и сайт → Меню сайта» издатель с правом `commerce.publish_contentpage` выбирает RU или KY и настраивает заголовок пункта, расположение, порядок, ссылку на страницу либо встроенный раздел, видимость и один уровень вложения. Предпросмотр показывает пункты выбранного языка. Связанные страницы отображаются после публикации в веб-канале и скрываются после снятия. Системные ссылки сайта остаются доступны.
