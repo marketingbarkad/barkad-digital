@@ -1,3 +1,5 @@
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'api.dart';
