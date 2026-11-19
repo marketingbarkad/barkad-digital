@@ -1,0 +1,22 @@
+{% load l10n %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="language" value="{{ language }}">
+  {% if item %}<input type="hidden" name="item_id" value="{{ item.pk }}"><input type="hidden" name="version" value="{{ item.version }}">{% endif %}
+  <label>Название <input name="title" value="{{ item.title }}" maxlength="80" required></label>
+  <label>Расположение <select name="area">
+    {% for value, label in areas %}<option value="{{ value }}"{% if item.area == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></label>
+  <label>Порядок <input name="rank" type="number" min="0" max="9999" value="{% if item %}{{ item.rank|unlocalize }}{% else %}10{% endif %}" required></label>
+  <label>Ссылка <select name="target" required>
+    {% for value, route in destinations %}<option value="{{ value }}"{% if item.route == value %} selected{% endif %}>{{ route.0 }}</option>{% endfor %}
+    {% for page in pages %}<option value="page:{{ page.pk }}"{% if item.page_id == page.pk %} selected{% endif %}>{{ page.title }}</option>{% endfor %}
+  </select></label>
+  <label>Вложить в пункт <select name="parent"><option value="">Верхний уровень</option>
+    {% for parent in parents %}{% if parent.pk != item.pk %}
+    <option value="{{ parent.pk }}"{% if item.parent_id == parent.pk %} selected{% endif %}>{{ parent.get_area_display }} · {{ parent.title }}</option>
+    {% endif %}{% endfor %}
+  </select></label>
+  <label class="check"><input type="checkbox" name="enabled"{% if not item or item.enabled %} checked{% endif %}> Показывать на сайте</label>
+  <button>Сохранить</button>
+</form>

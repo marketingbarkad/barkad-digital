@@ -1,0 +1,14 @@
+{% if items %}
+<nav class="managed-nav{% if style %} {{ style }}{% endif %}" aria-label="{{ label }}">
+  <ul>
+    {% for link in items %}
+    <li>
+      <a href="{{ link.url }}">{{ link.title }}</a>
+      {% if link.children %}
+      <ul>{% for child in link.children %}<li><a href="{{ child.url }}">{{ child.title }}</a></li>{% endfor %}</ul>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endif %}

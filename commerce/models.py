@@ -397,6 +397,34 @@ class ContentPage(Identified):
         constraints = [models.UniqueConstraint(fields=["language", "slug"], name="unique_content_path")]
 
 
+class WebsiteMenuItem(Identified):
+    class Area(models.TextChoices):
+        MAIN = "main", "Основное меню"
+        SECONDARY = "secondary", "Дополнительное меню"
+        FOOTER = "footer", "Подвал"
+        MOBILE = "mobile", "Меню мобильной версии сайта"
+
+    language = models.CharField(max_length=2, choices=ContentPage.Language.choices)
+    area = models.CharField(max_length=12, choices=Area.choices)
+    title = models.CharField(max_length=80)
+    rank = models.PositiveSmallIntegerField(default=10)
+    enabled = models.BooleanField(default=True)
+    parent = models.ForeignKey("self", null=True, blank=True, related_name="children", on_delete=models.PROTECT)
+    page = models.ForeignKey(ContentPage, null=True, blank=True, on_delete=models.PROTECT)
+    route = models.CharField(max_length=20, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["language", "area", "rank"])]
+        constraints = [models.CheckConstraint(
+            condition=(models.Q(page__isnull=False, route="") |
+                       (models.Q(page__isnull=True) & ~models.Q(route=""))),
+            name="website_menu_one_destination",
+        )]
+
+
 class ContentRevision(Identified):
     page = models.ForeignKey(ContentPage, related_name="revisions", on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)

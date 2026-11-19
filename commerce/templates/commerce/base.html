@@ -15,17 +15,29 @@
     <nav aria-label="Основная навигация">
       <a href="{% url 'storefront' %}#catalog">Каталог</a>
       <a href="{% url 'partner_apply' %}">Для бизнеса</a>
-      {% for item in navigation %}
-      <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>
-      {% endfor %}
+      {% if not website_menu.custom_main %}
+        {% for item in navigation %}
+        <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>
+        {% endfor %}
+      {% endif %}
       <a href="{% url 'office' %}">Back Office</a>
     </nav>
+  </div>
+  <div class="bound">
+    {% if website_menu.mobile %}
+    {% include "commerce/navigation_links.html" with items=website_menu.main label="Разделы сайта" style="managed-nav-desktop" %}
+    {% include "commerce/navigation_links.html" with items=website_menu.mobile label="Мобильное меню сайта" style="managed-nav-mobile" %}
+    {% else %}
+    {% include "commerce/navigation_links.html" with items=website_menu.main label="Разделы сайта" %}
+    {% endif %}
+    {% include "commerce/navigation_links.html" with items=website_menu.secondary label="Дополнительное меню" %}
   </div>
 </header>
 {% block content %}{% endblock %}
 <footer class="bound footer">{{ site_options.display_name|default:"Barkad Digital" }} · Бишкек
   {% if site_options.support_email %} · <a href="mailto:{{ site_options.support_email }}">{{ site_options.support_email }}</a>{% endif %}
   {% if site_options.support_phone %} · <a href="tel:{{ site_options.support_phone }}">{{ site_options.support_phone }}</a>{% endif %}
+  {% include "commerce/navigation_links.html" with items=website_menu.footer label="Ссылки в подвале" %}
 </footer>
 {% block scripts %}{% endblock %}
 </body>

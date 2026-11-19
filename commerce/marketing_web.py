@@ -1,10 +1,12 @@
+from decimal import Decimal
+
 from django.contrib.auth.decorators import login_required, permission_required
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import marketing
+from . import marketing, marketing_metrics
 from .contracts import Problem, bad_input, identity, missing
 
 
@@ -59,3 +61,19 @@ def office(request):
         "languages": marketing.LANGUAGES.items(), "channels": marketing.CHANNELS.items(),
         "error": error,
     }, status=status)
+
+
+@never_cache
+@login_required
+@permission_required(marketing.PERMISSION, raise_exception=True)
+@require_http_methods(["GET"])
+def results(request):
+    try:
+        record = marketing_metrics.summary(request.user, request.GET)
+    except Problem as problem:
+        return render(request, "commerce/marketing_results.html", {"error": str(problem)}, status=problem.status)
+    for entry in [*record["promos"], record["referrals"]]:
+        for name, amount in list(entry.items()):
+            if name.endswith("_minor"):
+                entry[name.removesuffix("_minor") + "_som"] = Decimal(amount) / 100
+    return render(request, "commerce/marketing_results.html", record)

@@ -4,6 +4,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Контент и сайт</h1>
+  {% if can_publish %}<p><a href="{% url 'website_navigation' %}">Меню сайта</a></p>{% endif %}
   {% if errors %}<p role="alert">{{ errors }}</p>{% endif %}
   {% if dependencies %}<ul>{% for link in dependencies %}<li>{{ link }}</li>{% endfor %}</ul>{% endif %}
   <div class="store-layout cms-layout">

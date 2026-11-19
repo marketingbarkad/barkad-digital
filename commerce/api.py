@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, marketing,
+    access, account, bulk_crm, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
     site_options, staff,
     stock_monitor,
@@ -351,6 +351,11 @@ def finance_verification(request, user, data):
 @api("GET")
 def refund_registry(request, user, data):
     return listing(request, refunds.registry(user), refunds.view)
+
+
+@api("GET")
+def marketing_results(request, user, data):
+    return marketing_metrics.summary(user, request.GET)
 
 
 @api("GET")

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 
 from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, staff_web, web
-from commerce import delivery_zone_web, integration_settings, marketing_web, referral_web, word_campaign_web
+from commerce import delivery_zone_web, integration_settings, marketing_web, navigation, referral_web, word_campaign_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -12,10 +12,12 @@ urlpatterns = [
     path("", web.storefront, name="storefront"),
     path("office/", web.office, name="office"),
     path("office/marketing/", marketing_web.office, name="marketing_office"),
+    path("office/marketing/results/", marketing_web.results, name="marketing_results"),
     path("office/marketing/word/", word_campaign_web.office, name="word_campaign_office"),
     path("office/marketing/referrals/", referral_web.office, name="referral_office"),
     path("office/orders/<uuid:order_id>/", registry_web.sales_order, name="sales_order"),
     path("office/content/", web.content_office, name="content_office"),
+    path("office/content/navigation/", navigation.office, name="website_navigation"),
     path("office/partners/", business_web.office, name="partner_office"),
     path("office/returns/", operations_web.returns, name="return_office"),
     path("office/picking/", dispatch_web.picking, name="picking_office"),
@@ -107,6 +109,7 @@ urlpatterns = [
     path("api/v1/office/warehouse/stock", api.warehouse_stock),
     path("api/v1/office/deliveries", api.delivery_monitoring),
     path("api/v1/office/finance/verification", api.finance_verification),
+    path("api/v1/office/marketing/results", api.marketing_results),
     path("api/v1/office/marketing/segments", api.audience_segment_collection),
     path("api/v1/office/marketing/segments/<uuid:segment_id>", api.audience_segment_write),
     path("api/v1/office/marketing/campaigns", api.campaign_draft_collection),

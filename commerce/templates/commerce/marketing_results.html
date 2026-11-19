@@ -1,0 +1,36 @@
+{% extends "commerce/base.html" %}
+{% block title %}Результаты маркетинга · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>
+  <h1>Результаты маркетинга</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <form method="get" class="work-item filters">
+    <label>С <input name="start" type="date" value="{{ period.start }}" required></label>
+    <label>По <input name="end" type="date" value="{{ period.end }}" required></label>
+    <button>Показать</button>
+  </form>
+  <section class="work-item">
+    <h2>Промокоды</h2>
+    <p>Использование учитывается по дате применения в Бишкеке. В суммах заказов учтены доставка, скидки и списанные бонусы.</p>
+    {% for row in promos %}
+    <article>
+      <h3>{{ row.name }} · {{ row.code }}</h3>
+      <p>Использований {{ row.uses }} · покупателей {{ row.buyers }} · доставлено заказов {{ row.fulfilled }}</p>
+      <p>К оплате по заказам {{ row.ordered_som|floatformat:2 }} сом · скидки {{ row.discount_som|floatformat:2 }} сом</p>
+    </article>
+    {% empty %}<p>За выбранный период использований нет.</p>{% endfor %}
+    {% if more_promos %}<p>Показаны 100 наиболее используемых промокодов. Чтобы увидеть остальные, сузьте период.</p>{% endif %}
+  </section>
+  <section class="work-item">
+    <h2>Приглашения и бонусы</h2>
+    <p>Регистраций по приглашению {{ referrals.registered }} · бонусов за покупки {{ referrals.rewarded }}</p>
+    <p>Начислено {{ referrals.reward_som|floatformat:2 }} сом · списано {{ referrals.spent_som|floatformat:2 }} сом · возвращено {{ referrals.restore_som|floatformat:2 }} сом</p>
+  </section>
+  <section class="work-item">
+    <h2>«Собери слово»</h2>
+    <p>Покупателей с буквами {{ word.buyers }} · выдано букв {{ word.letters }} · присуждено корзин {{ word.prizes }} · вручено {{ word.handed }}</p>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

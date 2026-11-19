@@ -53,4 +53,7 @@ class WebsiteNavigationTests(TestCase):
         russian_version = observer.get("/")
         self.assertContains(russian_version, 'href="/#catalog"')
         self.assertNotContains(russian_version, "Биз тууралуу")
-        self.assertContains(observer.get(office), "Биз тууралуу")
+        editing = observer.get(office, {"language": "ky"})
+        self.assertContains(editing, "Биз тууралуу")
+        self.assertEqual(editing.context["preview"]["main"][0]["children"], [])
+        self.assertEqual(observer.get("/pages/ky/company-navigation/").status_code, 404)

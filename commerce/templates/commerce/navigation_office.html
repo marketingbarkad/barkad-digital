@@ -1,0 +1,36 @@
+{% extends "commerce/base.html" %}
+{% block title %}Меню сайта · Back Office{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'content_office' %}">Контент и сайт</a></p>
+  <h1>Меню сайта</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="get" class="filters">
+    <label>Язык <select name="language">
+      {% for value, label in languages %}<option value="{{ value }}"{% if language == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <button>Открыть</button>
+  </form>
+  <section class="work-item">
+    <h2>Предпросмотр меню</h2>
+    <p>Пункты со страницами появляются после публикации на сайте. Встроенные ссылки сайта доступны в каждой языковой версии.</p>
+    {% include "commerce/navigation_links.html" with items=preview.main label="Основное меню" %}
+    {% include "commerce/navigation_links.html" with items=preview.secondary label="Дополнительное меню" %}
+    {% include "commerce/navigation_links.html" with items=preview.footer label="Подвал" %}
+    {% include "commerce/navigation_links.html" with items=preview.mobile label="Мобильная версия сайта" %}
+  </section>
+  <section class="work-item">
+    <h2>Пункты меню</h2>
+    {% for item in items %}
+    <details>
+      <summary>{{ item.title }} · {{ item.get_area_display }} · {{ item.rank }}{% if not item.enabled %} · отключён{% endif %}</summary>
+      {% include "commerce/navigation_form.html" %}
+    </details>
+    {% empty %}<p>Настраиваемых пунктов пока нет.</p>{% endfor %}
+    <details>
+      <summary>Добавить пункт</summary>
+      {% include "commerce/navigation_form.html" with item=None %}
+    </details>
+  </section>
+</main>
+{% endblock %}
