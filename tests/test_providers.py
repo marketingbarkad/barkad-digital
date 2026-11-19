@@ -1,0 +1,137 @@
+import hashlib
+import hmac
+import json
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+
+from commerce.models import Audit, Order
+
+
+API = "/api/v1"
+
+
+@override_settings(BARKAD_DEMO=False, BARKAD_SMS_PROVIDER="nikita", BARKAD_NIKITA_ENABLED=True,
+                   BARKAD_NIKITA_LOGIN="mock-account", BARKAD_NIKITA_PASSWORD="mock-secret",
+                   BARKAD_NIKITA_SENDER="BARKAD")
+class NikitaTests(TestCase):
+    def post(self, path, body):
+        return self.client.post(API + path, body, content_type="application/json")
+
+    def test_verified_gateway_acceptance_sends_code_without_exposing_it(self):
+        self.assertContains(self.client.get(API + "/checkout/capabilities"), "cash_on_delivery")
+        captured = {}
+
+        def exchange(host, path, body, headers):
+            self.assertEqual((host, path), ("smspro.nikita.kg", "/api/message"))
+            root = ElementTree.fromstring(body)
+            self.assertEqual(root.findtext("phones/phone"), "996555021101")
+            self.assertEqual(root.findtext("sender"), "BARKAD")
+            self.assertLessEqual(len(root.findtext("id")), 12)
+            self.assertIsNone(root.find("test"))
+            captured["code"] = root.findtext("text").split()[-1]
+            return f"<response><id>{root.findtext('id')}</id><status>0</status><phones>1</phones></response>".encode()
+
+        with patch("commerce.provider_http.post", side_effect=exchange) as send:
+            result = self.post("/auth/challenges", {"phone":"+996555021101"})
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertNotIn("demo_code", result.json())
+            self.assertEqual(self.post("/auth/challenges", {"phone":"+996555021101"}).status_code, 429)
+            self.assertEqual(send.call_count, 1)
+        confirmed = self.post("/auth/verify", {"id":result.json()["id"], "code":captured["code"]})
+        self.assertEqual(confirmed.status_code, 200, confirmed.content)
+
+    def test_gateway_error_is_safe_and_keeps_resend_throttle(self):
+        self.assertEqual(self.client.get(API + "/checkout/capabilities").status_code, 200)
+        start = "/auth/challenges"
+        with patch("commerce.provider_http.post", return_value=b"<response><status>2</status></response>"):
+            result = self.post(start, {"phone":"+996555021102"})
+            self.assertEqual(result.status_code, 503)
+            self.assertNotIn(b"mock-secret", result.content)
+            self.assertEqual(self.post(start, {"phone":"+996555021102"}).status_code, 429)
+
+
+@override_settings(BARKAD_DEMO=True, BARKAD_GOPAY_TEST_ENABLED=True, BARKAD_GOPAY_TEST_API_KEY="test-fixture",
+                   BARKAD_GOPAY_TEST_SECRET="request-demo", BARKAD_GOPAY_WEBHOOK_SECRET="webhook-demo")
+class GoPayTests(TestCase):
+    def setUp(self):
+        self.buyer = get_user_model().objects.create_user("buyer")
+        self.other = get_user_model().objects.create_user("other")
+        self.order = Order.objects.create(user=self.buyer, address="Учебный адрес", contact="+996555021168",
+                                          total_minor=12123, payment_method="gopay", idempotency_key="test",
+                                          request_hash="hash")
+        self.uri = f"/orders/{self.order.pk}/payment"
+        self.payment_id = "ab" * 16
+        self.client.force_login(self.buyer)
+
+    def body(self, status="CREATED", **fields):
+        return {"order_id":self.order.pk.hex,"amount":"121.23","payment_id":self.payment_id,
+                "testing_mode":True, "status":status,
+                "checkout_url":f"https://pay.gopay.kg/p/{self.payment_id}/"} | fields
+
+    def provider_result(self, status="CREATED", **fields):
+        return json.dumps({"status":"OK","code":"0000","data":self.body(status, **fields)}).encode()
+
+    def request(self, path, data=None):
+        return self.client.post(API + path, data or {}, content_type="application/json")
+
+    def prepare(self):
+        Order.objects.filter(pk=self.order.pk).update(exchange_status="acknowledged")
+
+    def webhook(self, status, *, signature=True, nonce="abc", **fields):
+        raw = json.dumps({"event":"payment." + status.lower(),"data":self.body(status, **fields)}).encode()
+        digest = hmac.new(b"webhook-demo", nonce.encode() + b"\n" + raw + b"\n", hashlib.sha512).hexdigest().upper()
+        return self.client.post(API + "/payments/gopay/events", raw, content_type="application/json",
+                                HTTP_GOPAY_NONCE=nonce, HTTP_GOPAY_SIGNATURE=digest if signature else "bad")
+
+    def test_payment_idempotency_signatures_and_mode_are_verified(self):
+        self.assertContains(self.client.get(API + "/checkout/capabilities"), "gopay")
+        denied = self.request(self.uri)
+        self.assertEqual(denied.status_code, 409)
+        self.prepare()
+
+        def gateway(host, path, raw, headers):
+            self.assertEqual((host, path), ("api.gopay.kg", "/v1/payments"))
+            payload = json.loads(raw)
+            self.assertEqual(payload["order_id"], self.order.pk.hex)
+            self.assertEqual(payload["amount"], "121.23")
+            self.assertTrue(payload["testing_mode"])
+            self.assertNotIn("buyer", payload)
+            buf = headers["GoPay-Nonce"].encode() + b"\n" + raw + b"\n"
+            signature = hmac.new(b"request-demo", buf, hashlib.sha512).hexdigest().upper()
+            self.assertEqual(headers["GoPay-Signature"], signature)
+            return self.provider_result()
+
+        with patch("commerce.provider_http.post", side_effect=gateway) as transport:
+            first = self.request(self.uri)
+            self.assertEqual(first.status_code, 201, first.content)
+            self.assertEqual(self.request(self.uri).json()["id"], first.json()["id"])
+            self.assertEqual(transport.call_count, 1)
+        self.assertEqual(self.webhook("COMMITTED", signature=False).status_code, 401)
+        self.assertEqual(self.webhook("COMMITTED", amount="0.01").status_code, 409)
+        self.assertEqual(self.webhook("COMMITTED", testing_mode=False).status_code, 409)
+        self.assertEqual(self.webhook("COMMITTED").status_code, 200)
+        self.assertEqual(self.webhook("COMMITTED").status_code, 200)
+        self.assertEqual(self.webhook("FAILED", nonce="xyz").status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "test_paid")
+        self.assertEqual(Audit.objects.filter(order=self.order, action="gopay_test_paid").count(), 1)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(API + self.uri).status_code, 404)
+
+    def test_ambiguous_creation_is_queried_without_creating_again(self):
+        self.assertEqual(self.client.get(API + "/checkout/capabilities").status_code, 200)
+        self.prepare()
+        with patch("commerce.provider_http.post", side_effect=TimeoutError) as transport:
+            response = self.request(self.uri)
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(response.json()["status"], "unknown")
+            self.assertEqual(self.request(self.uri).json()["status"], "unknown")
+            self.assertEqual(transport.call_count, 1)
+        with patch("commerce.provider_http.post", return_value=self.provider_result("COMMITTED")) as transport:
+            result = self.request(self.uri + "/refresh")
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json()["status"], "committed")
+            self.assertEqual(transport.call_args.args[1], "/v1/payments/query")
