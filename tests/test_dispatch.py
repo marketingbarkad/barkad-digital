@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, Product, RetailReceipt, Site, StaffProfile
+from commerce.models import Audit, Company, Delivery, Order, OrderLine, Outbox, Picking, Product, RetailReceipt, Site, StaffProfile
 
 
 API = "/api/v1"
@@ -148,3 +148,20 @@ class DispatchTests(TestCase):
         self.assertEqual(self.client.get(url, {"day": "2026-11-18"}).json()["totals"]["deliveries"], 0)
         self.client.force_login(self.expediter)
         self.assertEqual(self.client.get(url).status_code, 403)
+
+
+    def test_receipt_can_be_recorded_without_an_active_marketing_campaign(self):
+        order = self.order("ordinary-cash")
+        order.status = "fulfilled"
+        order.save(update_fields=["status"])
+        Outbox.objects.create(order=order, payload={})
+        accountant = get_user_model().objects.create_superuser("local-accountant")
+        self.client.force_login(accountant)
+        settings = "/office/marketing/referrals/"
+        receipt = {"action": "confirm_cash", "order_id": str(order.pk), "receipt": "QA-no-promos"}
+        self.assertEqual(self.client.post(settings, receipt).status_code, 302)
+        self.assertEqual(self.client.post(settings, receipt).status_code, 302)
+        self.assertEqual(RetailReceipt.objects.filter(order=order).count(), 1)
+        self.assertEqual(self.client.post(settings, receipt | {"receipt": "different"}).status_code, 409)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, "unpaid")
