@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import csrf_exempt
 
-from . import access, account, claims, content, crm, dispatch, exchange, fulfillment, operations, partners, pricing, reporting, sales, staff
+from . import access, account, claims, content, crm, dispatch, exchange, fulfillment, gopay, operations, partners, pricing, reporting, sales, staff
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking
 
@@ -112,7 +112,7 @@ def login(request, user, data):
 
 @api("POST", public=True)
 def challenge(request, user, data):
-    return access.start_phone(data)
+    return access.start_phone(data, request.META.get("REMOTE_ADDR", ""))
 
 
 @api("POST", public=True)
@@ -244,6 +244,48 @@ def catalog(request, user, data):
 @api("POST")
 def quote(request, user, data):
     return sales.quote(user, data)
+
+
+@api("GET", public=True)
+def checkout_capabilities(request, user, data):
+    return {"payment_methods": ["cash_on_delivery"] + (["gopay"] if gopay.enabled() else []),
+            "gopay_test_mode": gopay.enabled()}
+
+
+@api("POST")
+def payment_start(request, user, data, order_id):
+    return gopay.start(user, order_id)
+
+
+@api("GET")
+def payment_get(request, user, data, order_id):
+    return gopay.get_payment(user, order_id)
+
+
+@csrf_exempt
+def payment_collection(request, order_id):
+    endpoint = payment_start if request.method == "POST" else payment_get
+    return endpoint(request, order_id)
+
+
+@api("POST")
+def payment_refresh(request, user, data, order_id):
+    return gopay.refresh(user, order_id)
+
+
+@csrf_exempt
+def gopay_event(request):
+    if request.method != "POST":
+        return error_response(Problem("method_not_allowed", "Требуется POST.", 405))
+    try:
+        if request.content_type != "application/json":
+            raise bad_input("body")
+        return JsonResponse(gopay.handle_event(request.body, request.headers.get("GoPay-Nonce"),
+                                               request.headers.get("GoPay-Signature")))
+    except RequestDataTooBig:
+        return error_response(bad_input("body"))
+    except Problem as error:
+        return error_response(error)
 
 
 @api("GET")

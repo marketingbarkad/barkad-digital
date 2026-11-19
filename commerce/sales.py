@@ -216,6 +216,8 @@ def repeat_order(user, order_id):
 
 @transaction.atomic
 def checkout(user, data, key):
+    from . import gopay
+
     require_user(user)
     if staff_role(user):
         raise forbidden()
@@ -237,7 +239,8 @@ def checkout(user, data, key):
         return replay.initial_result, 200
     if not settings.BARKAD_DEMO and not settings.BARKAD_ENABLE_CHECKOUT:
         raise Problem("checkout_unavailable", "Оформление временно недоступно.", 503)
-    if normalized["payment_method"] != "cash_on_delivery":
+    method = normalized["payment_method"]
+    if method != "cash_on_delivery" and (method != "gopay" or not gopay.enabled()):
         raise bad_input("payment_method")
     try:
         snapshot = signing.loads(normalized["quote"], salt=QUOTE_SALT, max_age=600)
@@ -260,6 +263,8 @@ def checkout(user, data, key):
     )
     if quoted_terms and quoted_terms != terms:
         raise Problem("quote_changed", "Условия изменились. Пересчитайте корзину.", 409)
+    if method == "gopay" and not 1 <= total(terms) <= gopay.MAX_MINOR:
+        raise Problem("payment_amount", "Сумма вне диапазона GoPay.", 409)
     order = Order.objects.create(
         user=user, site=site, contact=normalized["contact"], address=normalized["address"],
         comment=normalized["comment"], total_minor=total(terms), pricing=terms,

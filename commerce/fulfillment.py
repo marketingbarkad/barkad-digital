@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 
@@ -28,6 +29,8 @@ def order_action(user, order_id, data):
     action = text_field(data, "action", 32)
     if action != "confirm" or order.status != "accepted" or order.exchange_status != "acknowledged":
         raise conflict("Подтверждение доступно после регистрации заказа в 1С.")
+    if order.payment_method == "gopay" and not (settings.BARKAD_DEMO and order.payment_status == "test_paid"):
+        raise conflict("Дождитесь подтверждения оплаты GoPay.")
     previous = order.status
     order.status = "confirmed"
     order.version += 1
@@ -287,6 +290,7 @@ def order_details(user, order_id):
     if order is None:
         raise missing()
     data = order_view(order)
+    data["payment_method"] = order.payment_method
     delivery = Delivery.objects.filter(order=order).first()
     data["delivery_status"] = delivery.status if delivery else None
     cancellation = order.cancellations.order_by("-created_at", "-pk").first()

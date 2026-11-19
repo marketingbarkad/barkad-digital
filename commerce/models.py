@@ -226,6 +226,18 @@ class PhoneChallenge(Identified):
     window_started_at = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
     used = models.BooleanField(default=False)
+    sms_state = models.CharField(max_length=16, default="legacy")
+    sms_reference = models.CharField(max_length=12, blank=True)
+
+
+class GoPayPayment(Identified):
+    order = models.OneToOneField(Order, related_name="gopay_payment", on_delete=models.PROTECT)
+    amount_minor = models.PositiveBigIntegerField()
+    provider_id = models.CharField(max_length=32, null=True, unique=True)
+    checkout_url = models.URLField(blank=True)
+    status = models.CharField(max_length=16, default="creating")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class ContentPage(Identified):

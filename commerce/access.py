@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
+from . import nikita
 from .contracts import Problem, bad_input, phone_number, identity, text_field
 from .models import ApiSession, Membership, PhoneChallenge, StaffProfile
 
@@ -85,11 +86,12 @@ def otp_digest(phone, code):
     return salted_hmac("barkad-phone", phone + ":" + code, algorithm="sha256").hexdigest()
 
 
+def sms_unavailable():
+    return Problem("sms_unavailable", "Отправка кода временно недоступна.", 503)
+
+
 @transaction.atomic
-def start_phone(data):
-    if not settings.BARKAD_DEMO:
-        raise Problem("sms_unavailable", "Подтверждение телефона пока недоступно.", 503)
-    phone = phone_number(data)
+def reserve_phone_code(phone, is_demo):
     now = timezone.now()
     challenge, created = PhoneChallenge.objects.select_for_update().get_or_create(
         phone=phone, defaults={"issued_at": now, "window_started_at": now},
@@ -104,20 +106,51 @@ def start_phone(data):
     challenge.issued_at = now
     challenge.digest = otp_digest(phone, code)
     challenge.used = False
+    challenge.sms_state = "demo" if is_demo else "sending"
+    challenge.sms_reference = secrets.token_hex(6)
     challenge.save()
-    return {"id": str(challenge.pk), "expires_in": 300, "resend_in": 60, "demo_code": code}
+    return challenge, code
+
+
+def start_phone(data, client_ip=""):
+    is_demo = settings.BARKAD_DEMO
+    if not is_demo and not nikita.enabled():
+        raise sms_unavailable()
+    phone = phone_number(data)
+    if not is_demo:
+        key = "nikita-otp:" + token_digest(client_ip)
+        cache.add(key, 0, timeout=900)
+        try:
+            attempts = cache.incr(key)
+        except ValueError:
+            attempts = 1
+        if attempts > 20:
+            raise Problem("rate_limited", "Подождите перед повторной отправкой.", 429)
+    challenge, code = reserve_phone_code(phone, is_demo)
+    result = {"id": str(challenge.pk), "expires_in": 300, "resend_in": 60}
+    if is_demo:
+        return result | {"demo_code": code}
+    accepted = nikita.send_code(phone, challenge.sms_reference, code)
+    renewed = PhoneChallenge.objects.filter(pk=challenge.pk, sms_reference=challenge.sms_reference).update(
+        sms_state="sent" if accepted else "failed",
+    )
+    if not accepted or not renewed:
+        raise sms_unavailable()
+    return result
 
 
 def verify_phone(data, establish_session=new_session):
-    if not settings.BARKAD_DEMO:
-        raise Problem("sms_unavailable", "Подтверждение телефона пока недоступно.", 503)
+    is_demo = settings.BARKAD_DEMO
+    if not is_demo and not nikita.enabled():
+        raise sms_unavailable()
     challenge_id = identity(data.get("id"))
     code = text_field(data, "code", 6)
     if len(code) != 6 or not code.isascii() or not code.isdigit():
         raise bad_input("code")
     with transaction.atomic():
         challenge = PhoneChallenge.objects.select_for_update().filter(pk=challenge_id).first()
-        if not challenge or challenge.used:
+        allowed = {"demo", "legacy"} if is_demo else {"sent"}
+        if not challenge or challenge.used or challenge.sms_state not in allowed:
             raise Problem("challenge_closed", "Запросите новый код.", 409)
         if timezone.now() >= challenge.issued_at + timedelta(minutes=5):
             raise Problem("code_expired", "Срок действия кода истёк.", 400)
