@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, claims, content, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, marketing,
+    access, account, bulk_crm, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, marketing,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
     site_options, staff,
     stock_monitor,
@@ -754,15 +754,20 @@ def plan_reassign(request, user, data, plan_id):
 
 @api("GET")
 def deliveries(request, user, data):
-    queryset = fulfillment.own_deliveries(user).select_related("order", "plan").order_by(
+    queryset = fulfillment.own_deliveries(user).select_related("order", "order__retailreceipt", "plan").order_by(
         "-plan__day", "plan_id", "position", "-created_at", "pk",
     )
     return listing(request, queryset, fulfillment.delivery_view)
 
 
+@api("GET")
+def courier_shift_report(request, user, data):
+    return courier_report.read(user, request.GET)
+
+
 @api("POST")
 def delivery_action(request, user, data, delivery_id):
-    return fulfillment.delivery_action(user, delivery_id, data)
+    return fulfillment.delivery_action(user, delivery_id, data, request.headers.get("Idempotency-Key"))
 
 
 @api("POST")

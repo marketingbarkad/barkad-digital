@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'courier_report.dart';
 import 'market.dart';
 import 'partner_finance.dart';
 import 'rewards.dart';
@@ -27,7 +28,9 @@ class Workspace extends StatelessWidget {
         finance.isNotEmpty &&
         (profile['sites'] as List).isEmpty;
     final Widget page = switch (role) {
-      'courier' || 'expediter' => DeliveryList(api: api),
+      'courier' ||
+      'expediter' =>
+        DeliveryList(api: api, showCourierReport: role == 'courier'),
       'partner' when financeOnly => PartnerFinance(api: api, sites: finance),
       'partner' || 'customer' => Market(api: api, profile: profile),
       _ => const Center(child: Text('Откройте рабочее место в Back Office.')),
@@ -76,7 +79,10 @@ class Workspace extends StatelessWidget {
 class DeliveryList extends StatefulWidget {
   final BarkadApi api;
 
-  const DeliveryList({super.key, required this.api});
+  final bool showCourierReport;
+
+  const DeliveryList(
+      {super.key, required this.api, this.showCourierReport = false});
 
   @override
   State<DeliveryList> createState() => _DeliveryListState();
@@ -86,9 +92,10 @@ class _DeliveryListState extends State<DeliveryList> {
   late Future<Json> tasks =
       widget.api.get('/my/deliveries', query: {'limit': '100'});
   bool busy = false;
+  ({String path, String key, Json body})? pending;
 
   Future<void> perform(Json item, String action) async {
-    if (busy) return;
+    if (busy || pending != null) return;
     setState(() => busy = true);
     try {
       Json evidence = {};
@@ -105,20 +112,65 @@ class _DeliveryListState extends State<DeliveryList> {
         if (result == null || !mounted) return;
         evidence = result;
       }
-      await widget.api.post('/deliveries/${item['id']}/actions', {
-        'version': item['version'],
-        'action': action,
-        ...evidence,
-      });
-      if (mounted) refresh();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(errorMessage(error))));
-      if (error is ApiFailure && error.status == 409) refresh();
+      pending = (
+        path: '/deliveries/${item['id']}/actions',
+        key: newOperationKey(),
+        body: {'version': item['version'], 'action': action, ...evidence},
+      );
+      await sendPending();
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> resend() async {
+    if (busy || pending == null) return;
+    setState(() => busy = true);
+    try {
+      await sendPending();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> sendPending() async {
+    final request = pending!;
+    try {
+      await widget.api.post(request.path, request.body, key: request.key);
+      pending = null;
+      if (mounted) refresh();
+    } catch (error) {
+      if (!mounted) return;
+      if (error is ApiFailure &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          error.status != 408 &&
+          error.status != 429) {
+        pending = null;
+        refresh();
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(errorMessage(error))),
+      );
+    }
+  }
+
+  String? paymentLabel(Json item) {
+    final payment = item['payment'] as Json?;
+    if (payment == null) return null;
+    return switch (payment['method']) {
+      'cash_on_delivery' when payment['cash_receipt_recorded'] == true =>
+        'Наличные подтверждены по чеку',
+      'cash_on_delivery' when (payment['cash_due_minor'] as int) > 0 =>
+        'Наличными по заказу ${formatSom(payment['cash_due_minor'] as int)}',
+      'cash_on_delivery' => 'Наличными к получению 0 сом',
+      'bonuses' => 'Оплачено бонусами',
+      'gopay' when payment['status'] == 'test_paid' =>
+        'GoPay · тестовая оплата подтверждена',
+      'gopay' when payment['status'] == 'paid' => 'GoPay · оплата подтверждена',
+      'gopay' => 'GoPay · ожидается подтверждение оплаты',
+      _ => null,
+    };
   }
 
   void refresh() => setState(
@@ -154,8 +206,23 @@ class _DeliveryListState extends State<DeliveryList> {
           padding: const EdgeInsets.all(12),
           children: [
             OutlinedButton(
-                onPressed: busy ? null : refresh,
+                onPressed: busy || pending != null ? null : refresh,
                 child: const Text('Обновить')),
+            if (pending != null)
+              FilledButton(
+                onPressed: busy ? null : resend,
+                child: const Text('Проверить результат отправки'),
+              ),
+            if (widget.showCourierReport)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => CourierReport(api: widget.api)),
+                        ),
+                child: const Text('Отчёт курьера'),
+              ),
             if (records.isEmpty)
               const Padding(
                   padding: EdgeInsets.all(16),
@@ -175,10 +242,11 @@ class _DeliveryListState extends State<DeliveryList> {
                             '${item['plan_name']} · остановка ${item['position']}'),
                       Text(item['contact'] as String),
                       Text(states[item['status']] ?? item['status'].toString()),
+                      if (paymentLabel(item) case final label?) Text(label),
                       for (final action in (item['actions'] as List)
                           .where(labels.containsKey))
                         TextButton(
-                            onPressed: busy
+                            onPressed: busy || pending != null
                                 ? null
                                 : () => perform(item, action as String),
                             child: Text(labels[action]!)),

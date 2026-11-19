@@ -184,6 +184,18 @@ class Delivery(Identified):
         ]
 
 
+class DeliveryActionReceipt(models.Model):
+    delivery = models.ForeignKey(Delivery, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    key = models.CharField(max_length=80)
+    request_hash = models.CharField(max_length=64)
+    result = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["delivery", "actor", "key"], name="unique_delivery_action_key")]
+
+
 class Claim(Identified):
     line = models.ForeignKey(OrderLine, on_delete=models.PROTECT)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)

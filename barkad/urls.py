@@ -149,6 +149,7 @@ urlpatterns = [
     path("api/v1/delivery-plans/<uuid:plan_id>/reorder", api.plan_reorder),
     path("api/v1/delivery-plans/<uuid:plan_id>/reassign", api.plan_reassign),
     path("api/v1/my/deliveries", api.deliveries),
+    path("api/v1/my/courier-report", api.courier_shift_report),
     path("api/v1/deliveries/<uuid:delivery_id>/actions", api.delivery_action),
     path("api/v1/deliveries/<uuid:delivery_id>/reassign", api.reassign),
     path("api/v1/deliveries/<uuid:delivery_id>/retry", api.delivery_retry),

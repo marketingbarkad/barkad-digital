@@ -230,7 +230,8 @@ void main() {
       throw StateError('Unexpected request: ${request.url}');
     });
     addTearDown(api.close);
-    await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
+    await tester
+        .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
     await tester.pumpAndSettle();
     expect(find.text('Наличными по заказу 86,00 сом'), findsOneWidget);
     await tester.tap(find.text('Подтвердить доставку'));

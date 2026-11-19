@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.db import transaction
@@ -6,8 +9,8 @@ from django.db.models import Q
 from . import retail_rewards
 
 from .access import staff_role
-from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
-from .models import Delivery, Order, Picking, WarehouseReturn
+from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
+from .models import Delivery, DeliveryActionReceipt, Order, Picking, WarehouseReturn
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -174,11 +177,21 @@ def inspect_picking(user, order_id, data):
     return picking_view(task)
 
 
+def delivery_payment(order):
+    if order.site_id is not None:
+        return None
+    method, status = order.payment_method, order.payment_status
+    received = method == "cash_on_delivery" and getattr(order, "retailreceipt", None) is not None
+    due = order.total_minor if method == "cash_on_delivery" and status == "unpaid" and not received else 0
+    return {"method": method, "status": status, "cash_due_minor": due, "cash_receipt_recorded": received}
+
+
 def delivery_view(delivery):
     order = delivery.order
     return {
         "id": str(delivery.pk), "order_id": str(delivery.order_id), "status": delivery.status,
         "version": delivery.version, "address": order.address, "contact": order.contact,
+        "payment": delivery_payment(order),
         "actions": [action for action in DELIVERY_ACTIONS.get(delivery.status, ())
                     if action != "partial" or order.site_id],
         "actual_lines": delivery.actual_lines,
@@ -245,10 +258,19 @@ def own_deliveries(user):
 
 
 @transaction.atomic
-def delivery_action(user, delivery_id, data):
+def delivery_action(user, delivery_id, data, key=None):
     delivery = own_deliveries(user).select_for_update().filter(pk=identity(delivery_id)).first()
     if delivery is None:
         raise missing()
+    if key is not None:
+        operation_key(key)
+        fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        receipt = DeliveryActionReceipt.objects.filter(delivery=delivery, actor=user, key=key).first()
+        if receipt:
+            if receipt.request_hash != fingerprint:
+                raise Problem("idempotency_conflict", "Ключ уже использован для другого запроса.", 409)
+            order = delivery.order
+            return receipt.result | {"address": order.address, "contact": order.contact}
     check_version(delivery, data)
     action = text_field(data, "action", 32)
     if action not in DELIVERY_ACTIONS.get(delivery.status, ()) or (action == "partial" and not delivery.order.site_id):
@@ -287,7 +309,12 @@ def delivery_action(user, delivery_id, data):
         audit(order, user, "order_" + action, previous, order.status)
         if action == "deliver":
             retail_rewards.after_delivery(order)
-    return delivery_view(delivery)
+    result = delivery_view(delivery)
+    if key is not None:
+        snapshot = {field: value for field, value in result.items() if field not in {"address", "contact"}}
+        DeliveryActionReceipt.objects.create(delivery=delivery, actor=user, key=key,
+                                             request_hash=fingerprint, result=snapshot)
+    return result
 
 
 def order_details(user, order_id):
