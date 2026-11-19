@@ -8,10 +8,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claims, fulfillment, operations, partners, sales
+from . import claims, fulfillment, gopay, operations, partners, sales
 from .access import buyer_browser, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing
-from .models import PartnerApplication
+from .models import GoPayPayment, PartnerApplication
 
 
 @never_cache
@@ -90,6 +90,7 @@ def customer_order(request, order_id, *, partner):
     key = uuid.uuid4().hex
     order_page_name = "partner_order" if partner else "buyer_order"
     cabinet_url = reverse("partner_cabinet" if partner else "buyer_account")
+    payment, can_pay, payment_available = None, False, False
     try:
         if partner:
             allowed = not (request.user.is_staff or staff_role(request.user)) and sites_for(request.user).exists()
@@ -104,10 +105,21 @@ def customer_order(request, order_id, *, partner):
         if partner:
             cabinet_url += "?site=" + details["site_id"]
         cases = claims.visible_claims(request.user).filter(line__order_id=order_id)[:60]
+        payment_available = details["payment_method"] == "gopay" and gopay.enabled()
+        if details["payment_method"] == "gopay":
+            saved = GoPayPayment.objects.filter(order_id=order_id).first()
+            payment = gopay.view(saved) if saved else None
+            can_pay = (payment_available and details["exchange_status"] == "acknowledged"
+                       and details["cancellation_status"] not in {"pending_review", "external_pending"}
+                       and details["status"] in {"accepted", "confirmed"})
         if request.method == "POST":
             data = request.POST.dict()
             key = data.get("key", "")
             flow = data.get("flow")
+            if flow in {"payment_start", "payment_refresh"}:
+                action = gopay.start if flow == "payment_start" else gopay.refresh
+                action(request.user, order_id)
+                return redirect(order_page_name, order_id=order_id)
             if flow not in {"claim", "cancel"}:
                 raise bad_input("flow")
             field = "quantity" if flow == "claim" else "version"
@@ -127,6 +139,7 @@ def customer_order(request, order_id, *, partner):
     ]
     return render(request, "commerce/partner_order.html", {
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
+        "payment": payment, "can_pay": can_pay, "payment_available": payment_available,
     }, status=status)
 
 

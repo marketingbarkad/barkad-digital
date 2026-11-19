@@ -43,7 +43,9 @@
   {% if role == 'manager' %}
   <p><a href="{% url 'partner_office' %}">Заявки партнёров</a> · <a href="{% url 'support_office' %}">Претензии и отмены</a></p>
   <p><a href="{% url 'crm_office' %}">Клиенты и партнёры</a></p>
-  {% elif role == 'warehouse' %}<p><a href="{% url 'return_office' %}">Возвраты на склад</a></p>{% endif %}
+  {% elif role == 'warehouse' %}
+  <p><a href="{% url 'picking_office' %}">Рабочее место комплектации</a> · <a href="{% url 'return_office' %}">Возвраты на склад</a></p>
+  {% elif role == 'logist' %}<p><a href="{% url 'delivery_plan_office' %}">Многоточечные маршруты</a></p>{% endif %}
   <div id="office-filter" data-query="{{ export_query }}"></div>
   {% if role != 'director' %}
   <h2>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h2>

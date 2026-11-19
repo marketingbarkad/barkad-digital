@@ -47,6 +47,7 @@ const managerLabels = { accepted: 'Принят', confirmed: 'Подтвержд
   fulfilled: 'Выполнен', exception: 'Исключение' };
 const operationLabels = { pending: 'Ожидает сборки', working: 'В работе', ready: 'Готово',
   handed_off: 'Передано', discrepancy: 'Расхождение', assigned: 'Назначено', collected: 'Получено',
+  quality_pending: 'На проверке качества',
   in_transit: 'В пути', delivered: 'Доставлено', failed: 'Неудачная доставка', partial: 'Частично принято' };
 for (const amount of document.querySelectorAll('[data-minor]')) amount.textContent = som(Number(amount.dataset.minor));
 for (const label of document.querySelectorAll('[data-state]')) {
@@ -80,11 +81,11 @@ async function refresh(offset = 0) {
     } else {
       const article = row(item.order_id, item.status_label + ' · ' + item.lines.map(
         (line) => line.name + ' × ' + line.quantity + ' ' + line.unit).join(', '));
-      if (item.status === 'pending' || item.status === 'working') {
-        const start = item.status === 'pending';
-        action(article, start ? 'Взять в сборку' : 'Отметить готовность',
-          '/picking-tasks/' + item.order_id + '/actions',
-          { action: start ? 'start' : 'ready', version: item.version });
+      if (item.status !== 'handed_off') {
+        const work = document.createElement('a');
+        work.href = '/office/picking/';
+        work.textContent = 'Перейти к комплектации';
+        article.append(work);
       }
       items.append(article);
     }

@@ -13,6 +13,7 @@ const partnerPhone = document.querySelector('#partner-phone');
 const changesList = document.querySelector('#repeat-items');
 const promoCode = document.querySelector('#promo-code');
 const windowPicker = document.querySelector('#delivery-window');
+const paymentMethod = document.querySelector('#payment-method');
 let challenge;
 let buyerPhone = document.querySelector('#storefront')?.dataset.buyerPhone || '';
 let quote;
@@ -39,6 +40,13 @@ async function loadWindows() {
     windowPicker.append(entry);
   }
   document.querySelector('#interval-field').hidden = windows.length === 0;
+}
+
+async function loadPaymentMethods() {
+  const options = await request('/checkout/capabilities');
+  if (options.gopay_test_mode && options.payment_methods.includes('gopay')) {
+    paymentMethod.add(new Option('GoPay · тестовая оплата', 'gopay'));
+  }
 }
 
 function renderBasket() {
@@ -87,6 +95,7 @@ for (const button of document.querySelectorAll('[data-sku]')) {
   button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step));
 }
 renderBasket();
+loadPaymentMethods().catch(() => { /* Cash on delivery remains available. */ });
 windowPicker?.addEventListener('change', clearQuote);
 promoCode?.addEventListener('input', clearQuote);
 if (site || buyerPhone) {
@@ -188,13 +197,14 @@ orderForm.addEventListener('submit', (event) => {
     if (!submission) {
       submission = { key: crypto.randomUUID(), data: {
         quote: quote.quote, contact: partnerPhone ? partnerPhone.value : buyerPhone,
-        address: address.value, payment_method: 'cash_on_delivery',
+        address: address.value, payment_method: paymentMethod.value,
       }};
     }
     address.readOnly = true;
     if (partnerPhone) partnerPhone.readOnly = true;
     if (promoCode) promoCode.readOnly = true;
     windowPicker.disabled = true;
+    paymentMethod.disabled = true;
     try {
       const order = await request('/orders', submission);
       submission = undefined;
@@ -202,10 +212,19 @@ orderForm.addEventListener('submit', (event) => {
       if (partnerPhone) partnerPhone.readOnly = false;
       if (promoCode) promoCode.readOnly = false;
       windowPicker.disabled = false;
+      paymentMethod.disabled = false;
       items.clear();
       clearQuote();
       renderBasket();
       status.textContent = 'Заказ принят. Номер ' + order.id;
+      if (paymentMethod.value === 'gopay') {
+        const details = document.createElement('a');
+        details.className = 'button';
+        const prefix = site ? '/business/account/orders/' : '/account/orders/';
+        details.href = prefix + encodeURIComponent(order.id) + '/';
+        details.textContent = 'Открыть заказ и статус оплаты';
+        status.append(document.createElement('br'), details);
+      }
     } catch (error) {
       if (error.status && error.status < 500) {
         submission = undefined;
@@ -213,6 +232,7 @@ orderForm.addEventListener('submit', (event) => {
         if (partnerPhone) partnerPhone.readOnly = false;
         if (promoCode) promoCode.readOnly = false;
         windowPicker.disabled = false;
+        paymentMethod.disabled = false;
         clearQuote();
       }
       throw error;

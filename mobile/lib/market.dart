@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'address_book.dart';
 import 'api.dart';
 import 'customer.dart';
+import 'gopay_panel.dart';
 import 'inbox.dart';
 import 'order_support.dart';
 
@@ -308,6 +309,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Json? quote;
   Json? pending;
   Json? delivery;
+  String paymentMethod = 'cash_on_delivery';
   String? key;
   String? error;
   bool busy = false;
@@ -405,6 +407,39 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
   }
 
+  Future<void> choosePayment() async {
+    final request = widget.api.get('/checkout/capabilities');
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => FutureBuilder<Json>(
+        future: request,
+        builder: (context, state) => SimpleDialog(
+          title: const Text('Способ оплаты'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'cash_on_delivery'),
+              child: const Text('При получении'),
+            ),
+            if (state.hasData &&
+                state.data!['gopay_test_mode'] == true &&
+                (state.data!['payment_methods'] as List).contains('gopay'))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'gopay'),
+                child: const Text('GoPay · тестовая оплата'),
+              ),
+            if (state.connectionState != ConnectionState.done)
+              const LinearProgressIndicator(),
+            if (state.hasError)
+              Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(errorMessage(state.error!))),
+          ],
+        ),
+      ),
+    );
+    if (mounted && chosen != null) setState(() => paymentMethod = chosen);
+  }
+
   Future<void> confirm() => perform(() async {
         if (pending == null) {
           key = newOperationKey();
@@ -412,7 +447,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'quote': quote!['quote'],
             'address': address.text.trim(),
             'contact': contact.text,
-            'payment_method': 'cash_on_delivery',
+            'payment_method': paymentMethod,
           };
         }
         final Json order;
@@ -479,7 +514,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 onPressed: busy || pending != null ? null : chooseAddress,
                 child: const Text('Выбрать сохранённый адрес'),
               ),
-            const Text('Оплата при получении'),
+            Text(paymentMethod == 'gopay'
+                ? 'GoPay · тестовая оплата'
+                : 'Оплата при получении'),
+            TextButton(
+              onPressed: busy || pending != null ? null : choosePayment,
+              child: const Text('Способ оплаты'),
+            ),
             OutlinedButton(
               onPressed: busy || pending != null ? null : chooseDelivery,
               child: Text(delivery == null
@@ -567,6 +608,11 @@ class _OrderHistoryState extends State<OrderHistory> {
                   child: const Text('Повторить заказ'),
                 ),
                 OrderSupport(api: widget.api, orderId: id, order: order),
+                if (order['payment_method'] == 'gopay')
+                  GoPayPanel(
+                      api: widget.api,
+                      orderId: id,
+                      acknowledged: order['exchange_status'] == 'acknowledged'),
               ],
             );
           },

@@ -140,6 +140,10 @@ class _DeliveryListState extends State<DeliveryList> {
                     children: [
                       Text(item['address'] as String,
                           style: Theme.of(context).textTheme.titleMedium),
+                      if (item['plan_name'] is String &&
+                          item['position'] is int)
+                        Text(
+                            '${item['plan_name']} · остановка ${item['position']}'),
                       Text(item['contact'] as String),
                       Text(states[item['status']] ?? item['status'].toString()),
                       for (final action in (item['actions'] as List)

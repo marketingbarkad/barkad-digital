@@ -33,7 +33,7 @@ def storefront(request):
 def office(request):
     role = staff_role(request.user)
     if role == "quality":
-        return redirect("return_office")
+        return redirect("picking_office")
     if role not in reporting.REPORT_ROLES:
         if request.user.has_perm("commerce.manage_staffprofile"):
             return redirect("staff_office")

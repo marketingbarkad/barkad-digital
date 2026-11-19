@@ -1,0 +1,51 @@
+{% extends "commerce/base.html" %}
+{% block title %}Комплектация · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>{% if role == 'quality' %}Проверка качества{% else %}Комплектация{% endif %}</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if role == 'quality' %}<p><a href="{% url 'return_office' %}">Оценка складских возвратов</a></p>{% endif %}
+  {% if can_view %}
+  {% for row in tasks %}
+    <section class="work-item">
+      <h2>Заказ {{ row.order_id }}</h2>
+      <p>{{ row.label }} · {{ row.assignee.username|default:"Без исполнителя" }}</p>
+      {% if role == 'quality' %}
+      <ul>{% for item in row.items %}<li>{{ item.name }} × {{ item.quantity }} {{ item.unit }}</li>{% endfor %}</ul>
+      <form method="post">
+        {% csrf_token %}<input type="hidden" name="id" value="{{ row.order_id }}"><input type="hidden" name="version" value="{{ row.version }}">
+        <label>Решение <select name="decision"><option value="accept">Принять сборку</option><option value="reject">Вернуть на пересборку</option></select></label>
+        <label>Заключение <input name="reason" maxlength="400" required></label>
+        <button name="action" value="inspect">Сохранить</button>
+      </form>
+      {% elif row.status == 'pending' or row.status == 'working' or row.status == 'discrepancy' %}
+      <form method="post">
+        {% csrf_token %}<input type="hidden" name="id" value="{{ row.order_id }}"><input type="hidden" name="version" value="{{ row.version }}">
+        {% if row.status == 'pending' %}
+          {% if row.assignee_id == request.user.pk %}<button name="action" value="start">Начать сборку</button>{% endif %}
+          {% if dispatcher or not row.assignee_id %}
+            {% if dispatcher %}<label>Комплектовщик <select name="assignee_id" required>
+              {% for employee in employees %}<option value="{{ employee.pk }}">{{ employee.username }}</option>{% endfor %}
+            </select></label>{% endif %}
+            <label class="check"><input type="checkbox" name="quality_required" {% if row.quality_required %}checked{% endif %}> Требуется проверка качества</label>
+            <button name="action" value="assign">Назначить сборку</button>
+          {% endif %}
+        {% elif row.status == 'working' and row.assignee_id == request.user.pk or row.status == 'working' and not row.assignee_id %}
+          {% for item in row.items %}
+            <input type="hidden" name="sku" value="{{ item.sku }}">
+            <label>{{ item.name }} · заказано {{ item.quantity }} {{ item.unit }}
+              <input type="number" name="quantity" min="0" max="{{ item.quantity }}" required></label>
+          {% endfor %}
+          <label>Причина расхождения <input name="reason" maxlength="400"></label>
+          <button name="action" value="submit">Подтвердить фактическое количество</button>
+        {% elif row.status == 'discrepancy' and row.assignee_id == request.user.pk or row.status == 'discrepancy' and not row.assignee_id %}
+          <label>Основание для повторной сборки <input name="reason" maxlength="400" required></label>
+          <button name="action" value="reopen">Открыть пересборку</button>
+        {% endif %}
+      </form>
+      {% endif %}
+    </section>
+  {% empty %}<p>Заданий пока нет.</p>{% endfor %}
+  {% endif %}
+</main>
+{% endblock %}

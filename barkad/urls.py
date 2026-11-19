@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, business_web, buyer_web, operations_web, registry_web, staff_web, web
+from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, staff_web, web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -12,6 +12,8 @@ urlpatterns = [
     path("office/content/", web.content_office, name="content_office"),
     path("office/partners/", business_web.office, name="partner_office"),
     path("office/returns/", operations_web.returns, name="return_office"),
+    path("office/picking/", dispatch_web.picking, name="picking_office"),
+    path("office/delivery-plans/", dispatch_web.plans, name="delivery_plan_office"),
     path("office/support/", operations_web.support, name="support_office"),
     path("office/integrations/", operations_web.exchange_queue, name="exchange_office"),
     path("office/staff/", staff_web.office, name="staff_office"),

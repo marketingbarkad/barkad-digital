@@ -1,0 +1,54 @@
+{% extends "commerce/base.html" %}
+{% block title %}Маршруты · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Маршруты</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if can_view %}
+  {% if selected %}
+  <section class="work-item">
+    <h2>{{ selected.name }}</h2>
+    <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>
+    <ol>{% for row in selected.stops %}<li>{{ row.address }} · {{ row.status }} · {{ row.order_id }}</li>{% endfor %}</ol>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
+      <label>Номера заказов в нужной последовательности <textarea name="sequence" rows="4" required>{{ selected.sequence }}</textarea></label>
+      <label>Причина <input name="reason" maxlength="400" required></label>
+      <button name="action" value="reorder">Изменить порядок</button>
+    </form>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
+      <label>Новый исполнитель <select name="assignee_id" required>
+        {% for employee in employees %}<option value="{{ employee.pk }}">{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
+      </select></label>
+      <label>Причина <input name="reason" maxlength="400" required></label>
+      <button name="action" value="reassign">Переназначить маршрут</button>
+    </form>
+  </section>
+  {% endif %}
+  <div class="store-layout">
+    <form method="post" class="work-item">
+      {% csrf_token %}
+      <h2>Новый маршрут</h2>
+      <label>Название <input name="name" maxlength="160" required></label>
+      <label>Дата <input type="date" name="day" min="{{ today }}" value="{{ today }}" required></label>
+      <label>Смена <input name="shift" maxlength="80" required></label>
+      <label>Транспорт <input name="vehicle" maxlength="80" required></label>
+      <label>Направление <select name="channel"><option value="b2c">Розница</option><option value="b2b">Опт</option></select></label>
+      <label>Допустимое число остановок <input type="number" name="capacity" min="1" max="100" required></label>
+      <label>Исполнитель <select name="assignee_id" required>
+        {% for employee in employees %}<option value="{{ employee.pk }}">{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
+      </select></label>
+      <label>Номера подтверждённых заказов, по одному на строку <textarea name="sequence" rows="5" required></textarea></label>
+      <button name="action" value="create">Назначить маршрут</button>
+    </form>
+    <aside class="work-item">
+      <h2>Заказы без доставки</h2>
+      <ul>{% for row in candidates %}<li>{{ row.pk }} · {% if row.site_id %}B2B{% else %}B2C{% endif %}</li>{% empty %}<li>Заказов нет.</li>{% endfor %}</ul>
+      <h2>Назначенные маршруты</h2>
+      <ul>{% for row in rows %}<li><a href="?plan={{ row.pk }}">{{ row.name }}</a> · {{ row.day|date:"d.m.Y" }} · {{ row.assignee.username }}</li>{% empty %}<li>Маршрутов нет.</li>{% endfor %}</ul>
+    </aside>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

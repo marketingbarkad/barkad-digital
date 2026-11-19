@@ -41,7 +41,7 @@
         <label>Телефон для доставки <input id="partner-phone" type="tel" value="{{ site.company.phone }}" placeholder="+996…" required></label>
         <label>Адрес доставки <input id="address" maxlength="400" value="{{ site.address }}" required></label>
         <label id="interval-field" hidden>Интервал доставки <select id="delivery-window"></select></label>
-        <p>Оплата при получении</p>
+        <label>Способ оплаты <select id="payment-method"><option value="cash_on_delivery">При получении</option></select></label>
         <button type="button" id="get-quote">Рассчитать</button>
         <button type="submit" id="confirm" disabled>Подтвердить заказ</button>
       </form>

@@ -15,6 +15,24 @@
     <p>Запрос на отмену · {% if details.cancellation_status == 'pending_review' %}На рассмотрении{% elif details.cancellation_status == 'external_pending' %}Ожидает учётной сверки{% else %}Отклонён{% endif %}</p>
     {% endif %}
   </section>
+  {% if details.payment_method == 'gopay' %}
+  <section class="work-item">
+    <h2>GoPay · тестовая оплата</h2>
+    {% if payment %}
+      {% if payment.status == 'committed' %}<p>Тестовая оплата подтверждена.</p>
+      {% elif payment.status == 'expired' or payment.status == 'failed' or payment.status == 'cancelled' %}<p>Платёж закрыт без успешного завершения.</p>
+      {% else %}
+      {% if payment.checkout_url and payment_available %}<p><a class="button" href="{{ payment.checkout_url }}" target="_blank" rel="noopener noreferrer">Перейти на GoPay</a></p>
+      {% else %}<p>Статус платежа ожидает сверки.</p>{% endif %}
+      {% if payment_available %}
+      <form method="post">{% csrf_token %}<button name="flow" value="payment_refresh">Проверить статус</button></form>
+      {% endif %}
+      {% endif %}
+    {% elif can_pay %}
+    <form method="post">{% csrf_token %}<button name="flow" value="payment_start">Открыть тестовую оплату GoPay</button></form>
+    {% else %}<p>Оплата станет доступна после подтверждения обмена по заказу.</p>{% endif %}
+  </section>
+  {% endif %}
   {% if details.can_request_cancellation %}
   <form method="post" class="work-item">
     {% csrf_token %}<input type="hidden" name="flow" value="cancel"><input type="hidden" name="key" value="{{ key }}">
