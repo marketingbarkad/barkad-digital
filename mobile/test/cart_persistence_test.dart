@@ -1,0 +1,135 @@
+import 'dart:convert';
+
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:barkad_digital/main.dart';
+import 'journeys_test.dart' show fakeApi, item, MemorySession, respond, retail;
+
+void main() {
+  testWidgets('retail cart survives restart per account and clears on acceptance',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var account = 101;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({...retail, 'account_id': account});
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
+        case '/api/v1/catalog/products':
+          return respond({'items': [item]});
+        case '/api/v1/cart/quote':
+          expect(jsonDecode(request.body)['lines'], [
+            {'sku': 'TEST', 'quantity': 2}
+          ]);
+          return respond({'quote': 'live-quote', 'total_minor': 26000});
+        case '/api/v1/orders':
+          expect(request.headers['idempotency-key'], isNotEmpty);
+          return respond({'id': 'accepted-cart'}, 201);
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    final session = MemorySession('session');
+
+    Future<void> restart() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(BarkadApp(api: api, store: session));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openCart() async {
+      await tester.tap(find.text('Корзина'));
+      await tester.pumpAndSettle();
+    }
+
+    await restart();
+    await tester.tap(find.text('Каталог'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
+
+    await restart();
+    await openCart();
+    expect(find.text('Манты'), findsOneWidget);
+    expect(find.text('Оформить заказ'), findsOneWidget);
+
+    account = 202;
+    await restart();
+    await openCart();
+    expect(find.text('Корзина пуста.'), findsOneWidget);
+
+    account = 101;
+    await restart();
+    await openCart();
+    await tester.tap(find.text('Оформить заказ'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Адрес доставки'), 'Бишкек');
+    await tester.tap(find.text('Рассчитать'));
+    await tester.pumpAndSettle();
+    expect(find.text('К оплате 260,00 сом'), findsOneWidget);
+    await tester.tap(find.text('Подтвердить заказ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Заказ принят'), findsOneWidget);
+
+    await restart();
+    await openCart();
+    expect(find.text('Корзина пуста.'), findsOneWidget);
+  });
+
+  testWidgets('wholesale carts restore independently for each ordering site',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({
+            'account_id': 301,
+            'role': 'partner',
+            'sites': [
+              {'id': 'site-a', 'company': 'Тест', 'name': 'Первый магазин'},
+              {'id': 'site-b', 'company': 'Тест', 'name': 'Второй магазин'},
+            ],
+          });
+        case '/api/v1/catalog/products':
+          return respond({'items': [{...item, 'multiple': 2}]});
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    final session = MemorySession('partner');
+
+    Future<void> restart() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(BarkadApp(api: api, store: session));
+      await tester.pumpAndSettle();
+    }
+
+    await restart();
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Тест · Второй магазин').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Корзина (0)'), findsOneWidget);
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
+
+    await restart();
+    expect(find.text('Корзина (1)'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Тест · Второй магазин').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Корзина (1)'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+  });
+}

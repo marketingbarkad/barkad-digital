@@ -18,6 +18,9 @@ class BuyerBrowserSessionTests(TestCase):
         accepted = browser.post("/api/v1/auth/web-verify", fields, content_type="application/json", HTTP_X_CSRFTOKEN=csrf)
         self.assertEqual(accepted.status_code, 200, accepted.content)
         self.assertNotIn("token", accepted.json())
+        key = accepted.json()["account_id"]
+        self.assertIsInstance(key, int)
+        self.assertContains(browser.get("/"), f'data-cart-account="{key}"')
         self.assertContains(browser.get("/account/"), "+996555001112")
         self.assertNotContains(browser.get("/sitemap.xml"), "/account/")
         self.assertEqual(browser.get("/account/logout/").status_code, 405)

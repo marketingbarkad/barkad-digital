@@ -15,7 +15,14 @@ async function run() {
     await page.getByLabel('Пароль').fill(password);
     await page.getByRole('button', { name: 'Войти' }).click();
     await page.waitForURL('**/business/account/');
-    await page.getByRole('button', { name: 'В корзину' }).first().click();
+    const add = page.getByRole('button', { name: 'В корзину' }).first();
+    const name = await add.getAttribute('data-name');
+    const step = await add.getAttribute('data-step');
+    await add.click();
+    const savedItem = page.locator('#basket li').filter({ hasText: name + ' × ' + step });
+    await savedItem.waitFor();
+    await page.reload();
+    await savedItem.waitFor({ timeout: 4000 });
     await page.getByLabel('Телефон для доставки').fill('+996555010312');
     await page.getByLabel('Адрес доставки').fill('Бишкек, тестовая торговая точка');
     await page.getByRole('button', { name: 'Рассчитать' }).click();
