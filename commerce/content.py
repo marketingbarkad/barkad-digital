@@ -1,10 +1,13 @@
+import re
+
 from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Q, Subquery
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, text_field
-from .models import ContentPage, ContentRevision
+from .models import ContentImage, ContentPage, ContentRevision, ContentRoute
 
 
 CHANNELS = {"web", "mobile"}
@@ -37,7 +40,16 @@ def schedule_value(data, field, default=None):
 
 def draft_view(page):
     return {field: getattr(page, field) for field in ("slug", "language", "kind", "title", "body",
-                                                       "seo_description", "indexable", "version")} | {"id": str(page.pk)}
+                                                       "seo_description", "indexable", "version")} | {
+        "id": str(page.pk), "image_id": str(page.image_id) if page.image_id else None,
+    }
+
+
+def slug_field(data):
+    slug = text_field(data, "slug", 80)
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        raise bad_input("slug")
+    return slug
 
 
 @transaction.atomic
@@ -45,20 +57,24 @@ def save_draft(user, data, page_id=None):
     require_permission(user, "change")
     language = query_code(data, "language", ContentPage.Language.values)
     kind = query_code(data, "kind", ContentPage.Kind.values)
-    slug = text_field(data, "slug", 80)
-    import re
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-        raise bad_input("slug")
+    slug = slug_field(data)
     fields = {"title": text_field(data, "title", 160), "body": text_field(data, "body", 10000),
               "seo_description": text_field(data, "seo_description", 300, required=False)}
     indexable = data.get("indexable", True)
     if type(indexable) is not bool:
         raise bad_input("indexable")
+    if "image_id" in data:
+        value = data["image_id"]
+        asset = None if value in ("", None) else ContentImage.objects.filter(pk=identity(value)).only("pk").first()
+        if value not in ("", None) and asset is None:
+            raise bad_input("image_id")
+        fields["image"] = asset
     if page_id is None:
         try:
             with transaction.atomic():
-                return draft_view(ContentPage.objects.create(slug=slug, language=language, kind=kind,
-                                                             indexable=indexable, **fields)), 201
+                page = ContentPage.objects.create(slug=slug, language=language, kind=kind, indexable=indexable, **fields)
+                ContentRoute.objects.create(page=page, slug=slug, language=language, actor=user)
+                return draft_view(page), 201
         except IntegrityError:
             raise Problem("slug_taken", "Этот адрес уже существует для выбранного языка.", 409) from None
     page = ContentPage.objects.select_for_update().filter(pk=identity(page_id)).first()
@@ -73,6 +89,26 @@ def save_draft(user, data, page_id=None):
     page.version += 1
     page.save(update_fields=(*fields, "version", "indexable", "updated_at"))
     return draft_view(page), 200
+
+
+@transaction.atomic
+def rename(user, page_id, data):
+    require_permission(user, "publish")
+    page = ContentPage.objects.select_for_update().filter(pk=page_id).first()
+    if page is None:
+        raise missing()
+    check_version(page, data)
+    slug = slug_field(data)
+    reason = text_field(data, "reason", 400)
+    try:
+        with transaction.atomic():
+            ContentRoute.objects.create(page=page, slug=slug, language=page.language, actor=user, reason=reason)
+            page.slug = slug
+            page.version += 1
+            page.save(update_fields=("slug", "version", "updated_at"))
+    except IntegrityError:
+        raise Problem("slug_taken", "Этот адрес уже использован для выбранного языка.", 409) from None
+    return draft_view(page)
 
 
 @transaction.atomic
@@ -104,7 +140,7 @@ def publish(user, page_id, data, *, withdraw=False):
         reason = text_field(data, "reason", 400, required=False)
     page.version += 1
     page.save(update_fields=("version", "updated_at"))
-    snapshot = {key: getattr(page, key) for key in ("title", "body", "seo_description", "indexable")}
+    snapshot = {key: getattr(page, key) for key in ("title", "body", "seo_description", "indexable", "image_id")}
     release = ContentRevision.objects.create(
         page=page, actor=user, version=page.version, action=action, reason=reason,
         starts_at=starts_at, ends_at=ends_at, website="web" in channels, mobile="mobile" in channels, **snapshot,
@@ -126,7 +162,7 @@ def public_queryset(channel, language=None, *, indexable=False):
         pk=Subquery(eligible.values("pk")[:1]),
         action="publish",
         **{"website" if channel == "web" else "mobile": True},
-    ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now)).select_related("page")
+    ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now)).select_related("page", "image").defer("image__body")
     if language is not None:
         queryset = queryset.filter(page__language=language)
     if indexable:
@@ -136,4 +172,6 @@ def public_queryset(channel, language=None, *, indexable=False):
 
 def public_view(row):
     return {"slug": row.page.slug, "language": row.page.language, "kind": row.page.kind,
-            "title": row.title, "body": row.body, "seo_description": row.seo_description}
+            "title": row.title, "body": row.body, "seo_description": row.seo_description,
+            "image_url": reverse("content_image", args=(row.image_id,)) if row.image_id else None,
+            "image_alt": row.image.alt if row.image_id else None}

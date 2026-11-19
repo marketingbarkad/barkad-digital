@@ -343,6 +343,11 @@ def content_withdraw(request, user, data, page_id):
     return content.publish(user, page_id, data, withdraw=True)
 
 
+@api("POST")
+def content_rename(request, user, data, page_id):
+    return content.rename(user, page_id, data)
+
+
 @api("GET")
 def content_revisions(request, user, data, page_id):
     content.require_permission(user, "publish")

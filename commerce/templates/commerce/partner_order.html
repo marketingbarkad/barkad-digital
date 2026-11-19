@@ -11,7 +11,9 @@
     <p>{{ details.id }} · {{ details.status }}</p>
     <p>{{ details.address }} · {{ details.total_minor }} тыйын</p>
     <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
-    {% if details.cancellation_status %}<p>Запрос на отмену · {{ details.cancellation_status }}</p>{% endif %}
+    {% if details.cancellation_status %}
+    <p>Запрос на отмену · {% if details.cancellation_status == 'pending_review' %}На рассмотрении{% elif details.cancellation_status == 'external_pending' %}Ожидает учётной сверки{% else %}Отклонён{% endif %}</p>
+    {% endif %}
   </section>
   {% if details.can_request_cancellation %}
   <form method="post" class="work-item">

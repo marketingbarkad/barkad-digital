@@ -36,6 +36,7 @@ button:disabled { cursor: default; color: #624e49; background: #f0e6e2; }
 .filters { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); align-items: end; }
 .filters button { min-height: 2.75rem; }
 .company-copy { max-width: 44rem; overflow-wrap: anywhere; }
+.publication-image { display: block; max-width: 100%; height: auto; margin-bottom: 1rem; border-radius: .8rem; }
 textarea { width: 100%; display: block; resize: vertical; font: inherit; padding: .65rem; border: 1px solid #9f8983; border-radius: .5rem; }
 .check { display: flex; align-items: center; gap: .55rem; }
 .check input { width: auto; }

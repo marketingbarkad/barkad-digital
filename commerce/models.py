@@ -226,6 +226,7 @@ class ContentPage(Identified):
     indexable = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
+    image = models.ForeignKey("ContentImage", null=True, blank=True, on_delete=models.PROTECT)
 
     class Meta:
         permissions = [("publish_contentpage", "Can publish and withdraw content")]
@@ -247,9 +248,31 @@ class ContentRevision(Identified):
     website = models.BooleanField(default=False)
     mobile = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    image = models.ForeignKey("ContentImage", null=True, blank=True, on_delete=models.PROTECT)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["page", "version"], name="unique_publication_version")]
+
+
+class ContentImage(Identified):
+    alt = models.CharField(max_length=160)
+    body = models.BinaryField(editable=False)
+    width = models.PositiveSmallIntegerField()
+    height = models.PositiveSmallIntegerField()
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ContentRoute(models.Model):
+    page = models.ForeignKey(ContentPage, on_delete=models.PROTECT)
+    language = models.CharField(max_length=2)
+    slug = models.SlugField(max_length=80)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=400, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["language", "slug"], name="unique_content_route")]
 
 
 class PartnerApplication(Identified):

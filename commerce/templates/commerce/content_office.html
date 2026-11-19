@@ -30,6 +30,9 @@
         <label>Заголовок <input name="title" value="{{ draft.title }}" maxlength="160" required></label>
         <label>Текст <textarea name="body" rows="8" maxlength="10000" required>{{ draft.body }}</textarea></label>
         <label>SEO-описание <input name="seo_description" value="{{ draft.seo_description }}" maxlength="300"></label>
+        <label>Иллюстрация <select name="image_id"><option value="">Без иллюстрации</option>
+          {% for item in assets %}<option value="{{ item.pk }}" {% if item.pk|stringformat:"s" == selected_image_id %}selected{% endif %}>{{ item.alt }}</option>{% endfor %}
+        </select></label>
         <label class="check"><input type="checkbox" name="indexable" {% if draft.indexable %}checked{% endif %}> Включать в карту сайта</label>
         <button>Сохранить черновик</button>
       </form>
@@ -38,6 +41,7 @@
       <section class="work-item">
         <h2>Предпросмотр черновика · версия {{ selected.version }}</h2>
         <h3>{{ draft.title }}</h3>
+        {% if selected.image_id and can_edit %}<img class="publication-image" src="{% url 'content_preview_image' selected.image_id %}" alt="{{ selected.image.alt }}">{% endif %}
         {{ draft.body|linebreaks }}
       </section>
       {% if can_publish %}
@@ -57,6 +61,14 @@
           <button name="action" value="withdraw">Снять публикацию</button>
         </div>
       </form>
+      <form method="post" class="work-item">
+        {% csrf_token %}<input type="hidden" name="id" value="{{ selected.pk }}"><input type="hidden" name="version" value="{{ selected.version }}">
+        <h2>Адрес страницы</h2>
+        <label>Новый адрес <input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required></label>
+        <label>Причина <input name="reason" maxlength="400" required></label>
+        <button name="action" value="rename">Изменить адрес</button>
+        <ul>{% for row in addresses %}<li>{{ row.slug }} · {{ row.reason }} {{ row.actor.username }}</li>{% endfor %}</ul>
+      </form>
       {% endif %}
       <section class="work-item">
         <h2>История публикаций</h2>
@@ -74,6 +86,16 @@
         {% for row in pages %}<li><a href="?page={{ row.pk }}">{{ row.title }} · {{ row.language }}</a></li>
         {% empty %}<li>Контента пока нет.</li>{% endfor %}
       </ul>
+      {% if can_edit %}
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}<input type="hidden" name="action" value="asset">
+        {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}">{% endif %}
+        <h2>Медиабиблиотека</h2>
+        <label>Изображение <input type="file" name="file" accept="image/png,image/jpeg,image/webp" required></label>
+        <label>Подпись <input name="alt" maxlength="160" required></label>
+        <button>Загрузить</button>
+      </form>
+      {% endif %}
     </aside>
   </div>
 </main>
