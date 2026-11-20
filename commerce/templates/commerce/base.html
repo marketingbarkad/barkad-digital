@@ -9,10 +9,13 @@
   <link rel="stylesheet" href="{% static 'commerce/app.css' %}">
 </head>
 <body>
+{% block skip_link %}{% endblock %}
 <header class="masthead">
   <div class="bound header-inner">
     <a class="wordmark" href="{% url 'storefront' %}">BARKAD</a>
-    <nav aria-label="{% retail 'Основная навигация' %}">
+    <button type="button" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu" hidden>{% retail 'Меню' %}</button>
+    <div id="site-menu" class="site-menu">
+      <nav aria-label="{% retail 'Основная навигация' %}">
       <a href="{% url 'storefront' %}#catalog">{% retail 'Каталог' %}</a>
       <a href="{% url 'partner_apply' %}">{% retail 'Для бизнеса' %}</a>
       {% if not website_menu.custom_main %}
@@ -27,19 +30,18 @@
       {% else %}
       <a href="{% url 'office' %}">Back Office</a>
       {% endif %}
-    </nav>
-  </div>
-  <div class="bound">
-    {% retail 'Разделы сайта' as main_label %}
-    {% retail 'Мобильное меню сайта' as mobile_label %}
-    {% retail 'Дополнительное меню' as secondary_label %}
-    {% if website_menu.mobile %}
-    {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label style="managed-nav-desktop" %}
-    {% include "commerce/navigation_links.html" with items=website_menu.mobile label=mobile_label style="managed-nav-mobile" %}
-    {% else %}
-    {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label %}
-    {% endif %}
-    {% include "commerce/navigation_links.html" with items=website_menu.secondary label=secondary_label %}
+      </nav>
+      {% retail 'Разделы сайта' as main_label %}
+      {% retail 'Мобильное меню сайта' as mobile_label %}
+      {% retail 'Дополнительное меню' as secondary_label %}
+      {% if website_menu.mobile %}
+      {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label style="managed-nav-desktop" %}
+      {% include "commerce/navigation_links.html" with items=website_menu.mobile label=mobile_label style="managed-nav-mobile" %}
+      {% else %}
+      {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label %}
+      {% endif %}
+      {% include "commerce/navigation_links.html" with items=website_menu.secondary label=secondary_label %}
+    </div>
   </div>
 </header>
 {% block content %}{% endblock %}
@@ -50,6 +52,7 @@
   {% retail 'Ссылки в подвале' as footer_label %}
   {% include "commerce/navigation_links.html" with items=website_menu.footer label=footer_label %}
 </footer>
+<script type="module" src="{% static 'commerce/site-menu.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

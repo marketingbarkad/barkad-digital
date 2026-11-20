@@ -35,12 +35,15 @@ def apply(request):
 @require_http_methods(["GET", "POST"])
 def sign_in(request):
     error = ""
+    error_fields = ()
+    username = ""
     target = request.POST.get("next", request.GET.get("next", ""))
     finance_path = reverse("partner_finance")
     if not (target.split("?", 1)[0] == finance_path
             and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()})):
         target = ""
     if request.method == "POST":
+        username = request.POST.get("username", "").strip()[:150]
         try:
             user = password_user(request, request.POST)
             can_order = sites_for(user).exists()
@@ -48,12 +51,24 @@ def sign_in(request):
                 raise Problem("invalid_credentials", "Этот аккаунт не может войти в кабинет партнёра.", 401)
         except Problem as problem:
             error, status = str(problem), problem.status
+            if problem.code == "invalid_credentials":
+                error_fields = ("username", "password")
+            elif problem.code == "invalid_input":
+                error_fields = tuple(name for name in ("username", "password")
+                                     if name in problem.details.get("field_errors", {}))
+                if error_fields == ("username",):
+                    error = "Введите логин." if not username else "Проверьте логин."
+                elif error_fields == ("password",):
+                    error = "Введите пароль." if not request.POST.get("password") else "Проверьте пароль."
         else:
             login(request, user)
             return redirect(target or ("partner_cabinet" if can_order else "partner_finance"))
     else:
         status = 200
-    return render(request, "commerce/partner_login.html", {"error": error, "next": target}, status=status)
+    return render(request, "commerce/partner_login.html", {
+        "error": error, "error_fields": error_fields, "focus_field": error_fields[0] if error_fields else "",
+        "username": username, "next": target,
+    }, status=status)
 
 
 @never_cache

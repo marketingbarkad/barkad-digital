@@ -2,8 +2,9 @@
 {% load retail_text %}
 {% block title %}{% retail 'Карточка заказа' %} · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office">
+<main class="bound office" id="main-content" tabindex="-1">
   <p><a href="{{ cabinet_url }}">{% retail 'Вернуться в кабинет' %}</a></p>
   <h1>{% retail 'Заказ' %}</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}

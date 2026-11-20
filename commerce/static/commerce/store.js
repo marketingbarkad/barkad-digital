@@ -1,9 +1,12 @@
 import { request as apiRequest, som } from './api.js';
 import { accountCart, guestCart, maxCartLines, maxCartQuantity, readCart, writeCart } from './cart-storage.js';
+import { clearFieldError, fieldError, trackOrderDraft } from './checkout-form.js';
 
 const basket = document.querySelector('#basket');
 const phoneForm = document.querySelector('#phone-form');
+const phone = document.querySelector('#phone');
 const codeForm = document.querySelector('#code-form');
+const code = document.querySelector('#code');
 const orderForm = document.querySelector('#order-form');
 const status = document.querySelector('#status');
 const confirm = document.querySelector('#confirm');
@@ -24,9 +27,16 @@ const bonusField = document.querySelector('#bonus-field');
 const bonusInput = document.querySelector('#bonus-amount');
 const windowPicker = document.querySelector('#delivery-window');
 const paymentMethod = document.querySelector('#payment-method');
+const retryWindows = document.querySelector('#retry-windows');
+const windowsStatus = document.querySelector('#windows-status');
+const basketSummary = document.querySelector('#basket-summary');
+const basketTitle = document.querySelector('#basket-title');
+const shortcut = document.querySelector('#cart-shortcut');
+const cartCount = document.querySelector('#cart-count');
 let challenge;
 const buyerPhone = storefront?.dataset.buyerPhone || '';
 const cartKey = cartAccount ? accountCart(cartAccount, site) : guestCart;
+const orderDraft = cartAccount ? trackOrderDraft(orderForm, address, cartKey, t) : null;
 let items = readCart(cartKey);
 let cartRevision = 0;
 let quote;
@@ -36,7 +46,24 @@ let paymentRefresh = 0;
 const sharedOwner = storefront ? cartAccount : null;
 let sharedVersion = null;
 let sharedReady = false;
+let basketNearby = false;
 const quantities = (rows) => Array.from(rows, ([sku, { quantity }]) => ({ sku, quantity }));
+const validPhone = (value) => /^\+996[0-9]{9}$/.test(value.replace(/[ ()-]/g, ''));
+const fields = {
+  phone, code, contact: partnerPhone, address, promo_code: promoCode,
+  bonus_minor: bonusInput, delivery_window_id: windowPicker, payment_method: paymentMethod,
+};
+const fieldForProblem = {
+  invalid_code: code, code_expired: code, challenge_closed: code,
+  promo_unavailable: promoCode, promo_products: promoCode, promo_limit: promoCode, promo_minimum: promoCode,
+  bonus_unavailable: bonusInput, insufficient_bonus: bonusInput, payment_amount: paymentMethod,
+  address_outside_zone: address, delivery_zone_required: windowPicker, delivery_unavailable: windowPicker,
+  delivery_full: windowPicker, delivery_minimum: windowPicker,
+};
+
+function showError(message, field) {
+  status.textContent = fieldError(field, message) ? '' : message;
+}
 
 function applyShared(snapshot) {
   if (sharedVersion === snapshot.version) return;
@@ -106,20 +133,35 @@ function clearQuote() {
 }
 
 async function loadWindows() {
-  const query = site ? '?site_id=' + encodeURIComponent(site) : '';
-  const { items: windows } = await request('/delivery/windows' + query);
-  const empty = new Option(t('Без выбора интервала'), '');
-  const format = new Intl.DateTimeFormat(language + '-KG', {
-    timeZone: 'Asia/Bishkek', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
-  windowPicker.replaceChildren(empty);
-  for (const row of windows) {
-    const span = format.format(new Date(row.starts_at)) + ' – ' + format.format(new Date(row.ends_at));
-    const entry = new Option(row.name + ' · ' + span + ' · ' + som(row.fee_minor), row.id);
-    entry.disabled = row.remaining === 0;
-    windowPicker.append(entry);
+  retryWindows.disabled = true;
+  const restoreFocus = document.activeElement === retryWindows;
+  try {
+    const query = site ? '?site_id=' + encodeURIComponent(site) : '';
+    const { items: windows } = await request('/delivery/windows' + query);
+    const selected = windowPicker.value;
+    const format = new Intl.DateTimeFormat(language + '-KG', {
+      timeZone: 'Asia/Bishkek', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+    windowPicker.replaceChildren(new Option(t('Без выбора интервала'), ''));
+    for (const row of windows) {
+      const span = format.format(new Date(row.starts_at)) + ' – ' + format.format(new Date(row.ends_at));
+      const entry = new Option(row.name + ' · ' + span + ' · ' + som(row.fee_minor), row.id);
+      entry.disabled = row.remaining === 0;
+      windowPicker.append(entry);
+      if (!entry.disabled && row.id === selected) windowPicker.value = selected;
+    }
+    if (selected !== windowPicker.value) clearQuote();
+    document.querySelector('#interval-field').hidden = windows.length === 0;
+    windowsStatus.hidden = true;
+    retryWindows.hidden = true;
+    if (restoreFocus) (windows.length ? windowPicker : address).focus();
+  } catch {
+    windowsStatus.textContent = t('Не удалось загрузить интервалы доставки. Адрес можно ввести вручную.');
+    windowsStatus.hidden = false;
+    retryWindows.hidden = false;
+  } finally {
+    retryWindows.disabled = false;
   }
-  document.querySelector('#interval-field').hidden = windows.length === 0;
 }
 
 async function loadPaymentMethods() {
@@ -143,17 +185,19 @@ async function loadPaymentMethods() {
 }
 
 function renderBasket() {
-  const count = document.querySelector('#cart-count');
-  if (count) {
-    const quantity = Array.from(items.values()).reduce((total, item) => total + item.quantity, 0);
-    count.textContent = quantity ? String(quantity) : '';
-    count.parentElement.hidden = !quantity;
-  }
+  const quantity = Array.from(items.values()).reduce((total, item) => total + item.quantity, 0);
+  const announcement = quantity ? t('Товаров в корзине:') + ' ' + quantity : t('Корзина пуста.');
+  if (basketSummary.textContent !== announcement) basketSummary.textContent = announcement;
+  updateShortcut(quantity);
+  const previousButtons = [...basket.querySelectorAll('button')];
+  const focused = previousButtons.indexOf(document.activeElement);
+  const previousSku = previousButtons[focused]?.dataset.removeSku;
   basket.replaceChildren();
   for (const [sku, { name, quantity, step }] of items) {
     const row = document.createElement('li');
     const remove = document.createElement('button');
     remove.type = 'button';
+    remove.dataset.removeSku = sku;
     remove.textContent = '−';
     remove.setAttribute('aria-label', t('Уменьшить количество:') + ' ' + name);
     remove.addEventListener('click', () => change(sku, name, -step, step));
@@ -165,6 +209,18 @@ function renderBasket() {
     row.textContent = t('Корзина пуста.');
     basket.append(row);
   }
+  if (focused >= 0) {
+    const buttons = [...basket.querySelectorAll('button')];
+    const next = buttons.find((button) => button.dataset.removeSku === previousSku) ||
+      buttons[Math.min(focused, buttons.length - 1)] || basketTitle;
+    next.focus({ preventScroll: true });
+  }
+}
+
+function updateShortcut(quantity) {
+  if (!shortcut) return;
+  cartCount.textContent = quantity ? String(quantity) : '';
+  shortcut.hidden = !quantity || basketNearby;
 }
 
 function change(sku, name, delta, step) {
@@ -186,7 +242,7 @@ function change(sku, name, delta, step) {
   saveBasket();
 }
 
-async function act(run) {
+async function act(run, form) {
   if (busy) return;
   busy = true;
   try {
@@ -197,7 +253,10 @@ async function act(run) {
       sharedVersion = null;
       replaceBasket(new Map());
     }
-    status.textContent = error instanceof TypeError ? t('Проверьте подключение к сети.') : t(error.message);
+    const reportedFields = Object.keys(error.fieldErrors || {}).map((name) => fields[name]);
+    const field = [fieldForProblem[error.code], ...reportedFields]
+      .find((input) => input && input.form === form);
+    showError(error instanceof TypeError ? t('Проверьте подключение к сети.') : t(error.message), field);
   } finally {
     busy = false;
   }
@@ -210,6 +269,15 @@ for (const button of document.querySelectorAll('[data-sku]')) {
 }
 if (sharedOwner) items = new Map();
 renderBasket();
+if (shortcut && 'IntersectionObserver' in window) {
+  new IntersectionObserver(([entry]) => {
+    basketNearby = entry.isIntersecting;
+    updateShortcut(Number(cartCount.textContent));
+  }).observe(basket.closest('aside'));
+}
+for (const form of [phoneForm, codeForm, orderForm].filter(Boolean)) {
+  form.addEventListener('input', (event) => clearFieldError(event.target));
+}
 window.addEventListener('storage', (event) => {
   if (!sharedOwner && (event.key === cartKey || event.key === null) && !submission) replaceBasket(readCart(cartKey));
 });
@@ -220,11 +288,15 @@ if (storefront) {
 }
 loadPaymentMethods().catch(() => { /* Cash on delivery remains available. */ });
 windowPicker?.addEventListener('change', clearQuote);
+address.addEventListener('input', () => {
+  if (windowPicker.value) clearQuote();
+});
 bonusInput?.addEventListener('input', clearQuote);
 promoCode?.addEventListener('input', clearQuote);
 if (site || buyerPhone) {
-  loadWindows().catch((error) => { status.textContent = t(error.message); });
+  loadWindows();
 }
+retryWindows.addEventListener('click', loadWindows);
 
 const changeLabels = {
   price_changed: t('изменилась цена'),
@@ -273,6 +345,7 @@ if (repeatDraft) {
     history.replaceState(history.state, '', current);
   });
 } else if (storefront?.hasAttribute('data-just-signed-in')) {
+  address.focus();
   act(async () => {
     await refreshShared();
     status.textContent = t('Телефон подтверждён.');
@@ -290,24 +363,30 @@ for (const button of document.querySelectorAll('[data-repeat]')) {
 phoneForm?.addEventListener('submit', (event) => {
   event.preventDefault();
   act(async () => {
-    const phone = document.querySelector('#phone').value;
-    const result = await request('/auth/challenges', { data: { phone } });
+    if (!validPhone(phone.value)) {
+      showError(t('Проверьте номер телефона в формате +996XXXXXXXXX.'), phone);
+      return;
+    }
+    const result = await request('/auth/challenges', { data: { phone: phone.value } });
     challenge = result.id;
     codeForm.hidden = false;
     status.textContent = result.demo_code ? t('Тестовый код:') + ' ' + result.demo_code : t('Код отправлен.');
-    document.querySelector('#code').focus();
-  });
+    code.focus();
+  }, phoneForm);
 });
 codeForm?.addEventListener('submit', (event) => {
   event.preventDefault();
   act(async () => {
-    const code = document.querySelector('#code').value;
-    await request('/auth/web-verify', { data: { id: challenge, code } });
+    if (!/^[0-9]{6}$/.test(code.value)) {
+      showError(t('Введите шестизначный код.'), code);
+      return;
+    }
+    await request('/auth/web-verify', { data: { id: challenge, code: code.value } });
     location.reload();
-  });
+  }, codeForm);
 });
 
-document.querySelector('#get-quote').addEventListener('click', () => act(async () => {
+async function calculateQuote() {
   if (submission) {
     status.textContent = t('Повторите подтверждение, чтобы узнать результат предыдущего запроса.');
     return;
@@ -327,7 +406,7 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
   if (bonusValue) {
     const match = bonusValue.match(/^([0-9]{1,9})(?:[.,]([0-9]{1,2}))?$/);
     if (!match) {
-      status.textContent = t('Проверьте сумму списания бонусов.');
+      showError(t('Проверьте сумму списания бонусов.'), bonusInput);
       return;
     }
     data.bonus_minor = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
@@ -341,7 +420,8 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
   if (calculatingRevision !== cartRevision ||
       (promoCode?.value.trim() || '') !== (data.promo_code || '') ||
       (bonusInput?.value.trim() || '') !== bonusValue ||
-      (windowPicker?.value || '') !== (data.delivery_window_id || '')) {
+      (windowPicker?.value || '') !== (data.delivery_window_id || '') ||
+      (data.delivery_window_id && address.value.trim() !== (data.address || ''))) {
     status.textContent = t('Условия изменились. Рассчитайте корзину снова.');
     return;
   }
@@ -353,19 +433,32 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
   if (quote.delivery_window) summary.push(t('Доставка') + ' ' + som(quote.delivery_fee_minor));
   summary.push(t('К оплате') + ' ' + som(quote.total_minor));
   status.textContent = summary.join(' · ');
-}));
+}
 
 orderForm.addEventListener('submit', (event) => {
   event.preventDefault();
+  if (event.submitter !== confirm) {
+    act(calculateQuote, orderForm);
+    return;
+  }
   act(async () => {
     if (!quote && !submission) return;
     if (!submission) {
+      if (!address.value.trim()) {
+        showError(t('Введите адрес доставки.'), address);
+        return;
+      }
+      if (partnerPhone && !validPhone(partnerPhone.value)) {
+        showError(t('Проверьте номер телефона в формате +996XXXXXXXXX.'), partnerPhone);
+        return;
+      }
       const savedCart = sharedOwner ? null : JSON.stringify([...readCart(cartKey)]);
       submission = { key: crypto.randomUUID(), savedCart, data: {
         quote: quote.quote, contact: partnerPhone ? partnerPhone.value : buyerPhone,
         address: address.value, payment_method: paymentMethod.value,
       }};
     }
+    orderDraft?.setPending(true);
     address.readOnly = true;
     if (partnerPhone) partnerPhone.readOnly = true;
     if (promoCode) promoCode.readOnly = true;
@@ -386,6 +479,7 @@ orderForm.addEventListener('submit', (event) => {
       }
       windowPicker.disabled = false;
       paymentMethod.disabled = false;
+      orderDraft?.complete();
       if (sharedOwner) {
         sharedVersion = null;
         replaceBasket(new Map());
@@ -411,6 +505,7 @@ orderForm.addEventListener('submit', (event) => {
     } catch (error) {
       if (error.status && error.status < 500) {
         submission = undefined;
+        orderDraft?.setPending(false);
         address.readOnly = false;
         if (partnerPhone) partnerPhone.readOnly = false;
         if (promoCode) promoCode.readOnly = false;
@@ -421,5 +516,5 @@ orderForm.addEventListener('submit', (event) => {
       }
       throw error;
     }
-  });
+  }, orderForm);
 });

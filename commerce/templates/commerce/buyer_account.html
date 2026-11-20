@@ -2,8 +2,9 @@
 {% load retail_text %}
 {% block title %}{% retail 'Кабинет покупателя' %} · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office">
+<main class="bound office" id="main-content" tabindex="-1">
   <h1>{% retail 'Кабинет покупателя' %}</h1>
   <p><a href="{% url 'word_campaign_store' %}">{% retail 'Акция «Собери слово БАРКАД»' %}</a></p>
   <p><a href="{% url 'referral_web_account' %}">{% retail 'Пригласить друга и мои бонусы' %}</a></p>

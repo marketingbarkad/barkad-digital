@@ -17,6 +17,7 @@ export async function request(path, { data, token, key, cartAccount, language } 
     const error = new Error(payload.message || 'Запрос завершился ошибкой');
     error.status = response.status;
     error.code = payload.code;
+    error.fieldErrors = payload.field_errors;
     throw error;
   }
   return payload;

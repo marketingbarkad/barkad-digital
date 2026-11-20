@@ -1,7 +1,8 @@
 {% extends "commerce/base.html" %}
 {% block title %}Стать партнёром · Barkad Digital{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office">
+<main class="bound office" id="main-content" tabindex="-1">
   <h1>Для бизнеса</h1>
   <p><a href="{% url 'partner_login' %}">Войти в кабинет партнёра</a></p>
   {% if receipt %}
