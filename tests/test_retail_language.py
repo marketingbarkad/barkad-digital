@@ -63,3 +63,11 @@ class RetailLanguageTests(TestCase):
         self.assertEqual(result["language"], "ky")
         self.assertEqual(self.client.get("/api/v1/me/contexts",
                                         HTTP_AUTHORIZATION="Bearer " + result["token"]).json()["language"], "ky")
+
+    def test_existing_buyer_without_preferences_keeps_the_first_language_selected(self):
+        user = get_user_model().objects.create_user("customer:+996555015304")
+        self.assertFalse(CustomerProfile.objects.filter(user=user).exists())
+        browser = Client(enforce_csrf_checks=True)
+        browser.get("/?language=ky")
+        self.assertEqual(self.sign_in(browser, "+996555015304").json()["language"], "ky")
+        self.assertEqual(CustomerProfile.objects.get(user=user).language, "ky")
