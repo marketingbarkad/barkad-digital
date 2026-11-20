@@ -41,4 +41,4 @@ jobs:
         with:
           name: app-release-apk
           # Не забудьте добавить имя папки в начало пути:
-          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
