@@ -1,0 +1,60 @@
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+
+from commerce.models import CustomerProfile, Product
+
+
+class RetailLanguageTests(TestCase):
+    def sign_in(self, browser, phone):
+        challenge = browser.post("/api/v1/auth/challenges", {"phone": phone},
+                                 content_type="application/json").json()
+        return browser.post("/api/v1/auth/web-verify", {
+            "id": challenge["id"], "code": challenge["demo_code"],
+        }, content_type="application/json", HTTP_X_CSRFTOKEN=browser.cookies["csrftoken"].value)
+
+    def test_guest_language_reaches_product_and_persists_after_new_buyer_signs_in(self):
+        browser = Client(enforce_csrf_checks=True)
+        product = Product.objects.create(external_id="locale-sku", sku="L001", name="Манты",
+                                         category="Манты", unit="уп.", retail_price_minor=12000)
+        home = browser.get("/?language=ky")
+        self.assertContains(home, 'lang="ky"')
+        self.assertContains(home, "Товарды издөө")
+        self.assertContains(home, "Жеткирүү дареги")
+        self.assertContains(browser.get(f"/products/{product.pk}/"), "Каталогдон көрүү")
+        result = self.sign_in(browser, "+996555015301")
+        self.assertEqual(result.json()["language"], "ky")
+        self.assertContains(browser.get("/account/"), "Буйрутмаларым")
+        self.assertContains(browser.get("/"), "Себет")
+        fresh = Client(enforce_csrf_checks=True)
+        fresh.get("/")
+        self.assertEqual(self.sign_in(fresh, "+996555015301").json()["language"], "ky")
+        self.assertContains(fresh.get("/account/"), 'lang="ky"')
+
+    def test_existing_preference_wins_at_login_and_switch_does_not_modify_consent(self):
+        user = get_user_model().objects.create_user("customer:+996555015302")
+        profile = CustomerProfile.objects.create(user=user, language="ru", name="Айжан", marketing_opt_in=True)
+        browser = Client(enforce_csrf_checks=True)
+        browser.get("/?language=ky")
+        self.assertEqual(self.sign_in(browser, "+996555015302").json()["language"], "ru")
+        self.assertContains(browser.get("/"), 'lang="ru"')
+        data = {"flow": "language", "language": "ky", "next": "https://other.example/"}
+        self.assertEqual(browser.post("/account/", data).status_code, 403)
+        csrf = browser.cookies["csrftoken"].value
+        self.assertRedirects(browser.post("/account/", data, HTTP_X_CSRFTOKEN=csrf), "/account/")
+        profile.refresh_from_db()
+        self.assertEqual((profile.language, profile.name, profile.marketing_opt_in), ("ky", "Айжан", True))
+        self.assertFalse(profile.consents.exists())
+        self.assertContains(browser.get("/account/"), "Буйрутмаларым")
+        self.assertContains(browser.get("/?language=de"), 'lang="ky"')
+        self.assertContains(Client().get("/?language=de"), 'lang="ru"')
+
+    def test_new_mobile_buyer_can_keep_the_language_selected_before_otp(self):
+        response = self.client.post("/api/v1/auth/challenges", {"phone": "+996555015303"},
+                                    content_type="application/json")
+        challenge = response.json()
+        result = self.client.post("/api/v1/auth/verify", {
+            "id": challenge["id"], "code": challenge["demo_code"], "language": "ky",
+        }, content_type="application/json").json()
+        self.assertEqual(result["language"], "ky")
+        self.assertEqual(self.client.get("/api/v1/me/contexts",
+                                        HTTP_AUTHORIZATION="Bearer " + result["token"]).json()["language"], "ky")
