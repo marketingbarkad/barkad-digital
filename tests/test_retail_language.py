@@ -71,3 +71,9 @@ class RetailLanguageTests(TestCase):
         browser.get("/?language=ky")
         self.assertEqual(self.sign_in(browser, "+996555015304").json()["language"], "ky")
         self.assertEqual(CustomerProfile.objects.get(user=user).language, "ky")
+
+    def test_explicit_russian_choice_is_also_saved_as_a_profile_preference(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.get("/?language=ru")
+        self.assertEqual(self.sign_in(browser, "+996555015305").json()["language"], "ru")
+        self.assertEqual(CustomerProfile.objects.get(user__username="customer:+996555015305").language, "ru")
