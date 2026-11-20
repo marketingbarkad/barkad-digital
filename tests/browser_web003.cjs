@@ -28,6 +28,10 @@ async function fieldError(field, message, { focused = true } = {}) {
   }, { id: await field.getAttribute('id'), message, focused });
 }
 
+async function warnsBeforeLeaving(page) {
+  return page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+}
+
 async function storefront(page, options) {
   const mobile = options.isMobile;
   await page.goto(base);
@@ -85,21 +89,42 @@ async function storefront(page, options) {
 
   const address = page.getByLabel('Адрес доставки');
   const typedAddress = 'Бишкек, Чүй 10, учебное оформление';
+  assert.equal(await address.evaluate((input) => input === document.activeElement), true);
   await address.fill(typedAddress);
   await page.getByText('Черновик адреса сохранён в этой вкладке.').waitFor();
-  await page.route('**/api/v1/delivery/windows*', (route) => route.abort());
+  assert.equal(await warnsBeforeLeaving(page), false);
+  const windowsRoute = '**/api/v1/delivery/windows*';
+  await page.route(windowsRoute, (route) => route.abort());
   await page.reload();
   assert.equal(await address.inputValue(), typedAddress);
   assert.equal(await address.isEditable(), true);
   await fits(page);
 
+  const retry = page.getByRole('button', { name: 'Повторить загрузку интервалов' });
+  await retry.waitFor();
+  const failedRetry = page.waitForEvent('requestfailed',
+    { predicate: (request) => request.url().includes('/delivery/windows') });
+  await retry.press('Enter');
+  await failedRetry;
+  await page.waitForFunction(() => !document.getElementById('retry-windows').disabled);
+  assert.equal(await retry.evaluate((button) => button === document.activeElement), true);
+  assert.equal(await address.inputValue(), typedAddress);
+
+  await page.unroute(windowsRoute);
+  await retry.press('Enter');
+  await retry.waitFor({ state: 'hidden' });
+  assert.equal(await address.evaluate((input) => input === document.activeElement), true);
+  assert.equal(await address.inputValue(), typedAddress);
+
   const promo = page.getByLabel('Промокод');
   await promo.fill('WEB003_INVALID');
+  assert.equal(await warnsBeforeLeaving(page), true);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
   await fieldError(promo, 'Промокод недоступен для этого заказа.');
   assert.equal(await address.inputValue(), typedAddress);
   await promo.fill('');
   assert.notEqual(await promo.getAttribute('aria-invalid'), 'true');
+  assert.equal(await warnsBeforeLeaving(page), false);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
   await status.filter({ hasText: 'К оплате' }).waitFor();
   await address.fill('   ');
@@ -154,7 +179,7 @@ async function run() {
           assert.deepEqual(errors, []);
           console.log(`PASS: ${name}, ${journey}`);
         } catch (error) {
-          failures.push(`${name}, ${journey}: ${error.message}`);
+          failures.push(`${name}, ${journey}: ${error.stack || error}`);
         } finally {
           await page.close();
         }
