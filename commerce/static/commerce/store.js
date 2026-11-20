@@ -21,31 +21,63 @@ const windowPicker = document.querySelector('#delivery-window');
 const paymentMethod = document.querySelector('#payment-method');
 let challenge;
 let buyerPhone = storefront?.dataset.buyerPhone || '';
-let cartKey = cartAccount ? accountCart(cartAccount, site) : guestCart;
+const cartKey = cartAccount ? accountCart(cartAccount, site) : guestCart;
 let items = readCart(cartKey);
 let cartRevision = 0;
 let quote;
 let submission;
 let busy = false;
 let paymentRefresh = 0;
+let sharedOwner = storefront ? cartAccount : null;
+let sharedVersion = null;
+let sharedReady = false;
+let pendingGuest;
+const quantities = (rows) => Array.from(rows, ([sku, { quantity }]) => ({ sku, quantity }));
 
-function attachGuestCart(account) {
-  const signedInKey = accountCart(account);
-  const guest = cartKey === guestCart ? items : readCart(guestCart);
-  const draft = readCart(signedInKey);
-  if (guest.size) {
-    // Keep the quantity explicitly chosen in the guest basket for overlapping products.
-    const merged = new Map(guest);
-    for (const [sku, row] of draft) {
-      if (!merged.has(sku) && merged.size < maxCartLines) merged.set(sku, row);
-    }
-    items = merged;
-    if (writeCart(signedInKey, items)) writeCart(guestCart, new Map());
-  } else {
-    items = draft;
+function applyShared(snapshot) {
+  if (sharedVersion === snapshot.version) return;
+  const needsQuote = Boolean(quote);
+  sharedVersion = snapshot.version;
+  replaceBasket(new Map(snapshot.lines.map(({ sku, ...row }) => [sku, { ...row, step: 1 }])));
+  if (needsQuote) status.textContent = 'Корзина обновилась. Рассчитайте заказ снова.';
+}
+
+async function changeShared(change) {
+  try {
+    applyShared(await request('/cart', { data: { ...change, version: sharedVersion } }));
+  } catch (error) {
+    if (error.code !== 'version_conflict') throw error;
+    applyShared(await request('/cart'));
+    if (change.action === 'import') return;
+    if (!['adjust', 'merge'].includes(change.action)) throw error;
+    applyShared(await request('/cart', { data: { ...change, version: sharedVersion } }));
   }
-  cartKey = signedInKey;
-  cartRevision++;
+}
+
+async function refreshShared() {
+  applyShared(await request('/cart'));
+  if (sharedReady) return;
+  const previous = accountCart(sharedOwner);
+  const local = readCart(previous);
+  if (sharedVersion === 0 && local.size) {
+    await changeShared({ action: 'import', lines: quantities(local) });
+  }
+  if (local.size) writeCart(previous, new Map());
+  sharedReady = true;
+  const guest = pendingGuest || readCart(guestCart);
+  if (guest.size) {
+    await changeShared({ action: 'merge', lines: quantities(guest) });
+    pendingGuest = undefined;
+    writeCart(guestCart, new Map());
+  }
+}
+
+async function ensureShared() {
+  if (!sharedReady || sharedVersion === null) await refreshShared();
+}
+
+function pollShared() {
+  if (sharedOwner && !document.hidden && !submission) act(refreshShared);
 }
 
 function replaceBasket(draft) {
@@ -136,6 +168,13 @@ function renderBasket() {
 
 function change(sku, name, delta, step) {
   if (busy || submission) return;
+  if (sharedOwner) {
+    act(async () => {
+      await ensureShared();
+      await changeShared({ action: 'adjust', sku, delta });
+    });
+    return;
+  }
   const quantity = (items.get(sku)?.quantity || 0) + delta;
   if (quantity > maxCartQuantity || (!items.has(sku) && items.size >= maxCartLines)) {
     status.textContent = 'Достигнут лимит корзины.';
@@ -152,6 +191,7 @@ async function act(run) {
   try {
     await run();
   } catch (error) {
+    if (error.code === 'cart_changed' && sharedOwner) await refreshShared().catch(() => {});
     status.textContent = error instanceof TypeError ? 'Проверьте подключение к сети.' : error.message;
   } finally {
     busy = false;
@@ -163,11 +203,16 @@ for (const button of document.querySelectorAll('[data-sku]')) {
   const step = Number(button.dataset.step || 1);
   button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step));
 }
-if (cartAccount && storefront) attachGuestCart(cartAccount);
+if (sharedOwner) items = new Map();
 renderBasket();
 window.addEventListener('storage', (event) => {
-  if ((event.key === cartKey || event.key === null) && !submission) replaceBasket(readCart(cartKey));
+  if (!sharedOwner && (event.key === cartKey || event.key === null) && !submission) replaceBasket(readCart(cartKey));
 });
+if (storefront) {
+  window.addEventListener('focus', pollShared);
+  document.addEventListener('visibilitychange', pollShared);
+  setInterval(pollShared, 15000);
+}
 loadPaymentMethods().catch(() => { /* Cash on delivery remains available. */ });
 windowPicker?.addEventListener('change', clearQuote);
 bonusInput?.addEventListener('input', clearQuote);
@@ -184,13 +229,13 @@ const changeLabels = {
   insufficient_stock: 'доступно меньше товара',
 };
 
-function useRepeat(draft) {
+async function useRepeat(draft) {
   if ((site || null) !== draft.site_id) throw new Error('Выберите торговую точку исходного заказа.');
-  items.clear();
+  const repeated = new Map();
   changesList.replaceChildren();
   for (const item of draft.items) {
     if (item.unit_price_minor !== null && item.quantity <= item.available && item.quantity % item.multiple === 0) {
-      items.set(item.sku, { name: item.name, quantity: item.quantity, step: item.multiple });
+      repeated.set(item.sku, { name: item.name, quantity: item.quantity, step: item.multiple });
     }
     if (item.changes.length) {
       const row = document.createElement('li');
@@ -204,21 +249,31 @@ function useRepeat(draft) {
       changesList.append(row);
     }
   }
-  saveBasket();
+  if (sharedOwner) {
+    await ensureShared();
+    await changeShared({ action: 'replace', lines: quantities(repeated) });
+  } else {
+    items = repeated;
+    saveBasket();
+  }
   status.textContent = items.size ? 'Корзина обновлена. Рассчитайте заказ.' : 'В исходном заказе нет доступных позиций.';
 }
 
 const repeatDraft = document.querySelector('#repeat-draft');
 if (repeatDraft) {
-  useRepeat(JSON.parse(repeatDraft.textContent));
-  const current = new URL(location.href);
-  current.searchParams.delete('repeat');
-  history.replaceState(history.state, '', current);
+  act(async () => {
+    await useRepeat(JSON.parse(repeatDraft.textContent));
+    const current = new URL(location.href);
+    current.searchParams.delete('repeat');
+    history.replaceState(history.state, '', current);
+  });
+} else {
+  pollShared();
 }
 
 for (const button of document.querySelectorAll('[data-repeat]')) {
   button.addEventListener('click', () => act(async () => {
-    if (!submission) useRepeat(await request('/orders/' + button.dataset.repeat + '/repeat'));
+    if (!submission) await useRepeat(await request('/orders/' + button.dataset.repeat + '/repeat'));
   }));
 }
 
@@ -238,17 +293,18 @@ codeForm?.addEventListener('submit', (event) => {
   act(async () => {
     const code = document.querySelector('#code').value;
     const session = await request('/auth/web-verify', { data: { id: challenge.id, code } });
-    attachGuestCart(session.account_id);
+    pendingGuest = items;
+    sharedOwner = session.account_id;
+    sharedReady = false;
     clearQuote();
-    renderBasket();
     buyerPhone = challenge.phone;
     phoneForm.hidden = true;
     codeForm.hidden = true;
     orderForm.hidden = false;
     document.querySelector('#buyer-account').hidden = false;
-    status.textContent = 'Телефон подтверждён.';
     address.focus();
-    await Promise.all([loadWindows(), loadPaymentMethods(), loadSavedAddresses()]);
+    await Promise.all([refreshShared(), loadWindows(), loadPaymentMethods(), loadSavedAddresses()]);
+    status.textContent = 'Телефон подтверждён.';
   });
 });
 
@@ -258,12 +314,14 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
     return;
   }
   clearQuote();
-  const lines = Array.from(items, ([sku, { quantity }]) => ({ sku, quantity }));
+  if (sharedOwner) await ensureShared();
+  const lines = quantities(items);
   if (!lines.length) {
     status.textContent = 'Добавьте товар в корзину.';
     return;
   }
   const data = { lines };
+  if (sharedOwner) data.cart_version = sharedVersion;
   if (site) data.site_id = site;
   if (promoCode?.value.trim()) data.promo_code = promoCode.value.trim();
   const bonusValue = bonusField && !bonusField.hidden ? bonusInput.value.trim() : '';
@@ -303,7 +361,7 @@ orderForm.addEventListener('submit', (event) => {
   act(async () => {
     if (!quote && !submission) return;
     if (!submission) {
-      const savedCart = JSON.stringify([...readCart(cartKey)]);
+      const savedCart = sharedOwner ? null : JSON.stringify([...readCart(cartKey)]);
       submission = { key: crypto.randomUUID(), savedCart, data: {
         quote: quote.quote, contact: partnerPhone ? partnerPhone.value : buyerPhone,
         address: address.value, payment_method: paymentMethod.value,
@@ -317,12 +375,7 @@ orderForm.addEventListener('submit', (event) => {
     paymentMethod.disabled = true;
     try {
       const order = await request('/orders', submission);
-      const latestCart = readCart(cartKey);
-      // Keep any cart edited in a different tab while this order was being confirmed.
-      if (JSON.stringify([...latestCart]) === submission.savedCart) {
-        latestCart.clear();
-        writeCart(cartKey, latestCart);
-      }
+      const savedCart = submission.savedCart;
       submission = undefined;
       address.readOnly = false;
       if (partnerPhone) partnerPhone.readOnly = false;
@@ -334,7 +387,19 @@ orderForm.addEventListener('submit', (event) => {
       }
       windowPicker.disabled = false;
       paymentMethod.disabled = false;
-      replaceBasket(latestCart);
+      if (sharedOwner) {
+        sharedVersion = null;
+        replaceBasket(new Map());
+        await refreshShared().catch(() => {});
+      } else {
+        const latestCart = readCart(cartKey);
+        // Keep any cart edited in a different tab while this order was being confirmed.
+        if (JSON.stringify([...latestCart]) === savedCart) {
+          latestCart.clear();
+          writeCart(cartKey, latestCart);
+        }
+        replaceBasket(latestCart);
+      }
       status.textContent = 'Заказ принят. Номер ' + order.id;
       if (paymentMethod.value === 'gopay' && order.payment_status !== 'paid') {
         const details = document.createElement('a');

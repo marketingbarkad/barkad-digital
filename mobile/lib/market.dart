@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show mapEquals;
 
 // Keep Flutter's bundled Material API for the supported SDK range.
@@ -26,7 +28,7 @@ class Market extends StatefulWidget {
   State<Market> createState() => _MarketState();
 }
 
-class _MarketState extends State<Market> {
+class _MarketState extends State<Market> with WidgetsBindingObserver {
   final search = TextEditingController();
   final cart = <String, int>{};
   final products = <String, Json>{};
@@ -42,6 +44,13 @@ class _MarketState extends State<Market> {
   int tab = 0;
   int restoreVersion = 0;
   bool restoringCart = false;
+  bool syncingCart = false;
+  bool sharedLoaded = false;
+  int? sharedVersion;
+  Timer? cartPoll;
+
+  bool get shared => buyer && widget.profile['cart_sync'] == true;
+  bool get updatingCart => restoringCart || syncingCart;
 
   String? get cartKey => switch (widget.profile['account_id']) {
         final int id => CartStorage.key(widget.api.base, id, site),
@@ -51,7 +60,94 @@ class _MarketState extends State<Market> {
   @override
   void initState() {
     super.initState();
-    restoreCart();
+    if (shared) {
+      WidgetsBinding.instance.addObserver(this);
+      refreshShared();
+      cartPoll = Timer.periodic(const Duration(seconds: 15), (_) {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+            ModalRoute.of(context)?.isCurrent != false) refreshShared();
+      });
+    } else {
+      restoreCart();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (shared && state == AppLifecycleState.resumed) refreshShared();
+  }
+
+  Future<bool> runShared(Future<void> Function() action,
+      {bool notify = false}) async {
+    if (!mounted || syncingCart) return false;
+    setState(() => syncingCart = true);
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      if (notify && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => syncingCart = false);
+    }
+  }
+
+  void applyShared(Json snapshot) {
+    if (!mounted) return;
+    setState(() {
+      sharedVersion = snapshot['version'] as int;
+      cart.clear();
+      products.clear();
+      for (final line in (snapshot['lines'] as List).cast<Json>()) {
+        final sku = line['sku'] as String;
+        cart[sku] = line['quantity'] as int;
+        products[sku] = {'sku': sku, 'name': line['name'], 'multiple': 1};
+      }
+    });
+  }
+
+  Future<void> loadShared() async {
+    applyShared(await widget.api.get('/cart'));
+    if (!mounted || sharedLoaded) return;
+    final key = cartKey;
+    if (key != null) {
+      final local = await CartStorage.read(key);
+      if (!mounted) return;
+      if (sharedVersion == 0 && local.isNotEmpty) {
+        await sendShared({
+          'action': 'import',
+          'lines': [
+            for (final line in local)
+              {'sku': line.sku, 'quantity': line.quantity}
+          ],
+        });
+      }
+      if (local.isNotEmpty) await CartStorage.write(key, []);
+    }
+    sharedLoaded = true;
+  }
+
+  Future<bool> refreshShared({bool notify = false}) =>
+      runShared(loadShared, notify: notify);
+
+  Future<void> sendShared(Json change) async {
+    if (sharedVersion == null) await loadShared();
+    if (!mounted) return;
+    try {
+      applyShared(await widget.api
+          .post('/cart', {...change, 'version': sharedVersion}));
+    } on ApiFailure catch (error) {
+      if (error.code != 'version_conflict') rethrow;
+      applyShared(await widget.api.get('/cart'));
+      if (!mounted || change['action'] == 'import') return;
+      if (change['action'] != 'adjust') rethrow;
+      applyShared(await widget.api
+          .post('/cart', {...change, 'version': sharedVersion}));
+    }
   }
 
   Future<void> restoreCart() async {
@@ -153,7 +249,7 @@ class _MarketState extends State<Market> {
         product: row,
         quantity: cart[row['sku']] ?? 0,
         change: (amount) => change(row, amount),
-        updatingCart: restoringCart,
+        updatingCart: updatingCart,
         onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
         compact: compact,
       );
@@ -181,8 +277,14 @@ class _MarketState extends State<Market> {
       });
 
   void change(Json product, int delta) {
-    if (restoringCart) return;
+    if (updatingCart) return;
     final sku = product['sku'] as String;
+    if (shared) {
+      runShared(
+          () => sendShared({'action': 'adjust', 'sku': sku, 'delta': delta}),
+          notify: true);
+      return;
+    }
     final quantity = (cart[sku] ?? 0) + delta;
     if (delta > 0 &&
         (quantity > (product['available'] as int) ||
@@ -202,6 +304,15 @@ class _MarketState extends State<Market> {
   }
 
   Future<void> checkout() async {
+    if (shared) {
+      final before = Map.of(cart);
+      if (!await refreshShared(notify: true) || !mounted) return;
+      if (!mapEquals(before, cart)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Корзина обновилась. Проверьте товары.')));
+        return;
+      }
+    }
     final checkoutSite = site;
     final submittedCart = Map.of(cart);
     final submittedProducts = Map.of(products);
@@ -211,10 +322,21 @@ class _MarketState extends State<Market> {
         site: checkoutSite,
         cart: submittedCart,
         products: submittedProducts,
+        cartVersion: sharedVersion,
         initialAddress: deliveryAddress,
         initialContact: (widget.profile['username'] as String? ?? '')
             .replaceFirst(RegExp(r'^customer:'), ''),
         onAccepted: () async {
+          if (shared) {
+            if (!await refreshShared() && mounted) {
+              setState(() {
+                sharedVersion = null;
+                cart.clear();
+                products.clear();
+              });
+            }
+            return;
+          }
           if (!mounted ||
               site != checkoutSite ||
               !mapEquals(cart, submittedCart)) return;
@@ -228,6 +350,7 @@ class _MarketState extends State<Market> {
         },
       ),
     ));
+    if (mounted && shared) await refreshShared();
   }
 
   Future<void> history() async {
@@ -240,6 +363,19 @@ class _MarketState extends State<Market> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Торговая точка больше недоступна.')),
       );
+      return;
+    }
+    if (shared) {
+      final saved = await runShared(
+          () => sendShared({
+                'action': 'replace',
+                'lines': [
+                  for (final line in jsonItems(draft).where(canRepeat))
+                    {'sku': line['sku'], 'quantity': line['quantity']},
+                ],
+              }),
+          notify: true);
+      if (saved && mounted) setState(() => tab = 2);
       return;
     }
     setState(() {
@@ -261,6 +397,8 @@ class _MarketState extends State<Market> {
 
   @override
   void dispose() {
+    cartPoll?.cancel();
+    if (shared) WidgetsBinding.instance.removeObserver(this);
     search.dispose();
     super.dispose();
   }
@@ -305,7 +443,10 @@ class _MarketState extends State<Market> {
       },
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (index) => setState(() => tab = index),
+        onDestinationSelected: (index) {
+          setState(() => tab = index);
+          if (shared && index == 2) refreshShared(notify: true);
+        },
         destinations: [
           const NavigationDestination(
               icon: Icon(Icons.home_outlined),
@@ -346,9 +487,8 @@ class _MarketState extends State<Market> {
           ),
         Text('Корзина (${cart.length})', style: theme.textTheme.headlineSmall),
         const SizedBox(height: 10),
-        if (restoringCart)
-          const LinearProgressIndicator()
-        else if (cart.isEmpty) ...[
+        if (updatingCart) const LinearProgressIndicator(),
+        if (cart.isEmpty) ...[
           const Text('Корзина пуста.'),
           const SizedBox(height: 16),
           OutlinedButton(
@@ -362,14 +502,30 @@ class _MarketState extends State<Market> {
               ListTile(
                 title: Text(products[entry.key]!['name'] as String),
                 subtitle: Text('Количество: ${entry.value} · цена при расчёте'),
-                trailing: IconButton(
-                  tooltip: 'Убрать товар',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => change(products[entry.key]!, -entry.value),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (shared)
+                      IconButton(
+                        tooltip: 'Уменьшить количество',
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: updatingCart
+                            ? null
+                            : () => change(products[entry.key]!, -1),
+                      ),
+                    IconButton(
+                      tooltip: 'Убрать товар',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: updatingCart
+                          ? null
+                          : () => change(products[entry.key]!, -entry.value),
+                    ),
+                  ],
                 ),
               ),
           FilledButton(
-              onPressed: checkout, child: const Text('Оформить заказ')),
+              onPressed: updatingCart ? null : checkout,
+              child: const Text('Оформить заказ')),
         ],
       ],
     );
@@ -545,6 +701,7 @@ class CheckoutScreen extends StatefulWidget {
   final String initialContact;
   final String initialAddress;
   final Future<void> Function()? onAccepted;
+  final int? cartVersion;
 
   const CheckoutScreen({
     super.key,
@@ -555,6 +712,7 @@ class CheckoutScreen extends StatefulWidget {
     required this.initialContact,
     this.initialAddress = '',
     this.onAccepted,
+    this.cartVersion,
   });
 
   @override
@@ -611,6 +769,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               400, 'Проверьте сумму списания и баланс бонусов.');
         }
         final result = await widget.api.post('/cart/quote', {
+          if (widget.cartVersion != null) 'cart_version': widget.cartVersion,
           if (widget.site != null) 'site_id': widget.site,
           if (promo.text.trim().isNotEmpty) 'promo_code': promo.text.trim(),
           if (delivery != null) 'delivery_window_id': delivery!['id'],

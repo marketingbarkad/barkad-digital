@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -20,7 +21,9 @@ void main() {
         case '/api/v1/me/contexts':
           return respond({...retail, 'account_id': 1, 'cart_sync': true});
         case '/api/v1/catalog/products':
-          return respond({'items': [item]});
+          return respond({
+            'items': [item]
+          });
         case '/api/v1/content/home':
           return respond({'blocks': [], 'categories': []});
         case '/api/v1/cart':
@@ -33,7 +36,9 @@ void main() {
             if (conflict) {
               conflict = false;
               quantity++;
-              return respond({'code': 'version_conflict', 'current_version': ++version}, 409);
+              return respond(
+                  {'code': 'version_conflict', 'current_version': ++version},
+                  409);
             }
             expect(change['version'], version);
             quantity--;
@@ -42,7 +47,8 @@ void main() {
           return respond({
             'version': version,
             'lines': [
-              if (quantity > 0) {'sku': 'TEST', 'name': 'Манты', 'quantity': quantity}
+              if (quantity > 0)
+                {'sku': 'TEST', 'name': 'Манты', 'quantity': quantity}
             ]
           });
       }
@@ -62,5 +68,6 @@ void main() {
     expect(find.textContaining('Количество: 2'), findsOneWidget);
     expect(writes, 2);
     expect(version, 3);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
