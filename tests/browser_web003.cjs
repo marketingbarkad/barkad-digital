@@ -106,7 +106,7 @@ async function storefront(page, options) {
     { predicate: (request) => request.url().includes('/delivery/windows') });
   await retry.press('Enter');
   await failedRetry;
-  await page.waitForFunction(() => !document.getElementById('retry-windows').disabled);
+  await page.waitForFunction(() => !document.getElementById('retry-windows').hasAttribute('aria-disabled'));
   assert.equal(await retry.evaluate((button) => button === document.activeElement), true);
   assert.equal(await address.inputValue(), typedAddress);
 

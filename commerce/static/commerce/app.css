@@ -37,7 +37,7 @@ input, select { border: 1px solid #9f8983; border-radius: .5rem; padding: .6rem;
 .form-hint { color: #67433d; font-size: .9rem; margin: 0; }
 .login-card { max-width: 30rem; }
 button, .button { font: inherit; font-weight: 650; cursor: pointer; border: 0; border-radius: .55rem; padding: .6rem 1rem; background: var(--red); color: white; display: inline-block; text-decoration: none; }
-button:disabled { cursor: default; color: #624e49; background: #f0e6e2; }
+button:disabled, button[aria-disabled="true"] { cursor: default; color: #624e49; background: #f0e6e2; }
 :focus-visible { outline: 3px solid #156839; outline-offset: 3px; }
 .inline { display: flex; gap: .5rem; }
 #basket { padding-left: 0; list-style: none; }

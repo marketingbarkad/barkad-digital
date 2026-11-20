@@ -42,6 +42,7 @@ let cartRevision = 0;
 let quote;
 let submission;
 let busy = false;
+let loadingWindows = false;
 let paymentRefresh = 0;
 const sharedOwner = storefront ? cartAccount : null;
 let sharedVersion = null;
@@ -133,8 +134,9 @@ function clearQuote() {
 }
 
 async function loadWindows() {
-  retryWindows.disabled = true;
-  const restoreFocus = document.activeElement === retryWindows;
+  if (loadingWindows) return;
+  loadingWindows = true;
+  retryWindows.setAttribute('aria-disabled', 'true');
   try {
     const query = site ? '?site_id=' + encodeURIComponent(site) : '';
     const { items: windows } = await request('/delivery/windows' + query);
@@ -153,6 +155,7 @@ async function loadWindows() {
     if (selected !== windowPicker.value) clearQuote();
     document.querySelector('#interval-field').hidden = windows.length === 0;
     windowsStatus.hidden = true;
+    const restoreFocus = document.activeElement === retryWindows;
     retryWindows.hidden = true;
     if (restoreFocus) (windows.length ? windowPicker : address).focus();
   } catch {
@@ -160,7 +163,8 @@ async function loadWindows() {
     windowsStatus.hidden = false;
     retryWindows.hidden = false;
   } finally {
-    retryWindows.disabled = false;
+    loadingWindows = false;
+    retryWindows.removeAttribute('aria-disabled');
   }
 }
 
