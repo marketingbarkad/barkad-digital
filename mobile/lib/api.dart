@@ -49,6 +49,7 @@ class BarkadApi {
   final Uri base;
   final http.Client _client;
   String? token;
+  String language = 'ru';
 
   BarkadApi(this.base, {http.Client? client})
       : _client = client ?? http.Client();
@@ -73,6 +74,7 @@ class BarkadApi {
     final request = http.Request(method, uri)
       ..followRedirects = false
       ..headers['Accept'] = 'application/json';
+    if (language == 'ky') request.headers['Accept-Language'] = language;
     if (token case final access?) {
       request.headers['Authorization'] = 'Bearer $access';
     }

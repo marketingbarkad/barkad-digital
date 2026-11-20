@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'retail_strings.dart';
 
 class InboxScreen extends StatefulWidget {
   final BarkadApi api;
@@ -28,7 +29,7 @@ class _InboxScreenState extends State<InboxScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+            .showSnackBar(SnackBar(content: Text(context.retailError(error))));
       }
     } finally {
       pending.remove(id);
@@ -37,7 +38,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Уведомления')),
+        appBar: AppBar(title: Text(context.tr('Уведомления'))),
         body: FutureBuilder<Json>(
           future: feed,
           builder: (context, snapshot) {
@@ -49,23 +50,26 @@ class _InboxScreenState extends State<InboxScreen> {
                   child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(errorMessage(snapshot.error!)),
-                  TextButton(onPressed: reload, child: const Text('Повторить')),
+                  Text(context.retailError(snapshot.error!)),
+                  TextButton(
+                      onPressed: reload, child: Text(context.tr('Повторить'))),
                 ],
               ));
             }
             final items = jsonItems(snapshot.data!);
             if (items.isEmpty)
-              return const Center(child: Text('Уведомлений пока нет.'));
+              return Center(child: Text(context.tr('Уведомлений пока нет.')));
             return ListView(
               children: [
                 for (final item in items)
                   ListTile(
-                    title: Text(item['label'] as String),
+                    title: Text(context.tr(item['label'] as String)),
                     subtitle: item['order_id'] is String
                         ? Text(item['order_id'] as String)
                         : null,
-                    trailing: Text(isRead(item) ? 'Прочитано' : 'Новое'),
+                    trailing: Text(isRead(item)
+                        ? context.tr('Прочитано')
+                        : context.tr('Новое')),
                     onTap:
                         isRead(item) ? null : () => markRead(item['id'] as int),
                   ),

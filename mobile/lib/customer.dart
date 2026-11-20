@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'retail_strings.dart';
 import 'address_book.dart';
 
 class CustomerProfileScreen extends StatefulWidget {
@@ -46,7 +47,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
       final result = await action();
       if (mounted) setState(() => fill(result));
     } catch (failure) {
-      if (mounted) setState(() => error = errorMessage(failure));
+      if (mounted) setState(() => error = context.retailError(failure));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -74,16 +75,16 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Профиль')),
+        appBar: AppBar(title: Text(context.tr('Профиль'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             if (busy) const LinearProgressIndicator(),
             if (error != null) ...[
-              Text(error!, semanticsLabel: 'Ошибка. $error'),
+              Text(error!, semanticsLabel: context.tr('Ошибка. {0}', [error])),
               TextButton(
                   onPressed: busy ? null : load,
-                  child: const Text('Обновить профиль')),
+                  child: Text(context.tr('Обновить профиль'))),
             ],
             if (profile != null) ...[
               if (profile!['phone'] case final String phone) Text(phone),
@@ -91,7 +92,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                   controller: name,
                   enabled: !busy,
                   maxLength: 120,
-                  decoration: const InputDecoration(labelText: 'Имя')),
+                  decoration: InputDecoration(labelText: context.tr('Имя'))),
               DropdownButton<String>(
                 value: language,
                 onChanged:
@@ -100,26 +101,26 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
               ),
               SwitchListTile(
                   value: marketing,
-                  title: const Text('Рекламные уведомления'),
+                  title: Text(context.tr('Рекламные уведомления')),
                   onChanged: busy
                       ? null
                       : (value) => setState(() => marketing = value)),
               FilledButton(
                   onPressed: busy ? null : save,
-                  child: const Text('Сохранить профиль')),
+                  child: Text(context.tr('Сохранить профиль'))),
               OutlinedButton(
                 onPressed: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
                         builder: (_) => AddressBook(api: widget.api))),
-                child: const Text('Мои адреса'),
+                child: Text(context.tr('Мои адреса')),
               ),
               OutlinedButton(
                 onPressed: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
                         builder: (_) => FavoritesScreen(api: widget.api))),
-                child: const Text('Избранное'),
+                child: Text(context.tr('Избранное')),
               ),
             ],
           ],
@@ -150,7 +151,7 @@ class _PublicationsScreenState extends State<PublicationsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Новости и рецепты')),
+        appBar: AppBar(title: Text(context.tr('Новости и рецепты'))),
         body: FutureBuilder<Json>(
           future: feed,
           builder: (context, snapshot) {
@@ -169,12 +170,12 @@ class _PublicationsScreenState extends State<PublicationsScreen> {
               if (snapshot.connectionState != ConnectionState.done)
                 const LinearProgressIndicator()
               else if (snapshot.hasError) ...[
-                Text(errorMessage(snapshot.error!)),
+                Text(context.retailError(snapshot.error!)),
                 TextButton(
                     onPressed: () => setState(() => feed = load()),
-                    child: const Text('Повторить')),
+                    child: Text(context.tr('Повторить'))),
               ] else if (rows.isEmpty)
-                const Text('На этом языке пока нет публикаций.')
+                Text(context.tr('На этом языке пока нет публикаций.'))
               else
                 for (final row in rows)
                   Card(
@@ -212,13 +213,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     } catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+            .showSnackBar(SnackBar(content: Text(context.retailError(error))));
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Избранное')),
+        appBar: AppBar(title: Text(context.tr('Избранное'))),
         body: FutureBuilder<Json>(
           future: feed,
           builder: (context, snapshot) {
@@ -228,17 +229,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               return Center(
                   child: TextButton(
                       onPressed: reload,
-                      child: Text(errorMessage(snapshot.error!))));
+                      child: Text(context.retailError(snapshot.error!))));
             final rows = jsonItems(snapshot.data!);
             if (rows.isEmpty)
-              return const Center(child: Text('Избранных товаров пока нет.'));
+              return Center(
+                  child: Text(context.tr('Избранных товаров пока нет.')));
             return ListView(children: [
               for (final row in rows)
                 ListTile(
                   title: Text(row['name'] as String),
                   subtitle: Text(formatSom(row['unit_price_minor'] as int)),
                   trailing: IconButton(
-                      tooltip: 'Убрать из избранного',
+                      tooltip: context.tr('Убрать из избранного'),
                       icon: const Icon(Icons.favorite),
                       onPressed: () => remove(row['sku'] as String)),
                 ),

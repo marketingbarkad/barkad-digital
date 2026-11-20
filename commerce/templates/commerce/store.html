@@ -1,63 +1,64 @@
 {% extends "commerce/base.html" %}
-{% load static l10n %}
+{% load retail_text static l10n %}
 {% block content %}
-<main class="bound" id="storefront" data-buyer-phone="{{ buyer_phone }}"{% if buyer_phone %} data-cart-account="{{ request.user.pk|unlocalize }}"{% endif %}>
+<main class="bound" id="storefront" data-buyer-phone="{{ buyer_phone }}"{% if buyer_phone %} data-cart-account="{{ request.user.pk|unlocalize }}"{% endif %}{% if just_signed_in %} data-just-signed-in{% endif %}>
   {% include "commerce/store_home.html" %}
   <div class="store-layout">
     <section id="catalog" aria-labelledby="catalog-title">
-      <h2 id="catalog-title">{% if category %}{{ category }}{% else %}Каталог{% endif %}</h2>
+      <h2 id="catalog-title">{% if category %}{{ category }}{% else %}{% retail 'Каталог' %}{% endif %}</h2>
       <form class="search" method="get" action="{% url 'storefront' %}#catalog">
         <input type="hidden" name="language" value="{{ language }}">
         {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
-        <label for="search">Название или артикул</label>
-        <div class="inline"><input id="search" name="q" value="{{ q }}" maxlength="100"><button>Найти</button></div>
+        <label for="search">{% retail 'Название или артикул' %}</label>
+        <div class="inline"><input id="search" name="q" value="{{ q }}" maxlength="100"><button>{% retail 'Найти' %}</button></div>
       </form>
       <div class="products">
         {% for item in products %}
         {% include "commerce/store_product.html" %}
         {% empty %}
-        <p>Товары не найдены.</p>
+        <p>{% retail 'Товары не найдены.' %}</p>
         {% endfor %}
       </div>
     </section>
     <aside class="checkout store-checkout" aria-labelledby="basket-title">
-      <h2 id="basket-title">Корзина</h2>
-      <p id="buyer-account" {% if not buyer_phone %}hidden{% endif %}><a href="{% url 'buyer_account' %}">Кабинет покупателя</a></p>
+      <h2 id="basket-title">{% retail 'Корзина' %}</h2>
+      <p id="buyer-account" {% if not buyer_phone %}hidden{% endif %}><a href="{% url 'buyer_account' %}">{% retail 'Кабинет покупателя' %}</a></p>
       <ul id="basket"></ul>
       <form id="phone-form" {% if buyer_phone %}hidden{% endif %}>
-        <label for="phone">Телефон</label>
+        <label for="phone">{% retail 'Телефон' %}</label>
         <input id="phone" type="tel" autocomplete="tel" placeholder="+996…" required>
-        <button>Запросить код</button>
+        <button>{% retail 'Запросить код' %}</button>
       </form>
       <form id="code-form" hidden>
-        <label for="code">Код подтверждения</label>
+        <label for="code">{% retail 'Код подтверждения' %}</label>
         <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required>
-        <button>Войти</button>
+        <button>{% retail 'Войти' %}</button>
       </form>
       <form id="order-form" {% if not buyer_phone %}hidden{% endif %}>
-        <label for="promo-code">Промокод</label>
+        <label for="promo-code">{% retail 'Промокод' %}</label>
         <input id="promo-code" maxlength="40">
         <div id="bonus-field" hidden>
           <p id="bonus-balance"></p>
-          <label for="bonus-amount">Списать бонусов, сом</label>
+          <label for="bonus-amount">{% retail 'Списать бонусов, сом' %}</label>
           <input id="bonus-amount" inputmode="decimal" maxlength="12">
         </div>
-        <label for="address">Адрес доставки</label>
+        <label for="address">{% retail 'Адрес доставки' %}</label>
         <input id="address" maxlength="400" list="saved-addresses" required>
         <datalist id="saved-addresses">
           {% for saved in buyer_addresses %}<option value="{{ saved.address }}" label="{{ saved.label }}">{% endfor %}
         </datalist>
-        <label id="interval-field" hidden>Интервал доставки <select id="delivery-window"></select></label>
-        <label>Способ оплаты <select id="payment-method"><option value="cash_on_delivery">При получении</option></select></label>
-        <button type="button" id="get-quote">Рассчитать</button>
-        <button type="submit" id="confirm" disabled>Подтвердить заказ</button>
+        <label id="interval-field" hidden>{% retail 'Интервал доставки' %} <select id="delivery-window"></select></label>
+        <label>{% retail 'Способ оплаты' %} <select id="payment-method"><option value="cash_on_delivery">{% retail 'При получении' %}</option></select></label>
+        <button type="button" id="get-quote">{% retail 'Рассчитать' %}</button>
+        <button type="submit" id="confirm" disabled>{% retail 'Подтвердить заказ' %}</button>
       </form>
       <p id="status" role="status" aria-live="polite"></p>
-      {% if repeat_draft %}<ul id="repeat-items" aria-label="Изменения в повторном заказе"></ul>{% endif %}
+      {% if repeat_draft %}<ul id="repeat-items" aria-label="{% retail 'Изменения в повторном заказе' %}"></ul>{% endif %}
     </aside>
   </div>
-  <a class="button store-cart-shortcut" href="#basket-title" id="cart-shortcut" hidden><span>Корзина</span><span id="cart-count"></span></a>
+  <a class="button store-cart-shortcut" href="#basket-title" id="cart-shortcut" hidden><span>{% retail 'Корзина' %}</span><span id="cart-count"></span></a>
   {% if repeat_draft %}{{ repeat_draft|json_script:"repeat-draft" }}{% endif %}
+  {% if retail_translations %}{{ retail_translations|json_script:"retail-messages" }}{% endif %}
 </main>
 {% endblock %}
 {% block scripts %}<script type="module" src="{% static 'commerce/store.js' %}"></script>{% endblock %}

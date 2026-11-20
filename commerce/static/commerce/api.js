@@ -1,5 +1,6 @@
-export async function request(path, { data, token, key, cartAccount } = {}) {
+export async function request(path, { data, token, key, cartAccount, language } = {}) {
   const headers = { Accept: 'application/json' };
+  if (language === 'ky') headers['Accept-Language'] = language;
   const csrf = document.cookie.split('; ').find((part) => part.startsWith('csrftoken='))?.slice(10);
   if (csrf) headers['X-CSRFToken'] = csrf;
   if (token) headers.Authorization = 'Bearer ' + token;

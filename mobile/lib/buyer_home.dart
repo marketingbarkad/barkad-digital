@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'retail_strings.dart';
 
 final _mediaPath = RegExp(
   r'^/media/content/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/$',
@@ -75,13 +76,14 @@ class CatalogProductCard extends StatelessWidget {
                 style: theme.textTheme.titleSmall),
             Text(
                 stock > 0
-                    ? 'В наличии · $stock ${product['unit']}'
-                    : 'Временно нет',
+                    ? context
+                        .tr('В наличии · {0} {1}', [stock, product['unit']])
+                    : context.tr('Временно нет'),
                 style: theme.textTheme.bodySmall),
             Row(
               children: [
                 IconButton(
-                  tooltip: 'Уменьшить количество',
+                  tooltip: context.tr('Уменьшить количество'),
                   onPressed: updatingCart || quantity == 0
                       ? null
                       : () => change(-step),
@@ -89,7 +91,7 @@ class CatalogProductCard extends StatelessWidget {
                 ),
                 Text('$quantity'),
                 IconButton(
-                  tooltip: 'Добавить в корзину',
+                  tooltip: context.tr('Добавить в корзину'),
                   onPressed: updatingCart || quantity + step > stock
                       ? null
                       : () => change(step),
@@ -97,7 +99,7 @@ class CatalogProductCard extends StatelessWidget {
                 ),
                 if (onFavorite != null)
                   IconButton(
-                    tooltip: 'В избранное',
+                    tooltip: context.tr('В избранное'),
                     onPressed: onFavorite,
                     icon: const Icon(Icons.favorite_border),
                   ),
@@ -160,7 +162,9 @@ class BuyerHome extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.location_on_outlined),
                 title: Text(
-                    address.isEmpty ? 'Выбрать адрес доставки' : address,
+                    address.isEmpty
+                        ? context.tr('Выбрать адрес доставки')
+                        : address,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
                 trailing: const Icon(Icons.chevron_right),
@@ -169,7 +173,7 @@ class BuyerHome extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: () => openCatalog(null),
                 icon: const Icon(Icons.search),
-                label: const Text('Найти продукты'),
+                label: Text(context.tr('Найти продукты')),
               ),
               const SizedBox(height: 12),
               _HomeBanner(
@@ -184,9 +188,10 @@ class BuyerHome extends StatelessWidget {
                 const LinearProgressIndicator(),
               if (snapshot.hasError)
                 TextButton(
-                    onPressed: refresh, child: const Text('Обновить подборки')),
+                    onPressed: refresh,
+                    child: Text(context.tr('Обновить подборки'))),
               if (categories.isNotEmpty) ...[
-                const _SectionTitle('Категории'),
+                _SectionTitle(context.tr('Категории')),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
@@ -231,7 +236,7 @@ class BuyerHome extends StatelessWidget {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const _SectionTitle('Из каталога'),
+                        _SectionTitle(context.tr('Из каталога')),
                         for (final product in products.take(3))
                           productCard(product),
                       ],
@@ -246,17 +251,17 @@ class BuyerHome extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: openRewards,
                     icon: const Icon(Icons.redeem_outlined),
-                    label: const Text('Акции и бонусы'),
+                    label: Text(context.tr('Акции и бонусы')),
                   ),
                   OutlinedButton.icon(
                     onPressed: openOrders,
                     icon: const Icon(Icons.replay),
-                    label: const Text('Купить снова'),
+                    label: Text(context.tr('Купить снова')),
                   ),
                   OutlinedButton.icon(
                     onPressed: openPublications,
                     icon: const Icon(Icons.menu_book_outlined),
-                    label: const Text('Новости и рецепты'),
+                    label: Text(context.tr('Новости и рецепты')),
                   ),
                 ],
               ),
@@ -305,11 +310,12 @@ class _HomeBanner extends StatelessWidget {
                 height: 168,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                semanticLabel: 'Манты с зеленью на тарелке')
+                semanticLabel: context.tr('Манты с зеленью на тарелке'))
             : null);
-    final title = block?['title'] as String? ?? 'Домашний вкус с доставкой';
+    final title =
+        block?['title'] as String? ?? context.tr('Домашний вкус с доставкой');
     final body = block?['body'] as String? ??
-        'Манты, пельмени, вареники и тесто с доставкой по Бишкеку.';
+        context.tr('Манты, пельмени, вареники и тесто с доставкой по Бишкеку.');
     return Card(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
@@ -333,7 +339,7 @@ class _HomeBanner extends StatelessWidget {
                 FilledButton(
                     onPressed: onOpen,
                     child: Text(block?['button_label'] as String? ??
-                        'Смотреть каталог')),
+                        context.tr('Смотреть каталог'))),
               ],
             ),
           ),

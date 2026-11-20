@@ -11,18 +11,24 @@ class Workspace extends StatelessWidget {
   final BarkadApi api;
   final Json profile;
   final Future<void> Function() logout;
+  final ValueChanged<String>? onLanguageChanged;
 
   const Workspace(
       {super.key,
       required this.api,
       required this.profile,
-      required this.logout});
+      required this.logout,
+      this.onLanguageChanged});
 
   @override
   Widget build(BuildContext context) {
     final role = profile['role'] as String;
     if (role == 'customer') {
-      return Market(api: api, profile: profile, buyerLogout: logout);
+      return Market(
+          api: api,
+          profile: profile,
+          buyerLogout: logout,
+          onLanguageChanged: onLanguageChanged);
     }
     final finance =
         (profile['finance_sites'] as List? ?? const []).cast<Json>();

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'retail_strings.dart';
 
 class OrderSupport extends StatefulWidget {
   final BarkadApi api;
@@ -69,8 +70,8 @@ class _OrderSupportState extends State<OrderSupport> {
           pending = null;
           if (request.cancellation) cancelledRequest = true;
           message = request.cancellation
-              ? 'Запрос на отмену принят.'
-              : 'Претензия зарегистрирована.';
+              ? context.tr('Запрос на отмену принят.')
+              : context.tr('Претензия зарегистрирована.');
         });
       }
     } catch (error) {
@@ -78,7 +79,7 @@ class _OrderSupportState extends State<OrderSupport> {
         setState(() {
           if (error is ApiFailure && error.status >= 400 && error.status < 500)
             pending = null;
-          message = errorMessage(error);
+          message = context.retailError(error);
         });
       }
     } finally {
@@ -93,17 +94,19 @@ class _OrderSupportState extends State<OrderSupport> {
           if (canCancel && pending == null)
             OutlinedButton(
                 onPressed: busy ? null : () => prepare(),
-                child: const Text('Запросить отмену')),
+                child: Text(context.tr('Запросить отмену'))),
           if (pending == null)
             for (final line in (widget.order['lines'] as List)
                 .cast<Json>()
                 .where((line) => (eligible[line['sku']] as int? ?? 0) > 0))
               TextButton(
                   onPressed: busy ? null : () => prepare(line: line),
-                  child: Text('Подать претензию · ${line['name']}')),
+                  child: Text(
+                      context.tr('Подать претензию · {0}', [line['name']]))),
           if (pending != null && !busy)
             TextButton(
-                onPressed: send, child: const Text('Повторить тот же запрос')),
+                onPressed: send,
+                child: Text(context.tr('Повторить тот же запрос'))),
           if (busy) const LinearProgressIndicator(),
           if (message != null)
             Semantics(liveRegion: true, child: Text(message!)),
@@ -127,31 +130,32 @@ class _SupportEditorState extends State<SupportEditor> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(
-            widget.line == null ? 'Запрос на отмену' : 'Претензия по позиции'),
+        title: Text(widget.line == null
+            ? context.tr('Запрос на отмену')
+            : context.tr('Претензия по позиции')),
         scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           if (widget.line == null)
-            const Text(
-                'Запрос поступит менеджеру. Статусы заказа и оплаты изменятся после проверки.')
+            Text(context.tr(
+                'Запрос поступит менеджеру. Статусы заказа и оплаты изменятся после проверки.'))
           else
             TextFormField(
               initialValue: '1',
               keyboardType: TextInputType.number,
-              decoration:
-                  InputDecoration(labelText: 'Количество до ${widget.maximum}'),
+              decoration: InputDecoration(
+                  labelText: context.tr('Количество до {0}', [widget.maximum])),
               onChanged: (value) =>
                   setState(() => quantity = int.tryParse(value) ?? 0),
             ),
           TextField(
               maxLength: 400,
-              decoration: const InputDecoration(labelText: 'Причина'),
+              decoration: InputDecoration(labelText: context.tr('Причина')),
               onChanged: (value) => setState(() => reason = value.trim())),
         ]),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Назад')),
+              child: Text(context.tr('Назад'))),
           FilledButton(
             onPressed: reason.isEmpty ||
                     (widget.line != null &&
@@ -161,7 +165,7 @@ class _SupportEditorState extends State<SupportEditor> {
                       'reason': reason,
                       if (widget.line != null) 'quantity': quantity
                     }),
-            child: const Text('Отправить запрос'),
+            child: Text(context.tr('Отправить запрос')),
           ),
         ],
       );

@@ -121,6 +121,9 @@ def order_page(request, order_id):
 
 
 def customer_order(request, order_id, *, partner):
+    from . import retail_ui
+
+    language = "ru" if partner else retail_ui.browser_language(request)
     error, status, details, cases = "", 200, None, []
     key = uuid.uuid4().hex
     order_page_name = "partner_order" if partner else "buyer_order"
@@ -168,13 +171,14 @@ def customer_order(request, order_id, *, partner):
                 operations.request_cancellation(request.user, order_id, data, key)
             return redirect(order_page_name, order_id=order_id)
     except Problem as problem:
-        error, status = str(problem), problem.status
+        error, status = retail_ui.error_text(language, str(problem)), problem.status
     lines = [] if details is None else [
         line for line in details["lines"] if details["claim_eligible_lines"].get(line["sku"], 0) > 0
     ]
     return render(request, "commerce/partner_order.html", {
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
         "payment": payment, "can_pay": can_pay, "payment_available": payment_available, "retail": not partner,
+        "language": language, "retail_ui": not partner,
     }, status=status)
 
 

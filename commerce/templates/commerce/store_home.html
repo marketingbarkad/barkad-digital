@@ -1,9 +1,20 @@
-{% load static %}
-<nav class="store-languages" aria-label="{% if language == 'ky' %}Тил{% else %}Язык сайта{% endif %}">
+{% load retail_text static %}
+{% if buyer_phone %}
+<form class="store-languages" method="post" action="{% url 'buyer_account' %}" aria-label="{% retail 'Язык сайта' %}">
+  {% csrf_token %}
+  <input type="hidden" name="flow" value="language">
+  <input type="hidden" name="next" value="{{ store_language_return }}">
+  {% for code, label, url in store_languages %}
+  <button name="language" value="{{ code }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{{ label }}</button>
+  {% endfor %}
+</form>
+{% else %}
+<nav class="store-languages" aria-label="{% retail 'Язык сайта' %}">
   {% for code, label, url in store_languages %}
   <a href="{{ url }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
+{% endif %}
 {% if not browse %}
 <section class="store-hero">
   <div class="store-hero-copy">
@@ -30,7 +41,7 @@
     {% endif %}
   </div>
 </section>
-{% else %}<h1 class="store-browse-title">Каталог Barkad</h1>{% endif %}
+{% else %}<h1 class="store-browse-title">{% retail 'Каталог Barkad' %}</h1>{% endif %}
 
 {% if categories %}
 <section class="store-categories" aria-labelledby="category-title">
@@ -66,7 +77,7 @@
 {% endfor %}
 {% if published_word_campaign and not browse %}
 <section class="store-promo store-rewards">
-  <div><h2>{{ published_word_campaign.title }}</h2><p>Собирайте буквы за подходящие покупки. За полное слово — корзина продукции BARKAD.</p></div>
-  <a class="button" href="{% url 'word_campaign_store' %}">Условия акции</a>
+  <div><h2>{{ published_word_campaign.title }}</h2><p>{% retail 'Собирайте буквы за подходящие покупки. За полное слово — корзина продукции BARKAD.' %}</p></div>
+  <a class="button" href="{% url 'word_campaign_store' %}">{% retail 'Условия акции' %}</a>
 </section>
 {% endif %}

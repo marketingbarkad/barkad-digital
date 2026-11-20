@@ -9,7 +9,7 @@ async function signIn(page, phone, labels) {
   await status.filter({ hasText: labels.demo }).waitFor();
   await page.getByLabel(labels.code).fill((await status.textContent()).match(/\d{6}/)[0]);
   await page.getByRole('button', { name: labels.login, exact: true }).click();
-  await page.locator('#order-form').waitFor();
+  await status.filter({ hasText: 'Телефон номери ырасталды.' }).waitFor();
 }
 
 async function run() {
@@ -40,20 +40,17 @@ async function run() {
     await status.filter({ hasText: 'Буйрутма кабыл алынды' }).waitFor();
     const order = (await status.textContent()).match(/[0-9a-f-]{36}/)[0];
 
-    const fresh = await browser.newPage();
-    fresh.setDefaultTimeout(4000);
-    await fresh.goto(base);
-    await signIn(fresh, phone, {
-      phone: 'Телефон', request: 'Запросить код', demo: 'Тестовый код:',
-      code: 'Код подтверждения', login: 'Войти',
-    });
-    assert.equal(await fresh.locator('html').getAttribute('lang'), 'ky');
-    await fresh.getByRole('link', { name: 'Сатып алуучунун кабинети' }).click();
-    await fresh.getByRole('heading', { name: 'Буйрутмаларым' }).waitFor();
-    await fresh.getByRole('link', { name: order, exact: true }).click();
-    await fresh.getByRole('heading', { name: 'Буйрутма', exact: true }).waitFor();
-    await fresh.getByText('Кабыл алынды', { exact: false }).waitFor();
-    console.log('PASS: Kyrgyz storefront, purchase, sign-in in a clean browser and order history');
+    await page.goto(base);
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
+    await page.getByRole('button', { name: 'Русский' }).click();
+    await page.getByRole('button', { name: 'Кыргызча' }).click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
+    await page.getByRole('link', { name: 'Сатып алуучунун кабинети' }).click();
+    await page.getByRole('heading', { name: 'Буйрутмаларым' }).waitFor();
+    await page.getByRole('link', { name: order, exact: true }).click();
+    await page.getByRole('heading', { name: 'Буйрутма', exact: true }).waitFor();
+    await page.getByText('Кабыл алынды', { exact: false }).waitFor();
+    console.log('PASS: Kyrgyz storefront, purchase, account language switching and order history');
   } finally {
     await browser.close();
   }

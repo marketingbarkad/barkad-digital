@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'retail_strings.dart';
 
 class AddressBook extends StatefulWidget {
   final BarkadApi api;
@@ -27,7 +28,7 @@ class _AddressBookState extends State<AddressBook> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+            .showSnackBar(SnackBar(content: Text(context.retailError(error))));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -48,14 +49,14 @@ class _AddressBookState extends State<AddressBook> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Убрать адрес «${row['label']}»?'),
+        title: Text(context.tr('Убрать адрес «{0}»?', [row['label']])),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Назад')),
+              child: Text(context.tr('Назад'))),
           FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Убрать')),
+              child: Text(context.tr('Убрать'))),
         ],
       ),
     );
@@ -66,8 +67,10 @@ class _AddressBookState extends State<AddressBook> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar:
-            AppBar(title: Text(widget.pick ? 'Выбрать адрес' : 'Мои адреса')),
+        appBar: AppBar(
+            title: Text(widget.pick
+                ? context.tr('Выбрать адрес')
+                : context.tr('Мои адреса'))),
         body: FutureBuilder<Json>(
           future: feed,
           builder: (context, snapshot) {
@@ -78,11 +81,12 @@ class _AddressBookState extends State<AddressBook> {
                   child: TextButton(
                 onPressed: () =>
                     setState(() => feed = widget.api.get('/me/addresses')),
-                child: Text(errorMessage(snapshot.error!)),
+                child: Text(context.retailError(snapshot.error!)),
               ));
             final rows = jsonItems(snapshot.data!);
             return ListView(padding: const EdgeInsets.all(16), children: [
-              if (rows.isEmpty) const Text('Сохранённых адресов пока нет.'),
+              if (rows.isEmpty)
+                Text(context.tr('Сохранённых адресов пока нет.')),
               for (final row in rows)
                 ListTile(
                   title: Text(row['label'] as String),
@@ -100,15 +104,17 @@ class _AddressBookState extends State<AddressBook> {
                         archive(row);
                       }
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Изменить')),
-                      PopupMenuItem(value: 'archive', child: Text('Убрать')),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                          value: 'edit', child: Text(context.tr('Изменить'))),
+                      PopupMenuItem(
+                          value: 'archive', child: Text(context.tr('Убрать'))),
                     ],
                   ),
                 ),
               OutlinedButton(
                   onPressed: busy ? null : () => edit(),
-                  child: const Text('Добавить адрес')),
+                  child: Text(context.tr('Добавить адрес'))),
             ]);
           },
         ),
@@ -140,28 +146,32 @@ class _AddressEditorState extends State<AddressEditor> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.row == null ? 'Новый адрес' : 'Изменить адрес'),
+        title: Text(widget.row == null
+            ? context.tr('Новый адрес')
+            : context.tr('Изменить адрес')),
         scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
               controller: label,
               maxLength: 80,
-              decoration: const InputDecoration(labelText: 'Название адреса'),
+              decoration:
+                  InputDecoration(labelText: context.tr('Название адреса')),
               onChanged: (_) => setState(() {})),
           TextField(
               controller: address,
               maxLength: 400,
-              decoration: const InputDecoration(labelText: 'Адрес доставки'),
+              decoration:
+                  InputDecoration(labelText: context.tr('Адрес доставки')),
               onChanged: (_) => setState(() {})),
           SwitchListTile(
-              title: const Text('Сделать основным'),
+              title: Text(context.tr('Сделать основным')),
               value: preferred,
               onChanged: (value) => setState(() => preferred = value)),
         ]),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Назад')),
+              child: Text(context.tr('Назад'))),
           FilledButton(
             onPressed: label.text.trim().isEmpty || address.text.trim().isEmpty
                 ? null
@@ -171,7 +181,7 @@ class _AddressEditorState extends State<AddressEditor> {
                       'is_default': preferred,
                       if (widget.row != null) 'version': widget.row!['version'],
                     }),
-            child: const Text('Сохранить адрес'),
+            child: Text(context.tr('Сохранить адрес')),
           ),
         ],
       );

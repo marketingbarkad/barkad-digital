@@ -4,10 +4,11 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import account, business_web, operations, sales
+from . import account, business_web, operations, retail_ui, sales
 from .access import buyer_browser
 from .api import paging
 from .contracts import Problem, bad_input, identity
@@ -40,18 +41,26 @@ def cabinet(request):
     if not buyer_browser(request.user):
         return HttpResponseForbidden("Войдите с подтверждённым номером покупателя.")
     user = request.user
+    language = retail_ui.browser_language(request, buyer=True)
     error, status = "", 200
     try:
         if request.method == "POST":
+            if request.POST.get("flow") == "language":
+                account.update_language(user, request.POST)
+                target = request.POST.get("next", "")
+                if target.startswith("/") and url_has_allowed_host_and_scheme(target, allowed_hosts=set()):
+                    return redirect(target)
+                return redirect("buyer_account")
             save_preferences(user, request.POST)
             return redirect("buyer_account")
         offset, limit = paging(request)
     except Problem as problem:
-        error, status = str(problem), problem.status
+        error, status = retail_ui.error_text(language, str(problem)), problem.status
         offset, limit = 0, 30
     favorites = account.favorite_feed(user, offset, limit)
     next_offset = favorites["next_offset"]
     return render(request, "commerce/buyer_account.html", {
+        "language": language, "retail_ui": True,
         "profile": account.profile(user), "orders": sales.visible_orders(user).order_by("-created_at", "pk")[:30],
         "notifications": [operations.notification_view(row) for row in operations.notifications(user)[:15]],
         "addresses": account.address_queryset(user), "languages": ContentPage.Language.choices,
@@ -72,5 +81,8 @@ def order_page(request, order_id):
 @never_cache
 @require_POST
 def logout_browser(request):
+    language = retail_ui.browser_language(request)
     logout(request)
+    if language == "ky":
+        request.session[retail_ui.SESSION_LANGUAGE] = language
     return redirect("storefront")

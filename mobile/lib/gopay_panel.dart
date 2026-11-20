@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'retail_strings.dart';
 
 class GoPayPanel extends StatefulWidget {
   final BarkadApi api;
@@ -46,7 +47,7 @@ class _GoPayPanelState extends State<GoPayPanel> {
     } catch (failure) {
       if (mounted &&
           !(allowMissing && failure is ApiFailure && failure.status == 404)) {
-        setState(() => error = errorMessage(failure));
+        setState(() => error = context.retailError(failure));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -63,7 +64,7 @@ class _GoPayPanelState extends State<GoPayPanel> {
         uri.hasQuery ||
         uri.hasFragment ||
         !RegExp(r'^/p/[0-9a-f]{32}/?$').hasMatch(uri.path)) {
-      setState(() => error = 'Ссылка GoPay недействительна.');
+      setState(() => error = context.tr('Ссылка GoPay недействительна.'));
       return;
     }
     try {
@@ -71,7 +72,8 @@ class _GoPayPanelState extends State<GoPayPanel> {
     } catch (_) {
       // Surface the same failure when a browser is unavailable.
     }
-    if (mounted) setState(() => error = 'Не удалось открыть страницу GoPay.');
+    if (mounted)
+      setState(() => error = context.tr('Не удалось открыть страницу GoPay.'));
   }
 
   @override
@@ -80,29 +82,29 @@ class _GoPayPanelState extends State<GoPayPanel> {
     final terminal =
         const {'committed', 'expired', 'failed', 'cancelled'}.contains(status);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('GoPay · тестовая оплата'),
+      Text(context.tr('GoPay · тестовая оплата')),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!),
       if (!busy && payment == null)
         if (widget.acknowledged)
           OutlinedButton(
               onPressed: () => load(() => widget.api.post(path, {})),
-              child: const Text('Открыть тестовую оплату GoPay'))
+              child: Text(context.tr('Открыть тестовую оплату GoPay')))
         else
-          const Text(
-              'Оплата станет доступна после подтверждения обмена по заказу.'),
+          Text(context.tr(
+              'Оплата станет доступна после подтверждения обмена по заказу.')),
       if (status == 'committed')
-        const Text('Тестовая оплата подтверждена.')
+        Text(context.tr('Тестовая оплата подтверждена.'))
       else if (terminal)
-        const Text('Платёж закрыт без успешного завершения.'),
+        Text(context.tr('Платёж закрыт без успешного завершения.')),
       if (payment?['checkout_url'] case final String link)
         FilledButton(
             onPressed: busy ? null : () => open(link),
-            child: const Text('Перейти на GoPay')),
+            child: Text(context.tr('Перейти на GoPay'))),
       if (!busy && payment != null && !terminal)
         TextButton(
             onPressed: () => load(() => widget.api.post('$path/refresh', {})),
-            child: const Text('Проверить статус GoPay')),
+            child: Text(context.tr('Проверить статус GoPay'))),
     ]);
   }
 }

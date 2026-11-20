@@ -13,7 +13,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import (
     access, account, bulk_crm, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
-    shared_cart, site_options, staff,
+    retail_ui, shared_cart, site_options, staff,
     stock_monitor,
     word_campaign,
 )
@@ -21,8 +21,8 @@ from .contracts import Problem, bad_input, forbidden, identity, missing, text_fi
 from .models import ApiSession, ContentPage, ContentRevision, Picking
 
 
-def error_response(problem):
-    response = JsonResponse({"code": problem.code, "message": str(problem),
+def error_response(problem, language="ru"):
+    response = JsonResponse({"code": problem.code, "message": retail_ui.error_text(language, str(problem)),
                              "correlation_id": str(uuid.uuid4()), **problem.details}, status=problem.status)
     response["Cache-Control"] = "no-store"
     return response
@@ -85,7 +85,7 @@ def api(method, *, public=False, exchange=False, multipart=False):
                 response["Cache-Control"] = "no-store"
                 return response
             except Problem as problem:
-                return error_response(problem)
+                return error_response(problem, request.headers.get("Accept-Language"))
         return endpoint
     return decorate
 
@@ -129,7 +129,7 @@ def challenge(request, user, data):
 
 @api("POST", public=True)
 def verify(request, user, data):
-    return access.verify_phone(data, referral_code=data.get("referral_code"))
+    return access.verify_phone(data, referral_code=data.get("referral_code"), language=data.get("language"))
 
 
 @api("POST", public=True)
@@ -142,7 +142,10 @@ def web_verify(request, user, data):
         login(request, customer)
         return access.context(customer)
 
-    result = access.verify_phone(data, establish_session, referral_code=request.session.get(referrals.SESSION_INVITATION))
+    result = access.verify_phone(data, establish_session, referral_code=request.session.get(referrals.SESSION_INVITATION),
+                                 language=request.session.get(retail_ui.SESSION_LANGUAGE))
+    request.session[retail_ui.SESSION_LANGUAGE] = result["language"]
+    request.session["retail_just_signed_in"] = True
     request.session.pop(referrals.SESSION_INVITATION, None)
     return result
 

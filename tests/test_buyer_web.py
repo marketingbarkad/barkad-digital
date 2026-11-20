@@ -44,7 +44,7 @@ class BuyerBrowserSessionTests(TestCase):
         self.assertTrue(preferences["marketing_opt_in"])
         data.pop("marketing_opt_in")
         stale = browser.post("/account/", data, HTTP_X_CSRFTOKEN=csrf)
-        self.assertContains(stale, "Обновите карточку", status_code=409)
+        self.assertContains(stale, "Карточканы жаңыртып", status_code=409)
         self.assertRedirects(browser.post("/account/", data | {"version": 2}, HTTP_X_CSRFTOKEN=csrf), "/account/")
         history = browser.get("/api/v1/me/profile").json()["consent_history"]
         self.assertEqual([event["allowed"] for event in history], [False, True])

@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
+from django.utils import timezone
 
-from commerce.models import CustomerProfile, Product
+from commerce.models import CustomerProfile, PhoneChallenge, Product
 
 
 class RetailLanguageTests(TestCase):
@@ -25,6 +28,8 @@ class RetailLanguageTests(TestCase):
         self.assertEqual(result.json()["language"], "ky")
         self.assertContains(browser.get("/account/"), "Буйрутмаларым")
         self.assertContains(browser.get("/"), "Себет")
+        PhoneChallenge.objects.filter(phone="+996555015301").update(
+            issued_at=timezone.now() - timedelta(minutes=2))
         fresh = Client(enforce_csrf_checks=True)
         fresh.get("/")
         self.assertEqual(self.sign_in(fresh, "+996555015301").json()["language"], "ky")

@@ -47,10 +47,12 @@ def visible_links(language):
 
 
 def public_context(request):
+    from . import retail_ui
+
     match = request.resolver_match
     if match is None or request.path.startswith(("/office/", "/admin/", "/staff/")):
         return {}
-    language = (request.GET.get("language", "ru") if match.url_name == "storefront"
+    language = (retail_ui.browser_language(request) if match.url_name in retail_ui.BROWSER_ROUTES
                 else match.kwargs.get("language", "ru"))
     if language not in ContentPage.Language.values:
         language = "ru"

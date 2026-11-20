@@ -58,6 +58,20 @@ def update_profile(user, data):
     return profile(user, row)
 
 
+@transaction.atomic
+def update_language(user, data):
+    customer_only(user)
+    language = data.get("language")
+    if language not in ContentPage.Language.values:
+        raise bad_input("language")
+    lock_user(user)
+    row, _ = CustomerProfile.objects.get_or_create(user=user)
+    if row.language != language:
+        row.language = language
+        row.version += 1
+        row.save(update_fields=("language", "version"))
+
+
 def address_queryset(user):
     customer_only(user)
     return SavedAddress.objects.filter(user=user, active=True).order_by("-is_default", "label", "pk")

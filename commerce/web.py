@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, content, homepage, media, reporting, word_campaign
+from . import account, content, homepage, media, reporting, retail_ui, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
@@ -34,9 +34,10 @@ def storefront(request):
     category = request.GET.get("category", "")[:120]
     browse = bool(query or category or draft)
     result = catalog(request.user, query=query, category=category)
-    language = request.GET.get("language", "ru")
-    if language not in ContentPage.Language.values:
-        language = "ru"
+    selected = request.GET.get("language")
+    if not buyer and selected in ContentPage.Language.values:
+        request.session[retail_ui.SESSION_LANGUAGE] = selected
+    language = retail_ui.browser_language(request, buyer=buyer)
     options = homepage.public_feed("web", language, include_blocks=not browse)
     blocks = options["blocks"]
     featured = blocks[0] if blocks and blocks[0]["type"] == "banner" else None
@@ -46,6 +47,9 @@ def storefront(request):
                  for code, label in ContentPage.Language.choices]
     return render(request, "commerce/store.html", {
         "language": language, "store_languages": languages,
+        "retail_ui": True, "retail_translations": retail_ui.browser_messages(language),
+        "just_signed_in": buyer and request.session.pop("retail_just_signed_in", False),
+        "store_language_return": reverse("storefront") + ("?" + urlencode(filters) if filters else ""),
         "products": result["items"], "q": query, "category": category, "navigation": navigation[:12],
         "categories": options["categories"], "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
         "browse": browse,
@@ -129,6 +133,7 @@ def product_page(request, product_id):
         return redirect("product_page", product_id=product.pk)
     whole, fraction = divmod(product.retail_price_minor, 100)
     return render(request, "commerce/product_page.html", {
+        "language": retail_ui.browser_language(request, buyer=buyer), "retail_ui": True,
         "can_favorite": buyer, "favorite": buyer and Favorite.objects.filter(user=request.user, product=product).exists(),
         "product": product, "price": f"{whole},{fraction:02} сом",
         "image": media.describe(product.image) if product.image_id else None,

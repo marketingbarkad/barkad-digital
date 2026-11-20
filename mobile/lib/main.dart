@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
 import 'partner_application.dart';
+import 'retail_strings.dart';
 import 'workspace.dart';
 
 void main() {
@@ -31,6 +33,7 @@ class BarkadApp extends StatefulWidget {
 
 class _BarkadAppState extends State<BarkadApp> {
   Json? contextData;
+  String language = 'ru';
   bool restoring = true;
   String? restoreError;
 
@@ -46,7 +49,7 @@ class _BarkadAppState extends State<BarkadApp> {
       if (token == null) return;
       widget.api.token = token;
       final result = await widget.api.get('/me/contexts');
-      if (mounted) setState(() => contextData = result);
+      if (mounted) enterWorkspace(result);
     } on ApiFailure catch (error) {
       if (error.status == 401) {
         widget.api.token = null;
@@ -59,6 +62,18 @@ class _BarkadAppState extends State<BarkadApp> {
     } finally {
       if (mounted) setState(() => restoring = false);
     }
+  }
+
+  void enterWorkspace(Json profile) {
+    setState(() {
+      contextData = profile;
+      setLanguage(profile['role'] == 'customer' ? profile['language'] : 'ru');
+    });
+  }
+
+  void setLanguage(Object? selected) {
+    language = retailLanguage(selected);
+    widget.api.language = language;
   }
 
   Future<void> switchAccount() async {
@@ -81,6 +96,11 @@ class _BarkadAppState extends State<BarkadApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Barkad Digital',
+      locale: Locale(language),
+      supportedLocales: retailLocales,
+      // Keep the bundled delegates for the same SDK range as Material widgets.
+      // ignore: deprecated_member_use
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff9e252a)),
         scaffoldBackgroundColor: const Color(0xfffffbf6),
@@ -94,7 +114,7 @@ class _BarkadAppState extends State<BarkadApp> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(restoreError!),
+                          Text(retailText(language, restoreError!)),
                           FilledButton(
                             onPressed: () {
                               setState(() {
@@ -103,11 +123,11 @@ class _BarkadAppState extends State<BarkadApp> {
                               });
                               restore();
                             },
-                            child: const Text('Повторить'),
+                            child: Text(retailText(language, 'Повторить')),
                           ),
                           TextButton(
                             onPressed: switchAccount,
-                            child: const Text('Выйти'),
+                            child: Text(retailText(language, 'Выйти')),
                           ),
                         ],
                       ),
@@ -117,17 +137,21 @@ class _BarkadAppState extends State<BarkadApp> {
               : contextData == null
                   ? StartScreen(
                       api: widget.api,
+                      onLanguageChanged: (value) =>
+                          setState(() => setLanguage(value)),
                       onLogin: (session) async {
                         final token = session['token'] as String;
                         await widget.store.write(token);
                         widget.api.token = token;
-                        if (mounted) setState(() => contextData = session);
+                        if (mounted) enterWorkspace(session);
                       },
                     )
                   : Workspace(
                       api: widget.api,
                       profile: contextData!,
                       logout: switchAccount,
+                      onLanguageChanged: (value) =>
+                          setState(() => setLanguage(value)),
                     ),
     );
   }
@@ -136,8 +160,13 @@ class _BarkadAppState extends State<BarkadApp> {
 class StartScreen extends StatelessWidget {
   final BarkadApi api;
   final Future<void> Function(Json) onLogin;
+  final ValueChanged<String> onLanguageChanged;
 
-  const StartScreen({super.key, required this.api, required this.onLogin});
+  const StartScreen(
+      {super.key,
+      required this.api,
+      required this.onLogin,
+      required this.onLanguageChanged});
 
   Future<void> openLogin(BuildContext context, String title,
       {bool byPhone = false}) async {
@@ -153,8 +182,9 @@ class StartScreen extends StatelessWidget {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Не удалось сохранить сессию на устройстве.')),
+        SnackBar(
+            content:
+                Text(context.tr('Не удалось сохранить сессию на устройстве.'))),
       );
     }
   }
@@ -178,18 +208,39 @@ class StartScreen extends StatelessWidget {
                                 fontWeight: FontWeight.w900,
                                 color: Theme.of(context).colorScheme.primary,
                               )),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      label: context.tr('Язык приложения'),
+                      container: true,
+                      child: Wrap(children: [
+                        for (final entry in const {
+                          'ru': 'Русский',
+                          'ky': 'Кыргызча'
+                        }.entries)
+                          Semantics(
+                            selected: context.retailLocale == entry.key,
+                            child: TextButton(
+                              onPressed: () => onLanguageChanged(entry.key),
+                              child: Text(entry.value),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
                   const SizedBox(height: 24),
                   FilledButton(
-                      onPressed: () =>
-                          openLogin(context, 'Вход покупателя', byPhone: true),
-                      child: const Text('Войти или начать')),
+                      onPressed: () => openLogin(
+                          context, context.tr('Вход покупателя'),
+                          byPhone: true),
+                      child: Text(context.tr('Войти или начать'))),
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
                           builder: (_) =>
                               BusinessScreen(api: api, openLogin: openLogin)),
                     ),
-                    child: const Text('Для бизнеса'),
+                    child: Text(context.tr('Для бизнеса')),
                   ),
                 ],
               ),
@@ -282,21 +333,23 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
         challenge = result['id'] as String;
         final demo = result['demo_code'] as String?;
-        setState(() =>
-            message = demo == null ? 'Код отправлен.' : 'Тестовый код: $demo');
+        setState(() => message = demo == null
+            ? context.tr('Код отправлен.')
+            : context.tr('Тестовый код: {0}', [demo]));
         return;
       }
       final result = widget.byPhone
           ? await widget.api.post('/auth/verify', {
               'id': challenge,
               'code': secret.text,
+              if (context.retailLocale == 'ky') 'language': 'ky',
               if (invite != null) 'referral_code': invite,
             })
           : await widget.api.post(
               '/auth/login', {'username': user.text, 'password': secret.text});
       if (mounted) Navigator.of(context).pop(result);
     } catch (error) {
-      if (mounted) setState(() => message = errorMessage(error));
+      if (mounted) setState(() => message = context.retailError(error));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -318,7 +371,8 @@ class _LoginScreenState extends State<LoginScreen> {
       final captured = link.firstMatch(uri.path);
       if (captured != null) return captured[1];
     }
-    throw const ApiFailure(400, 'Проверьте пригласительный код или ссылку.');
+    throw ApiFailure(
+        400, context.tr('Проверьте пригласительный код или ссылку.'));
   }
 
   @override
@@ -335,14 +389,16 @@ class _LoginScreenState extends State<LoginScreen> {
             keyboardType:
                 widget.byPhone ? TextInputType.phone : TextInputType.text,
             decoration: InputDecoration(
-                labelText: widget.byPhone ? 'Телефон +996…' : 'Логин'),
+                labelText: widget.byPhone
+                    ? context.tr('Телефон +996…')
+                    : context.tr('Логин')),
           ),
           if (widget.byPhone && !enteringCode)
             TextField(
               controller: referral,
               maxLength: 320,
-              decoration: const InputDecoration(
-                  labelText: 'Пригласительный код или ссылка'),
+              decoration: InputDecoration(
+                  labelText: context.tr('Пригласительный код или ссылка')),
             ),
           if (!widget.byPhone || enteringCode)
             TextField(
@@ -356,18 +412,21 @@ class _LoginScreenState extends State<LoginScreen> {
                     : AutofillHints.password
               ],
               decoration: InputDecoration(
-                  labelText: enteringCode ? 'Код подтверждения' : 'Пароль'),
+                  labelText: enteringCode
+                      ? context.tr('Код подтверждения')
+                      : context.tr('Пароль')),
             ),
           const SizedBox(height: 18),
           FilledButton(
             onPressed: busy ? null : () => submit(),
-            child: Text(
-                widget.byPhone && !enteringCode ? 'Запросить код' : 'Войти'),
+            child: Text(widget.byPhone && !enteringCode
+                ? context.tr('Запросить код')
+                : context.tr('Войти')),
           ),
           if (enteringCode)
             TextButton(
                 onPressed: busy ? null : () => submit(resend: true),
-                child: const Text('Отправить снова')),
+                child: Text(context.tr('Отправить снова'))),
           if (message != null)
             Semantics(liveRegion: true, child: Text(message!)),
         ],

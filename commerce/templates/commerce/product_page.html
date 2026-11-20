@@ -1,4 +1,5 @@
 {% extends "commerce/base.html" %}
+{% load retail_text %}
 {% block title %}{{ product.name }} · Barkad Digital{% endblock %}
 {% block metadata %}
 <link rel="canonical" href="{{ canonical }}">
@@ -11,15 +12,15 @@
   <article class="work-item company-copy">
     {% if image %}<img class="product-image" src="{{ image.url }}" alt="{{ image.alt }}" width="{{ image.width }}" height="{{ image.height }}">{% endif %}
     {% if product.description %}{{ product.description|linebreaks }}{% endif %}
-    <p>Артикул {{ product.sku }}</p>
+    <p>{% retail 'Артикул' %} {{ product.sku }}</p>
     <p><strong>{{ price }}</strong> / {{ product.unit }}</p>
-    <p>{% if available %}Доступно {{ available }} {{ product.unit }}{% else %}Временно нет в наличии{% endif %}</p>
-    <a class="button" href="{{ catalog_url }}">Открыть в каталоге</a>
+    <p>{% if available %}{% retail 'Доступно' %} {{ available }} {{ product.unit }}{% else %}{% retail 'Временно нет в наличии' %}{% endif %}</p>
+    <a class="button" href="{{ catalog_url }}">{% retail 'Открыть в каталоге' %}</a>
     {% if can_favorite %}
     <form method="post">
       {% csrf_token %}
-      {% if favorite %}<button name="favorite" value="remove">Убрать из избранного</button>
-      {% else %}<button name="favorite" value="add">В избранное</button>{% endif %}
+      {% if favorite %}<button name="favorite" value="remove">{% retail 'Убрать из избранного' %}</button>
+      {% else %}<button name="favorite" value="add">{% retail 'В избранное' %}</button>{% endif %}
     </form>
     {% endif %}
   </article>

@@ -11,7 +11,7 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 
 from . import nikita, nikita_config
 from .contracts import Problem, bad_input, phone_number, identity, text_field
-from .models import ApiSession, Membership, PhoneChallenge, StaffProfile
+from .models import ApiSession, CustomerProfile, Membership, PhoneChallenge, StaffProfile
 
 
 User = get_user_model()
@@ -162,7 +162,7 @@ def start_phone(data, client_ip=""):
     return result
 
 
-def verify_phone(data, establish_session=new_session, *, referral_code=None):
+def verify_phone(data, establish_session=new_session, *, referral_code=None, language="ru"):
     is_demo = settings.BARKAD_DEMO
     if not is_demo and nikita_config.for_delivery() is None:
         raise sms_unavailable()
@@ -189,6 +189,8 @@ def verify_phone(data, establish_session=new_session, *, referral_code=None):
                 defaults={"password": "!phone-only"},
             )
             if user.is_active and not staff_role(user) and not has_partner_access(user) and not user.is_staff:
+                if created and language == "ky":
+                    CustomerProfile.objects.create(user=user, language=language)
                 if created and referral_code:
                     from .referrals import bind
                     bind(user, referral_code)

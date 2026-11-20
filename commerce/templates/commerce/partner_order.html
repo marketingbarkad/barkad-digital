@@ -1,62 +1,63 @@
 {% extends "commerce/base.html" %}
-{% block title %}Карточка заказа · Barkad Digital{% endblock %}
+{% load retail_text %}
+{% block title %}{% retail 'Карточка заказа' %} · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <main class="bound office">
-  <p><a href="{{ cabinet_url }}">Вернуться в кабинет</a></p>
-  <h1>Заказ</h1>
+  <p><a href="{{ cabinet_url }}">{% retail 'Вернуться в кабинет' %}</a></p>
+  <h1>{% retail 'Заказ' %}</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if details %}
   <section class="work-item">
-    <p>{{ details.id }} · {{ details.status }}</p>
+    <p>{{ details.id }} · {% retail_state details.status %}</p>
     <p>{{ details.address }} · {{ details.total_minor }} тыйын</p>
     <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
-    {% if retail %}<p><a class="button" href="{% url 'storefront' %}?repeat={{ details.id }}#basket-title">Повторить заказ</a></p>{% endif %}
+    {% if retail %}<p><a class="button" href="{% url 'storefront' %}?repeat={{ details.id }}#basket-title">{% retail 'Повторить заказ' %}</a></p>{% endif %}
     {% if details.cancellation_status %}
-    <p>Запрос на отмену · {% if details.cancellation_status == 'pending_review' %}На рассмотрении{% elif details.cancellation_status == 'external_pending' %}Ожидает учётной сверки{% else %}Отклонён{% endif %}</p>
+    <p>{% retail 'Запрос на отмену' %} · {% if details.cancellation_status == 'pending_review' %}{% retail 'На рассмотрении' %}{% elif details.cancellation_status == 'external_pending' %}{% retail 'Ожидает учётной сверки' %}{% else %}{% retail 'Отклонён' %}{% endif %}</p>
     {% endif %}
   </section>
   {% if details.payment_method == 'gopay' %}
   <section class="work-item">
-    <h2>GoPay · тестовая оплата</h2>
+    <h2>{% retail 'GoPay · тестовая оплата' %}</h2>
     {% if payment %}
-      {% if payment.status == 'committed' %}<p>Тестовая оплата подтверждена.</p>
-      {% elif payment.status == 'expired' or payment.status == 'failed' or payment.status == 'cancelled' %}<p>Платёж закрыт без успешного завершения.</p>
+      {% if payment.status == 'committed' %}<p>{% retail 'Тестовая оплата подтверждена.' %}</p>
+      {% elif payment.status == 'expired' or payment.status == 'failed' or payment.status == 'cancelled' %}<p>{% retail 'Платёж закрыт без успешного завершения.' %}</p>
       {% else %}
-      {% if payment.checkout_url and payment_available %}<p><a class="button" href="{{ payment.checkout_url }}" target="_blank" rel="noopener noreferrer">Перейти на GoPay</a></p>
-      {% else %}<p>Статус платежа ожидает сверки.</p>{% endif %}
+      {% if payment.checkout_url and payment_available %}<p><a class="button" href="{{ payment.checkout_url }}" target="_blank" rel="noopener noreferrer">{% retail 'Перейти на GoPay' %}</a></p>
+      {% else %}<p>{% retail 'Статус платежа ожидает сверки.' %}</p>{% endif %}
       {% if payment_available %}
-      <form method="post">{% csrf_token %}<button name="flow" value="payment_refresh">Проверить статус</button></form>
+      <form method="post">{% csrf_token %}<button name="flow" value="payment_refresh">{% retail 'Проверить статус' %}</button></form>
       {% endif %}
       {% endif %}
     {% elif can_pay %}
-    <form method="post">{% csrf_token %}<button name="flow" value="payment_start">Открыть тестовую оплату GoPay</button></form>
-    {% else %}<p>Оплата станет доступна после подтверждения обмена по заказу.</p>{% endif %}
+    <form method="post">{% csrf_token %}<button name="flow" value="payment_start">{% retail 'Открыть тестовую оплату GoPay' %}</button></form>
+    {% else %}<p>{% retail 'Оплата станет доступна после подтверждения обмена по заказу.' %}</p>{% endif %}
   </section>
   {% endif %}
   {% if details.can_request_cancellation %}
   <form method="post" class="work-item">
     {% csrf_token %}<input type="hidden" name="flow" value="cancel"><input type="hidden" name="key" value="{{ key }}">
     <input type="hidden" name="version" value="{{ details.version }}">
-    <label>Причина отмены <input name="reason" maxlength="400" required></label>
-    <button>Запросить отмену</button>
+    <label>{% retail 'Причина отмены' %} <input name="reason" maxlength="400" required></label>
+    <button>{% retail 'Запросить отмену' %}</button>
   </form>
   {% endif %}
   {% if claim_lines %}
   <form method="post" class="work-item">
     {% csrf_token %}<input type="hidden" name="flow" value="claim"><input type="hidden" name="key" value="{{ key }}">
-    <label>Позиция из поставки <select name="sku" required>
+    <label>{% retail 'Позиция из поставки' %} <select name="sku" required>
       {% for line in claim_lines %}<option value="{{ line.sku }}">{{ line.name }}</option>{% endfor %}
     </select></label>
-    <label>Количество <input name="quantity" type="number" min="1" max="10000" required></label>
-    <label>Причина <input name="reason" maxlength="400" required></label>
-    <button>Подать претензию</button>
+    <label>{% retail 'Количество' %} <input name="quantity" type="number" min="1" max="10000" required></label>
+    <label>{% retail 'Причина' %} <input name="reason" maxlength="400" required></label>
+    <button>{% retail 'Подать претензию' %}</button>
   </form>
   {% endif %}
   <section class="work-item">
-    <h2>Претензии по заказу</h2>
-    <ul>{% for row in cases %}<li>{{ row.line.name }} × {{ row.quantity }} · {{ row.status }} · {{ row.reason }}</li>
-    {% empty %}<li>Претензий пока нет.</li>{% endfor %}</ul>
+    <h2>{% retail 'Претензии по заказу' %}</h2>
+    <ul>{% for row in cases %}<li>{{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}</li>
+    {% empty %}<li>{% retail 'Претензий пока нет.' %}</li>{% endfor %}</ul>
   </section>
   {% endif %}
 </main>

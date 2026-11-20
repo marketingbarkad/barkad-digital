@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'address_book.dart';
 import 'api.dart';
+import 'retail_strings.dart';
 import 'buyer_home.dart';
 import 'cart_storage.dart';
 import 'customer.dart';
@@ -20,9 +21,14 @@ class Market extends StatefulWidget {
   final BarkadApi api;
   final Json profile;
   final Future<void> Function()? buyerLogout;
+  final ValueChanged<String>? onLanguageChanged;
 
   const Market(
-      {super.key, required this.api, required this.profile, this.buyerLogout});
+      {super.key,
+      required this.api,
+      required this.profile,
+      this.buyerLogout,
+      this.onLanguageChanged});
 
   @override
   State<Market> createState() => _MarketState();
@@ -88,7 +94,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     } catch (error) {
       if (notify && mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+            .showSnackBar(SnackBar(content: Text(context.retailError(error))));
       }
       return false;
     } finally {
@@ -215,6 +221,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   void changeLanguage(String language) {
     if (homeLanguage == language) return;
+    widget.onLanguageChanged?.call(language);
     setState(() {
       homeLanguage = language;
       homeFeed = null;
@@ -260,12 +267,12 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
           .post('/me/favorites', {'sku': row['sku'], 'selected': true});
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Добавлено в избранное.')));
+            SnackBar(content: Text(context.tr('Добавлено в избранное.'))));
       }
     } catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(errorMessage(error))));
+            .showSnackBar(SnackBar(content: Text(context.retailError(error))));
     }
   }
 
@@ -308,8 +315,9 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       final before = Map.of(cart);
       if (!await refreshShared(notify: true) || !mounted) return;
       if (!mapEquals(before, cart)) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Корзина обновилась. Проверьте товары.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content:
+                Text(context.tr('Корзина обновилась. Проверьте товары.'))));
         return;
       }
     }
@@ -361,7 +369,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     final target = draft['site_id'] as String?;
     if (target != null && !sites.any((outlet) => outlet['id'] == target)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Торговая точка больше недоступна.')),
+        SnackBar(
+            content: Text(context.tr('Торговая точка больше недоступна.'))),
       );
       return;
     }
@@ -412,11 +421,11 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.1)),
         actions: [
           IconButton(
-              tooltip: 'Акции и бонусы',
+              tooltip: context.tr('Акции и бонусы'),
               icon: const Icon(Icons.redeem_outlined),
               onPressed: openRewards),
           IconButton(
-              tooltip: 'Выйти',
+              tooltip: context.tr('Выйти'),
               icon: const Icon(Icons.logout),
               onPressed: widget.buyerLogout),
         ],
@@ -448,12 +457,13 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
           if (shared && index == 2) refreshShared(notify: true);
         },
         destinations: [
-          const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Главная'),
-          const NavigationDestination(
-              icon: Icon(Icons.grid_view_outlined), label: 'Каталог'),
+          NavigationDestination(
+              icon: const Icon(Icons.home_outlined),
+              selectedIcon: const Icon(Icons.home),
+              label: context.tr('Главная')),
+          NavigationDestination(
+              icon: const Icon(Icons.grid_view_outlined),
+              label: context.tr('Каталог')),
           NavigationDestination(
             icon: Badge(
               isLabelVisible: cart.isNotEmpty,
@@ -462,10 +472,11 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   .toString()),
               child: const Icon(Icons.shopping_basket_outlined),
             ),
-            label: 'Корзина',
+            label: context.tr('Корзина'),
           ),
-          const NavigationDestination(
-              icon: Icon(Icons.person_outline), label: 'Профиль'),
+          NavigationDestination(
+              icon: const Icon(Icons.person_outline),
+              label: context.tr('Профиль')),
         ],
       ),
     );
@@ -482,18 +493,19 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             child: TextButton.icon(
               onPressed: () => setState(() => tab = 1),
               icon: const Icon(Icons.arrow_back),
-              label: const Text('К оптовому каталогу'),
+              label: Text(context.tr('К оптовому каталогу')),
             ),
           ),
-        Text('Корзина (${cart.length})', style: theme.textTheme.headlineSmall),
+        Text(context.tr('Корзина ({0})', [cart.length]),
+            style: theme.textTheme.headlineSmall),
         const SizedBox(height: 10),
         if (updatingCart) const LinearProgressIndicator(),
         if (cart.isEmpty) ...[
-          const Text('Корзина пуста.'),
+          Text(context.tr('Корзина пуста.')),
           const SizedBox(height: 16),
           OutlinedButton(
               onPressed: () => openCatalog(null),
-              child: const Text('Перейти в каталог')),
+              child: Text(context.tr('Перейти в каталог'))),
         ] else ...[
           for (final entry in cart.entries)
             if (products[entry.key]!['unit_price_minor'] is int)
@@ -501,20 +513,21 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             else
               ListTile(
                 title: Text(products[entry.key]!['name'] as String),
-                subtitle: Text('Количество: ${entry.value} · цена при расчёте'),
+                subtitle: Text(context
+                    .tr('Количество: {0} · цена при расчёте', [entry.value])),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (shared)
                       IconButton(
-                        tooltip: 'Уменьшить количество',
+                        tooltip: context.tr('Уменьшить количество'),
                         icon: const Icon(Icons.remove_circle_outline),
                         onPressed: updatingCart
                             ? null
                             : () => change(products[entry.key]!, -1),
                       ),
                     IconButton(
-                      tooltip: 'Убрать товар',
+                      tooltip: context.tr('Убрать товар'),
                       icon: const Icon(Icons.delete_outline),
                       onPressed: updatingCart
                           ? null
@@ -525,7 +538,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
               ),
           FilledButton(
               onPressed: updatingCart ? null : checkout,
-              child: const Text('Оформить заказ')),
+              child: Text(context.tr('Оформить заказ'))),
         ],
       ],
     );
@@ -536,33 +549,33 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         children: [
           ListTile(
             leading: const Icon(Icons.person_outline),
-            title: const Text('Настройки профиля'),
+            title: Text(context.tr('Настройки профиля')),
             onTap: () => openPage(CustomerProfileScreen(
                 api: widget.api, onLanguageChanged: changeLanguage)),
           ),
           ListTile(
               leading: const Icon(Icons.receipt_long_outlined),
-              title: const Text('Заказы'),
+              title: Text(context.tr('Заказы')),
               onTap: history),
           ListTile(
               leading: const Icon(Icons.notifications_outlined),
-              title: const Text('Уведомления'),
+              title: Text(context.tr('Уведомления')),
               onTap: () => openPage(InboxScreen(api: widget.api))),
           ListTile(
               leading: const Icon(Icons.favorite_border),
-              title: const Text('Избранное'),
+              title: Text(context.tr('Избранное')),
               onTap: () => openPage(FavoritesScreen(api: widget.api))),
           ListTile(
               leading: const Icon(Icons.location_on_outlined),
-              title: const Text('Мои адреса'),
+              title: Text(context.tr('Мои адреса')),
               onTap: () => openPage(AddressBook(api: widget.api))),
           ListTile(
               leading: const Icon(Icons.redeem_outlined),
-              title: const Text('Акции и бонусы'),
+              title: Text(context.tr('Акции и бонусы')),
               onTap: openRewards),
           ListTile(
               leading: const Icon(Icons.menu_book_outlined),
-              title: const Text('Новости и рецепты'),
+              title: Text(context.tr('Новости и рецепты')),
               onTap: () => openPage(PublicationsScreen(api: widget.api))),
         ],
       );
@@ -606,13 +619,13 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                             required isFocused,
                             maxLength}) =>
                         null,
-                    decoration: const InputDecoration(
-                        labelText: 'Название или артикул'),
+                    decoration: InputDecoration(
+                        labelText: context.tr('Название или артикул')),
                     onSubmitted: (_) => findProducts(),
                   )),
                   IconButton(
                       onPressed: findProducts,
-                      tooltip: 'Найти',
+                      tooltip: context.tr('Найти'),
                       icon: const Icon(Icons.search)),
                 ],
               ),
@@ -631,7 +644,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                     snapshot.error!, () => setState(() => feed = load()));
               final items = jsonItems(snapshot.data!);
               if (items.isEmpty)
-                return const Center(child: Text('Товары не найдены.'));
+                return Center(child: Text(context.tr('Товары не найдены.')));
               return ListView.builder(
                 padding: const EdgeInsets.all(12),
                 itemCount: items.length,
@@ -649,14 +662,14 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
               children: [
                 OutlinedButton(
                   onPressed: history,
-                  child: const Text('Заказы'),
+                  child: Text(context.tr('Заказы')),
                 ),
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                         builder: (_) => InboxScreen(api: widget.api)),
                   ),
-                  child: const Text('Уведомления'),
+                  child: Text(context.tr('Уведомления')),
                 ),
                 if (sites.isEmpty)
                   OutlinedButton(
@@ -665,20 +678,20 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                           builder: (_) =>
                               CustomerProfileScreen(api: widget.api)),
                     ),
-                    child: const Text('Профиль'),
+                    child: Text(context.tr('Профиль')),
                   ),
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                         builder: (_) => PublicationsScreen(api: widget.api)),
                   ),
-                  child: const Text('Новости и рецепты'),
+                  child: Text(context.tr('Новости и рецепты')),
                 ),
                 FilledButton(
                   onPressed: restoringCart || cart.isEmpty
                       ? null
                       : () => setState(() => tab = 2),
-                  child: Text('Корзина (${cart.length})'),
+                  child: Text(context.tr('Корзина ({0})', [cart.length])),
                 ),
               ],
             ),
@@ -754,7 +767,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     try {
       await action();
     } catch (failure) {
-      if (mounted) setState(() => error = errorMessage(failure));
+      if (mounted) setState(() => error = context.retailError(failure));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -765,8 +778,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final bonusText = bonus.text.trim();
         final selectedBonus = bonusText.isEmpty ? 0 : somToMinor(bonusText);
         if (selectedBonus == null || selectedBonus > (bonusBalance ?? 0)) {
-          throw const ApiFailure(
-              400, 'Проверьте сумму списания и баланс бонусов.');
+          throw ApiFailure(
+              400, context.tr('Проверьте сумму списания и баланс бонусов.'));
         }
         final result = await widget.api.post('/cart/quote', {
           if (widget.cartVersion != null) 'cart_version': widget.cartVersion,
@@ -815,16 +828,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       builder: (context) => FutureBuilder<Json>(
         future: request,
         builder: (context, snapshot) => AlertDialog(
-          title: const Text('Интервалы доставки'),
+          title: Text(context.tr('Интервалы доставки')),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (snapshot.connectionState != ConnectionState.done)
                 const CircularProgressIndicator(),
-              if (snapshot.hasError) Text(errorMessage(snapshot.error!)),
+              if (snapshot.hasError) Text(context.retailError(snapshot.error!)),
               if (snapshot.hasData && jsonItems(snapshot.data!).isEmpty)
-                const Text('Нет опубликованных интервалов.'),
+                Text(context.tr('Нет опубликованных интервалов.')),
               if (snapshot.hasData)
                 for (final entry in jsonItems(snapshot.data!))
                   ListTile(
@@ -840,10 +853,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             if (delivery != null)
               TextButton(
                   onPressed: () => Navigator.pop(context, <String, dynamic>{}),
-                  child: const Text('Убрать выбранный интервал')),
+                  child: Text(context.tr('Убрать выбранный интервал'))),
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Закрыть')),
+                child: Text(context.tr('Закрыть'))),
           ],
         ),
       ),
@@ -862,25 +875,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       builder: (context) => FutureBuilder<Json>(
         future: request,
         builder: (context, state) => SimpleDialog(
-          title: const Text('Способ оплаты'),
+          title: Text(context.tr('Способ оплаты')),
           children: [
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, 'cash_on_delivery'),
-              child: const Text('При получении'),
+              child: Text(context.tr('При получении')),
             ),
             if (state.hasData &&
                 state.data!['gopay_test_mode'] == true &&
                 (state.data!['payment_methods'] as List).contains('gopay'))
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, 'gopay'),
-                child: const Text('GoPay · тестовая оплата'),
+                child: Text(context.tr('GoPay · тестовая оплата')),
               ),
             if (state.connectionState != ConnectionState.done)
               const LinearProgressIndicator(),
             if (state.hasError)
               Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(errorMessage(state.error!))),
+                  child: Text(context.retailError(state.error!))),
           ],
         ),
       ),
@@ -915,12 +928,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Заказ принят'),
+            title: Text(context.tr('Заказ принят')),
             content: SelectableText(order['id'] as String),
             actions: [
               FilledButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Готово')),
+                  child: Text(context.tr('Готово'))),
             ],
           ),
         );
@@ -932,7 +945,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     return PopScope(
       canPop: !busy && pending == null,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Корзина')),
+        appBar: AppBar(title: Text(context.tr('Корзина'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -945,82 +958,87 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               TextField(
                 controller: promo,
                 readOnly: pending != null || busy,
-                decoration: const InputDecoration(labelText: 'Промокод'),
+                decoration: InputDecoration(labelText: context.tr('Промокод')),
                 onChanged: (_) => setState(() => quote = null),
               ),
             TextField(
                 controller: contact,
                 readOnly: pending != null,
                 keyboardType: TextInputType.phone,
-                decoration:
-                    const InputDecoration(labelText: 'Телефон для доставки')),
+                decoration: InputDecoration(
+                    labelText: context.tr('Телефон для доставки'))),
             TextField(
                 controller: address,
                 readOnly: pending != null,
                 maxLength: 400,
-                decoration: const InputDecoration(labelText: 'Адрес доставки')),
+                decoration:
+                    InputDecoration(labelText: context.tr('Адрес доставки'))),
             if (widget.site == null)
               TextButton(
                 onPressed: busy || pending != null ? null : chooseAddress,
-                child: const Text('Выбрать сохранённый адрес'),
+                child: Text(context.tr('Выбрать сохранённый адрес')),
               ),
             Text(paymentMethod == 'gopay'
-                ? 'GoPay · тестовая оплата'
-                : 'Оплата при получении'),
+                ? context.tr('GoPay · тестовая оплата')
+                : context.tr('Оплата при получении')),
             Wrap(
               children: [
                 TextButton(
                   onPressed: busy || pending != null ? null : choosePayment,
-                  child: const Text('Способ оплаты'),
+                  child: Text(context.tr('Способ оплаты')),
                 ),
                 if (widget.site == null)
                   TextButton(
                     onPressed:
                         busy || pending != null ? null : showBonusBalance,
-                    child: const Text('Использовать бонусы'),
+                    child: Text(context.tr('Использовать бонусы')),
                   ),
               ],
             ),
-            if (bonusBalance == 0) const Text('Доступных бонусов нет.'),
+            if (bonusBalance == 0) Text(context.tr('Доступных бонусов нет.')),
             if ((bonusBalance ?? 0) > 0) ...[
-              Text('Доступно бонусов: ${formatSom(bonusBalance!)}'),
+              Text(context
+                  .tr('Доступно бонусов: {0}', [formatSom(bonusBalance!)])),
               TextField(
                 controller: bonus,
                 readOnly: pending != null,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration:
-                    const InputDecoration(labelText: 'Списать бонусов, сом'),
+                decoration: InputDecoration(
+                    labelText: context.tr('Списать бонусов, сом')),
                 onChanged: (_) => setState(() => quote = null),
               ),
             ],
             OutlinedButton(
               onPressed: busy || pending != null ? null : chooseDelivery,
               child: Text(delivery == null
-                  ? 'Выбрать интервал'
+                  ? context.tr('Выбрать интервал')
                   : localInterval(delivery!)),
             ),
             const SizedBox(height: 12),
             OutlinedButton(
                 onPressed: busy || pending != null ? null : calculate,
-                child: const Text('Рассчитать')),
+                child: Text(context.tr('Рассчитать'))),
             if ((quote?['discount_minor'] as int? ?? 0) > 0)
-              Text('Скидка ${formatSom(quote!['discount_minor'] as int)}'),
+              Text(context.tr(
+                  'Скидка {0}', [formatSom(quote!['discount_minor'] as int)])),
             if ((quote?['bonus_minor'] as int? ?? 0) > 0)
-              Text(
-                  'Оплата бонусами ${formatSom(quote!['bonus_minor'] as int)}'),
+              Text(context.tr('Оплата бонусами {0}',
+                  [formatSom(quote!['bonus_minor'] as int)])),
             if (quote?['delivery_window'] != null ||
                 (quote?['delivery_fee_minor'] as int? ?? 0) > 0)
-              Text(
-                  'Доставка ${formatSom(quote!['delivery_fee_minor'] as int)}'),
+              Text(context.tr('Доставка {0}',
+                  [formatSom(quote!['delivery_fee_minor'] as int)])),
             if (quote != null)
-              Text('К оплате ${formatSom(quote!['total_minor'] as int)}',
+              Text(
+                  context.tr('К оплате {0}',
+                      [formatSom(quote!['total_minor'] as int)]),
                   style: Theme.of(context).textTheme.titleLarge),
             FilledButton(
                 onPressed: busy || quote == null ? null : confirm,
                 child: Text(pending == null
-                    ? 'Подтвердить заказ'
-                    : 'Проверить подтверждение')),
+                    ? context.tr('Подтвердить заказ')
+                    : context.tr('Проверить подтверждение'))),
             if (error != null) Semantics(liveRegion: true, child: Text(error!)),
           ],
         ),
@@ -1059,7 +1077,7 @@ class _OrderHistoryState extends State<OrderHistory> {
     final details = widget.api.get('/orders/$id');
     final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
       builder: (context) => Scaffold(
-        appBar: AppBar(title: const Text('Карточка заказа')),
+        appBar: AppBar(title: Text(context.tr('Карточка заказа'))),
         body: FutureBuilder<Json>(
           future: details,
           builder: (context, snapshot) {
@@ -1067,21 +1085,22 @@ class _OrderHistoryState extends State<OrderHistory> {
               return const Center(child: CircularProgressIndicator());
             }
             if (snapshot.hasError)
-              return Center(child: Text(errorMessage(snapshot.error!)));
+              return Center(child: Text(context.retailError(snapshot.error!)));
             final order = snapshot.data!;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 SelectableText(id),
                 Text(order['address'] as String),
-                Text('Сумма: ${formatSom(order['total_minor'] as int)}'),
+                Text(context.tr(
+                    'Сумма: {0}', [formatSom(order['total_minor'] as int)])),
                 for (final line in (order['lines'] as List).cast<Json>())
                   ListTile(
                       title: Text(line['name'] as String),
                       trailing: Text('× ${line['quantity']}')),
                 OutlinedButton(
                   onPressed: () => showRepeat(context, id),
-                  child: const Text('Повторить заказ'),
+                  child: Text(context.tr('Повторить заказ')),
                 ),
                 OrderSupport(api: widget.api, orderId: id, order: order),
                 if (order['payment_method'] == 'gopay')
@@ -1115,7 +1134,7 @@ class _OrderHistoryState extends State<OrderHistory> {
           final draft = snapshot.data;
           final items = draft == null ? <Json>[] : jsonItems(draft);
           return AlertDialog(
-            title: const Text('Позиции повторного заказа'),
+            title: Text(context.tr('Позиции повторного заказа')),
             scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1123,25 +1142,26 @@ class _OrderHistoryState extends State<OrderHistory> {
               children: [
                 if (snapshot.connectionState != ConnectionState.done)
                   const CircularProgressIndicator(),
-                if (snapshot.hasError) Text(errorMessage(snapshot.error!)),
+                if (snapshot.hasError)
+                  Text(context.retailError(snapshot.error!)),
                 for (final row in items) ...[
                   Text('${row['name']} × ${row['quantity']}'),
                   if (row['unit_price_minor'] case final int price)
                     Text(formatSom(price)),
                   for (final change in (row['changes'] as List))
-                    Text(labels[change] ?? change.toString()),
+                    Text(context.tr(labels[change] ?? 'Статус обновляется')),
                 ],
               ],
             ),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Назад')),
+                  child: Text(context.tr('Назад'))),
               FilledButton(
                 onPressed: items.any(canRepeat)
                     ? () => Navigator.pop(context, draft)
                     : null,
-                child: const Text('Заменить корзину'),
+                child: Text(context.tr('Заменить корзину')),
               ),
             ],
           );
@@ -1158,10 +1178,11 @@ class _OrderHistoryState extends State<OrderHistory> {
       'confirmed': 'Подтверждён',
       'in_progress': 'В работе',
       'fulfilled': 'Выполнен',
-      'exception': 'Исключение'
+      'exception': 'Исключение',
+      'cancelled': 'Отменён',
     };
     return Scaffold(
-      appBar: AppBar(title: const Text('Заказы')),
+      appBar: AppBar(title: Text(context.tr('Заказы'))),
       body: FutureBuilder<Json>(
         future: feed,
         builder: (context, snapshot) {
@@ -1175,13 +1196,13 @@ class _OrderHistoryState extends State<OrderHistory> {
                     feed = widget.api.get('/orders', query: {'limit': '100'})));
           final items = jsonItems(snapshot.data!);
           if (items.isEmpty)
-            return const Center(child: Text('Заказов пока нет.'));
+            return Center(child: Text(context.tr('Заказов пока нет.')));
           return ListView(
             children: [
               for (final row in items)
                 ListTile(
-                  title:
-                      Text(labels[row['status']] ?? row['status'].toString()),
+                  title: Text(context
+                      .tr(labels[row['status']] ?? 'Статус обновляется')),
                   subtitle: Text(row['id'] as String),
                   trailing: Text(formatSom(row['total_minor'] as int)),
                   onTap: () => showDetails(row),
@@ -1212,8 +1233,8 @@ class _LoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(errorMessage(error)),
-            TextButton(onPressed: retry, child: const Text('Повторить')),
+            Text(context.retailError(error)),
+            TextButton(onPressed: retry, child: Text(context.tr('Повторить'))),
           ],
         ),
       );
