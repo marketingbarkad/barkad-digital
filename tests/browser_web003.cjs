@@ -1,0 +1,172 @@
+const assert = require('node:assert/strict');
+const { randomInt } = require('node:crypto');
+const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
+
+const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
+const password = process.env.BARKAD_DEMO_PASSWORD;
+const profiles = [
+  ['phone 320 × 720', { viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true }],
+  ['desktop 1440 × 900', { viewport: { width: 1440, height: 900 } }],
+];
+
+async function fits(page) {
+  const [pageWidth, viewportWidth] = await page.evaluate(() => [
+    document.documentElement.scrollWidth, document.documentElement.clientWidth,
+  ]);
+  assert.ok(pageWidth <= viewportWidth, `Page is ${pageWidth}px wide inside ${viewportWidth}px`);
+}
+
+async function fieldError(field, message, { focused = true } = {}) {
+  await field.page().waitForFunction(({ id, message, focused }) => {
+    const input = document.getElementById(id);
+    return input?.getAttribute('aria-invalid') === 'true'
+      && (!focused || document.activeElement === input)
+      && input.getAttribute('aria-describedby')?.split(/\s+/).some((ref) => {
+        const explanation = document.getElementById(ref);
+        return explanation && !explanation.hidden && explanation.textContent.includes(message);
+      });
+  }, { id: await field.getAttribute('id'), message, focused });
+}
+
+async function storefront(page, options) {
+  const mobile = options.isMobile;
+  await page.goto(base);
+  await fits(page);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').innerText(), 'Перейти к содержанию');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'storefront');
+
+  const menu = page.getByRole('button', { name: 'Меню', exact: true });
+  const business = page.getByRole('link', { name: 'Для бизнеса', exact: true });
+  if (mobile) {
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    assert.equal(await business.isVisible(), false);
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    await business.waitFor();
+    await business.focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator(':focus').getAttribute('id'), await menu.getAttribute('id'));
+  } else {
+    assert.equal(await menu.isVisible(), false);
+    await business.waitFor();
+  }
+
+  const add = page.getByRole('button', { name: 'В корзину', exact: true }).first();
+  await add.click();
+  await add.click();
+  if (mobile) {
+    await page.locator('#cart-shortcut').click();
+    assert.equal(await page.locator(':focus').getAttribute('id'), 'basket-title');
+  }
+  const decrease = page.getByRole('button', { name: /^Уменьшить количество/ }).first();
+  await decrease.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await decrease.evaluate((button) => button === document.activeElement), true);
+
+  const phone = page.getByLabel('Телефон', { exact: true });
+  await phone.fill('123');
+  await phone.press('Enter');
+  await fieldError(phone, 'Проверьте номер телефона');
+  await phone.fill('+996555' + String(randomInt(0, 1_000_000)).padStart(6, '0'));
+  await phone.press('Enter');
+  const status = page.getByRole('status');
+  await status.filter({ hasText: /Тестовый код:/ }).waitFor();
+  const actualCode = (await status.textContent()).match(/\d{6}/)[0];
+  const code = page.getByLabel('Код подтверждения');
+  await code.fill(actualCode === '000000' ? '000001' : '000000');
+  await code.press('Enter');
+  await fieldError(code, 'Неверный код.');
+  await code.fill(actualCode);
+  await code.press('Enter');
+  await status.filter({ hasText: 'Телефон подтверждён.' }).waitFor();
+
+  const address = page.getByLabel('Адрес доставки');
+  const typedAddress = 'Бишкек, Чүй 10, учебное оформление';
+  await address.fill(typedAddress);
+  await page.getByText('Черновик адреса сохранён в этой вкладке.').waitFor();
+  await page.route('**/api/v1/delivery/windows*', (route) => route.abort());
+  await page.reload();
+  assert.equal(await address.inputValue(), typedAddress);
+  assert.equal(await address.isEditable(), true);
+  await fits(page);
+
+  const promo = page.getByLabel('Промокод');
+  await promo.fill('WEB003_INVALID');
+  await page.getByRole('button', { name: 'Рассчитать' }).click();
+  await fieldError(promo, 'Промокод недоступен для этого заказа.');
+  assert.equal(await address.inputValue(), typedAddress);
+  await promo.fill('');
+  assert.notEqual(await promo.getAttribute('aria-invalid'), 'true');
+  await page.getByRole('button', { name: 'Рассчитать' }).click();
+  await status.filter({ hasText: 'К оплате' }).waitFor();
+  await address.fill('   ');
+  await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
+  await fieldError(address, 'Введите адрес доставки.');
+  await address.fill(typedAddress);
+  await page.getByRole('button', { name: 'Рассчитать' }).click();
+  await status.filter({ hasText: 'К оплате' }).waitFor();
+  await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
+  await status.filter({ hasText: 'Заказ принят' }).waitFor();
+  await page.reload();
+  assert.equal(await address.inputValue(), '');
+  await fits(page);
+}
+
+async function businessEntry(page, options) {
+  await page.goto(base);
+  if (options.isMobile) await page.getByRole('button', { name: 'Меню', exact: true }).click();
+  await page.getByRole('link', { name: 'Для бизнеса', exact: true }).click();
+  await page.getByRole('link', { name: 'Войти в кабинет партнёра' }).click();
+  await fits(page);
+  const username = page.getByLabel('Логин');
+  const secret = page.getByLabel('Пароль');
+  await username.fill('demo-partner');
+  await secret.fill('invalid demo password');
+  await secret.press('Enter');
+  await fieldError(username, 'Проверьте логин и пароль.');
+  await fieldError(secret, 'Проверьте логин и пароль.', { focused: false });
+  assert.equal(await username.inputValue(), 'demo-partner');
+  assert.equal(await secret.inputValue(), '');
+  await fits(page);
+  await secret.fill(password);
+  await secret.press('Enter');
+  await page.waitForURL('**/business/account/');
+  await page.getByRole('heading', { name: 'Оптовый каталог' }).waitFor();
+  await fits(page);
+}
+
+async function run() {
+  if (!password) throw new Error('Set BARKAD_DEMO_PASSWORD to the seeded local demo password.');
+  const browser = await chromium.launch({ executablePath: process.env.BARKAD_BROWSER_PATH });
+  const failures = [];
+  try {
+    for (const [name, options] of profiles) {
+      for (const [journey, test] of [['checkout', storefront], ['B2B sign-in', businessEntry]]) {
+        const page = await browser.newPage(options);
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        try {
+          await test(page, options);
+          assert.deepEqual(errors, []);
+          console.log(`PASS: ${name}, ${journey}`);
+        } catch (error) {
+          failures.push(`${name}, ${journey}: ${error.message}`);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  assert.equal(failures.length, 0, failures.join('\n'));
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

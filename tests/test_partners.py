@@ -76,6 +76,20 @@ class PartnersTests(TestCase):
         self.assertEqual(self.client.get("/business/account/", {"site": self.site_b.pk}).status_code, 404)
         self.assertEqual(self.client.get(API + "/partners/sites/" + str(self.site_b.pk)).status_code, 404)
 
+    def test_partner_login_associates_validation_with_the_input_and_never_repeats_the_password(self):
+        path = "/business/sign-in/"
+        empty = self.client.post(path, {"username": "company-a", "password": ""})
+        self.assertContains(empty, "Введите пароль.", status_code=400)
+        self.assertContains(empty, 'name="username" value="company-a"', status_code=400)
+        self.assertContains(empty, 'aria-invalid="true" aria-describedby="partner-login-error" autofocus',
+                            status_code=400, count=1)
+
+        invalid = self.client.post(path, {"username": "company-a", "password": "incorrect-test-password"})
+        self.assertContains(invalid, "Проверьте логин и пароль.", status_code=401)
+        self.assertContains(invalid, 'aria-invalid="true" aria-describedby="partner-login-error"',
+                            status_code=401, count=2)
+        self.assertNotContains(invalid, "incorrect-test-password", status_code=401)
+
     def test_repeat_is_read_only_and_uses_current_site_price(self):
         url = API + f"/orders/{self.order.pk}/repeat"
         self.client.force_login(self.client_b)
