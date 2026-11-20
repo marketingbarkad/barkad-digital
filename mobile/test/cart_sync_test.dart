@@ -45,7 +45,7 @@ void main() {
                     409);
               }
               expect(change['version'], version);
-              quantity--;
+              quantity += delta;
               version++;
             }
             return respond({

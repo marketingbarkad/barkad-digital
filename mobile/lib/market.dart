@@ -518,7 +518,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (shared)
+                    if (shared) ...[
                       IconButton(
                         tooltip: context.tr('Уменьшить количество'),
                         icon: const Icon(Icons.remove_circle_outline),
@@ -526,6 +526,15 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                             ? null
                             : () => change(products[entry.key]!, -1),
                       ),
+                      IconButton(
+                        tooltip: context.tr('Увеличить количество'),
+                        icon: const Icon(Icons.add_circle_outline),
+                        onPressed: updatingCart ||
+                                entry.value >= CartStorage.maxQuantity
+                            ? null
+                            : () => change(products[entry.key]!, 1),
+                      ),
+                    ],
                     IconButton(
                       tooltip: context.tr('Убрать товар'),
                       icon: const Icon(Icons.delete_outline),
