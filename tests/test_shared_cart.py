@@ -94,3 +94,19 @@ class SharedCartTests(TestCase):
         self.update(3, action="adjust", sku="P", delta=2)
         self.assertEqual(checkout(estimate, "shared-cart").status_code, 200)
         self.assertEqual(self.web.get("/api/v1/cart").json()["lines"], [{"sku": "P", "name": "P", "quantity": 2}])
+
+
+    def test_stale_browser_tab_cannot_read_or_modify_another_accounts_cart(self):
+        self.update(0, action="adjust", sku="M", delta=1)
+        wrong_tab = {"HTTP_X_CART_ACCOUNT": str(self.other.pk)}
+        result = self.web.get("/api/v1/cart", **wrong_tab)
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(result.json()["code"], "cart_account_changed")
+        payload = {"version": 1, "action": "adjust", "sku": "M", "delta": 1}
+        changed = self.send(self.web, "/cart", payload, self.csrf | wrong_tab)
+        self.assertEqual(changed.status_code, 409)
+        quote = self.send(self.web, "/cart/quote", {
+            "cart_version": 1, "lines": [{"sku": "M", "quantity": 1}],
+        }, self.csrf | wrong_tab)
+        self.assertEqual(quote.status_code, 409)
+        self.assertEqual(self.web.get("/api/v1/cart").json()["lines"][0]["quantity"], 1)
