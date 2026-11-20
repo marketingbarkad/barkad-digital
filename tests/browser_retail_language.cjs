@@ -49,7 +49,7 @@ async function run() {
     await page.getByRole('heading', { name: 'Буйрутмаларым' }).waitFor();
     await page.getByRole('link', { name: order, exact: true }).click();
     await page.getByRole('heading', { name: 'Буйрутма', exact: true }).waitFor();
-    await page.getByText('Кабыл алынды', { exact: false }).waitFor();
+    await page.locator('#order-stage').getByText('Буйрутма кабыл алынды').waitFor();
     console.log('PASS: Kyrgyz storefront, purchase, account language switching and order history');
   } finally {
     await browser.close();

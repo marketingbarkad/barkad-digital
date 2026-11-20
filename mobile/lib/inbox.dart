@@ -89,9 +89,19 @@ class _InboxScreenState extends State<InboxScreen> {
                 for (final item in items)
                   ListTile(
                     title: Text(context.tr(item['label'] as String)),
-                    subtitle: item['created_at'] is String
-                        ? Text(orderEventTime(item['created_at'] as String))
-                        : null,
+                    subtitle: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (item['order_id'] case final String id)
+                          Text(id,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                        if (item['created_at'] case final String created)
+                          Text(orderEventTime(created)),
+                      ],
+                    ),
+                    isThreeLine: item['order_id'] is String &&
+                        item['created_at'] is String,
                     trailing: Text(isRead(item)
                         ? context.tr('Прочитано')
                         : context.tr('Новое')),
