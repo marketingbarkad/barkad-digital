@@ -2,12 +2,17 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ] # Сборка запустится при каждом обновлении ветки main
-  workflow_dispatch:   # Позволит запускать сборку вручную кнопкой на GitHub
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    
+    # Указываем папку, где лежит файл pubspec.yaml вашего Flutter-проекта
+    defaults:
+      run:
+        working-directory: ./mobile
 
     steps:
       - name: Скачивание кода
@@ -35,4 +40,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          # Не забудьте добавить имя папки в начало пути:
+          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
