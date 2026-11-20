@@ -36,6 +36,21 @@ async function run() {
     await status.filter({ hasText: 'Телефон подтверждён' }).waitFor();
     await page.reload();
     await savedItem.waitFor({ timeout: 4000 });
+    const endpoint = base + '/api/v1/cart';
+    const saved = await (await page.request.get(endpoint)).json();
+    assert.deepEqual(saved.lines, [{ sku: await add.getAttribute('data-sku'), name, quantity: 1 }]);
+    const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'csrftoken').value;
+    const remote = await page.request.post(endpoint, {
+      data: { version: saved.version, action: 'adjust', sku: saved.lines[0].sku, delta: 1 },
+      headers: { 'X-CSRFToken': csrf },
+    });
+    assert.equal(remote.status(), 200);
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await twoItems.waitFor({ timeout: 4000 });
+    await page.getByRole('button', { name: 'Уменьшить количество: ' + name }).click();
+    await savedItem.waitFor({ timeout: 4000 });
+    const updated = await (await page.request.get(endpoint)).json();
+    assert.equal(updated.lines[0].quantity, 1);
     await page.getByLabel('Адрес доставки').fill('Бишкек, учебный адрес');
     await page.getByRole('button', { name: 'Рассчитать' }).click();
     await status.filter({ hasText: /К оплате/ }).waitFor();
