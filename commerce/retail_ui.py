@@ -205,7 +205,7 @@ ORDER_STATES = {
     "fulfilled": "Выполнен", "exception": "Требует уточнения", "cancelled": "Отменён",
 }
 CLAIM_STATES = {
-    "open": "Открыта", "review": "На рассмотрении", "accepted": "Одобрена", "rejected": "Отклонена",
+    "open": "Открыта", "reviewing": "На рассмотрении", "accepted": "Одобрена", "rejected": "Отклонена",
 }
 
 

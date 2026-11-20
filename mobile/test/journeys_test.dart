@@ -131,9 +131,9 @@ void main() {
     await tester.tap(find.text('order-abc'));
     await tester.pumpAndSettle();
     expect(find.text('Бишкек, тест'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Назад'));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Назад'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Выйти'));
     await tester.pumpAndSettle();

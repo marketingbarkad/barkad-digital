@@ -342,7 +342,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ? await widget.api.post('/auth/verify', {
               'id': challenge,
               'code': secret.text,
-              if (context.retailLocale == 'ky') 'language': 'ky',
+              'language': context.retailLocale,
               if (invite != null) 'referral_code': invite,
             })
           : await widget.api.post(

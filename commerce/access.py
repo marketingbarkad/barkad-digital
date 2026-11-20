@@ -162,7 +162,7 @@ def start_phone(data, client_ip=""):
     return result
 
 
-def verify_phone(data, establish_session=new_session, *, referral_code=None, language="ru"):
+def verify_phone(data, establish_session=new_session, *, referral_code=None, language=None):
     is_demo = settings.BARKAD_DEMO
     if not is_demo and nikita_config.for_delivery() is None:
         raise sms_unavailable()
@@ -189,8 +189,8 @@ def verify_phone(data, establish_session=new_session, *, referral_code=None, lan
                 defaults={"password": "!phone-only"},
             )
             if user.is_active and not staff_role(user) and not has_partner_access(user) and not user.is_staff:
-                if created and language == "ky":
-                    CustomerProfile.objects.create(user=user, language=language)
+                if language in ("ru", "ky"):
+                    CustomerProfile.objects.get_or_create(user=user, defaults={"language": language})
                 if created and referral_code:
                     from .referrals import bind
                     bind(user, referral_code)
