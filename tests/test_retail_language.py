@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.utils import timezone
 
-from commerce.models import CustomerProfile, PhoneChallenge, Product
+from commerce.models import Claim, CustomerProfile, Order, OrderLine, PhoneChallenge, Product
 
 
 class RetailLanguageTests(TestCase):
@@ -77,3 +77,20 @@ class RetailLanguageTests(TestCase):
         browser.get("/?language=ru")
         self.assertEqual(self.sign_in(browser, "+996555015305").json()["language"], "ru")
         self.assertEqual(CustomerProfile.objects.get(user__username="customer:+996555015305").language, "ru")
+
+    def test_order_details_localize_order_and_claim_states(self):
+        user = get_user_model().objects.create_user("customer:+996555015306")
+        CustomerProfile.objects.create(user=user, language="ky")
+        product = Product.objects.create(external_id="locale-claim", sku="LC01", name="Манты",
+                                         category="Манты", unit="уп.", retail_price_minor=12000)
+        order = Order.objects.create(user=user, status="fulfilled", total_minor=12000,
+                                     contact="+996555015306", address="Чүй 10", payment_method="cash_on_delivery",
+                                     idempotency_key="ky-order", request_hash="test")
+        line = OrderLine.objects.create(order=order, product=product, sku=product.sku, name=product.name,
+                                        unit=product.unit, unit_price_minor=12000, quantity=1, held=False)
+        Claim.objects.create(user=user, line=line, quantity=1, reason="Сыноо", status="reviewing",
+                             idempotency_key="ky-claim")
+        self.client.force_login(user)
+        details = self.client.get(f"/account/orders/{order.pk}/")
+        self.assertContains(details, "Аткарылды")
+        self.assertContains(details, "Каралууда")
