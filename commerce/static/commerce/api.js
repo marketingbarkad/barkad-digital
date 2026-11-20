@@ -1,9 +1,10 @@
-export async function request(path, { data, token, key } = {}) {
+export async function request(path, { data, token, key, cartAccount } = {}) {
   const headers = { Accept: 'application/json' };
   const csrf = document.cookie.split('; ').find((part) => part.startsWith('csrftoken='))?.slice(10);
   if (csrf) headers['X-CSRFToken'] = csrf;
   if (token) headers.Authorization = 'Bearer ' + token;
   if (key) headers['Idempotency-Key'] = key;
+  if (cartAccount) headers['X-Cart-Account'] = String(cartAccount);
   if (data !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch('/api/v1' + path, {
     method: data === undefined ? 'GET' : 'POST',

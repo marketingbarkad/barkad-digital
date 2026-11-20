@@ -44,18 +44,18 @@ function applyShared(snapshot) {
 
 async function changeShared(change) {
   try {
-    applyShared(await request('/cart', { data: { ...change, version: sharedVersion } }));
+    applyShared(await request('/cart', { cartAccount: sharedOwner, data: { ...change, version: sharedVersion } }));
   } catch (error) {
     if (error.code !== 'version_conflict') throw error;
-    applyShared(await request('/cart'));
+    applyShared(await request('/cart', { cartAccount: sharedOwner }));
     if (change.action === 'import') return;
     if (!['adjust', 'merge'].includes(change.action)) throw error;
-    applyShared(await request('/cart', { data: { ...change, version: sharedVersion } }));
+    applyShared(await request('/cart', { cartAccount: sharedOwner, data: { ...change, version: sharedVersion } }));
   }
 }
 
 async function refreshShared() {
-  applyShared(await request('/cart'));
+  applyShared(await request('/cart', { cartAccount: sharedOwner }));
   if (sharedReady) return;
   const previous = accountCart(sharedOwner);
   const local = readCart(previous);
@@ -63,13 +63,18 @@ async function refreshShared() {
     await changeShared({ action: 'import', lines: quantities(local) });
   }
   if (local.size) writeCart(previous, new Map());
-  sharedReady = true;
   const guest = pendingGuest || readCart(guestCart);
   if (guest.size) {
-    await changeShared({ action: 'merge', lines: quantities(guest) });
-    pendingGuest = undefined;
-    writeCart(guestCart, new Map());
+    try {
+      await changeShared({ action: 'merge', lines: quantities(guest) });
+      pendingGuest = undefined;
+      writeCart(guestCart, new Map());
+    } catch (error) {
+      if (error.code === 'cart_limit') sharedReady = true;
+      throw error;
+    }
   }
+  sharedReady = true;
 }
 
 async function ensureShared() {
@@ -192,6 +197,10 @@ async function act(run) {
     await run();
   } catch (error) {
     if (error.code === 'cart_changed' && sharedOwner) await refreshShared().catch(() => {});
+    if (error.code === 'cart_account_changed') {
+      sharedVersion = null;
+      replaceBasket(new Map());
+    }
     status.textContent = error instanceof TypeError ? 'Проверьте подключение к сети.' : error.message;
   } finally {
     busy = false;
@@ -338,7 +347,7 @@ document.querySelector('#get-quote').addEventListener('click', () => act(async (
     if (address?.value.trim()) data.address = address.value.trim();
   }
   const calculatingRevision = cartRevision;
-  const checked = await request('/cart/quote', { data });
+  const checked = await request('/cart/quote', { data, cartAccount: sharedOwner });
   if (calculatingRevision !== cartRevision ||
       (promoCode?.value.trim() || '') !== (data.promo_code || '') ||
       (bonusInput?.value.trim() || '') !== bonusValue ||

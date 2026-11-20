@@ -270,13 +270,21 @@ def catalog(request, user, data):
     )
 
 
+def check_cart_account(request, user):
+    expected = request.headers.get("X-Cart-Account")
+    if expected is not None and expected != str(user.pk):
+        raise Problem("cart_account_changed", "Аккаунт изменился. Обновите страницу.", 409)
+
+
 @api("GET")
 def cart_get(request, user, data):
+    check_cart_account(request, user)
     return shared_cart.read(user)
 
 
 @api("POST")
 def cart_post(request, user, data):
+    check_cart_account(request, user)
     return shared_cart.change(user, data)
 
 
@@ -287,6 +295,7 @@ def cart_collection(request):
 
 @api("POST")
 def quote(request, user, data):
+    check_cart_account(request, user)
     return sales.quote(user, data)
 
 
