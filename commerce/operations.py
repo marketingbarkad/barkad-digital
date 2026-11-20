@@ -7,18 +7,20 @@ from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, operation_key, text_field
 from .fulfillment import require_role
 from .models import Audit, Cancellation, NotificationReceipt, Order, Outbox, WarehouseReturn
+from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
 from .sales import audit, visible_orders
 
 
 EVENT_LABELS = {
-    "accept": "Заказ принят",
-    "confirm": "Заказ подтверждён",
-    "delivery_depart": "Заказ в пути",
-    "delivery_deliver": "Заказ доставлен",
-    "delivery_partial": "Заказ принят частично",
-    "delivery_fail": "Доставка требует уточнения",
-    "delivery_retry": "Назначена повторная доставка",
+    "accept": STAGE_LABELS["accepted"],
+    "confirm": STAGE_LABELS["confirmed"],
+    "delivery_depart": STAGE_LABELS["in_transit"],
+    "delivery_deliver": STAGE_LABELS["delivered"],
+    "delivery_partial": STAGE_LABELS["partial"],
+    "delivery_fail": STAGE_LABELS["failed"],
+    "delivery_retry": STAGE_LABELS["retry"],
+    "order_cancel_local": STAGE_LABELS["cancelled"],
     "claim_review": "Претензия рассматривается",
     "claim_accept": "Претензия одобрена",
     "claim_reject": "Претензия отклонена",

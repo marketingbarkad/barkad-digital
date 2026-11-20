@@ -9,8 +9,9 @@
   <h1>{% retail 'Заказ' %}</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if details %}
+  {% if retail and details.tracking %}{% include "commerce/order_tracking.html" with tracking=details.tracking %}{% endif %}
   <section class="work-item">
-    <p>{{ details.id }} · {% retail_state details.status %}</p>
+    <p>{{ details.id }}{% if not details.tracking %} · {% retail_state details.status %}{% endif %}</p>
     <p>{{ details.address }} · {{ details.total_minor }} тыйын</p>
     <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
     {% if retail %}<p><a class="button" href="{% url 'storefront' %}?repeat={{ details.id }}#basket-title">{% retail 'Повторить заказ' %}</a></p>{% endif %}

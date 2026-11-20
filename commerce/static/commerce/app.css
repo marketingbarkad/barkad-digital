@@ -45,6 +45,9 @@ button:disabled, button[aria-disabled="true"] { cursor: default; color: #624e49;
 #basket button { padding: .2rem .65rem; min-width: 2.5rem; min-height: 2.5rem; }
 .office { padding-block: 2.5rem; }
 .work-item { margin-block: .8rem; }
+.notification-list li { margin-block: .7rem; }
+.notification-list li > :is(a, time, span) { margin-inline-end: .4rem; }
+.notification-list form { display: inline-block; margin: .35rem 0 0; }
 .footer { margin-top: 3rem; padding-block: 1.6rem; border-top: 1px solid var(--line); color: #67433d; }
 .header-inner, nav { flex-wrap: wrap; }
 .filters { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); align-items: end; }

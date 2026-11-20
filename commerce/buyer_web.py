@@ -4,6 +4,7 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
@@ -11,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from . import account, business_web, operations, retail_ui, sales
 from .access import buyer_browser
 from .api import paging
-from .contracts import Problem, bad_input, identity
+from .contracts import Problem, bad_input, identity, natural
 from .models import ContentPage
 
 
@@ -45,6 +46,13 @@ def cabinet(request):
     error, status = "", 200
     try:
         if request.method == "POST":
+            if request.POST.get("flow") == "notification_read":
+                try:
+                    event_id = int(request.POST.get("event_id", ""))
+                except ValueError:
+                    raise bad_input("event_id") from None
+                operations.mark_notification(user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1))
+                return redirect(reverse("buyer_account") + "#notifications")
             if request.POST.get("flow") == "language":
                 account.update_language(user, request.POST)
                 target = request.POST.get("next", "")
@@ -62,7 +70,8 @@ def cabinet(request):
     return render(request, "commerce/buyer_account.html", {
         "language": language, "retail_ui": True,
         "profile": account.profile(user), "orders": sales.visible_orders(user).order_by("-created_at", "pk")[:30],
-        "notifications": [operations.notification_view(row) for row in operations.notifications(user)[:15]],
+        "notifications": [operations.notification_view(row) | {"created_at": row.happened_at}
+                          for row in operations.notifications(user)[:15]],
         "addresses": account.address_queryset(user), "languages": ContentPage.Language.choices,
         "favorites": favorites["items"],
         "previous_favorites": urlencode({"offset": max(0, offset - limit), "limit": limit}) if offset else "",

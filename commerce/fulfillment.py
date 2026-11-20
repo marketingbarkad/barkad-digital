@@ -6,7 +6,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 
-from . import retail_rewards
+from . import order_tracking, retail_rewards
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
@@ -334,4 +334,6 @@ def order_details(user, order_id):
         dict(order.lines.values_list("sku", "quantity")) if delivery and delivery.status == "delivered" else {}
     )
     data["history"] = list(order.audit.order_by("happened_at", "pk").values("action", "current", "happened_at"))
+    if order.site_id is None:
+        data["tracking"] = order_tracking.view(order, data["delivery_status"], data["history"])
     return data

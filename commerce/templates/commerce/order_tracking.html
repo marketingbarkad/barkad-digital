@@ -1,0 +1,25 @@
+{% load retail_text %}
+<section class="work-item" aria-labelledby="tracking-title">
+  <h2 id="tracking-title">{% retail 'Отслеживание заказа' %}</h2>
+  <p id="order-stage"><strong>{% retail tracking.label %}</strong></p>
+  <dl>
+    {% if tracking.payment_label %}
+    <dt>{% retail 'Способ оплаты' %}</dt>
+    <dd>{% retail tracking.payment_label %}</dd>
+    {% endif %}
+    <dt>{% retail 'Интервал доставки' %}</dt>
+    <dd>{% if tracking.delivery_window %}
+      {{ tracking.delivery_window.name }} ·
+      <time datetime="{{ tracking.delivery_window.starts_at|date:'c' }}">{{ tracking.delivery_window.starts_at|date:"d.m.Y H:i" }}</time>
+      –
+      <time datetime="{{ tracking.delivery_window.ends_at|date:'c' }}">{{ tracking.delivery_window.ends_at|date:"d.m.Y H:i" }}</time>
+    {% else %}{% retail 'Интервал не указан' %}{% endif %}</dd>
+  </dl>
+  <h3>{% retail 'История заказа' %}</h3>
+  <ol>
+    {% for event in tracking.events %}
+    <li><time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d.m.Y H:i" }}</time>
+      · {% retail event.label %}</li>
+    {% empty %}<li>{% retail 'Событий пока нет.' %}</li>{% endfor %}
+  </ol>
+</section>

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'order_details.dart';
 import 'retail_strings.dart';
 
 class InboxScreen extends StatefulWidget {
@@ -16,13 +17,14 @@ class InboxScreen extends StatefulWidget {
 
 class _InboxScreenState extends State<InboxScreen> {
   late Future<Json> feed = widget.api.get('/notifications');
-  final pending = <int>{};
   final confirmedRead = <int>{};
+  bool opening = false;
 
-  void reload() => setState(() => feed = widget.api.get('/notifications'));
+  void reload() => setState(() {
+        feed = widget.api.get('/notifications');
+      });
 
   Future<void> markRead(int id) async {
-    if (!pending.add(id)) return;
     try {
       await widget.api.post('/notifications/$id/read', {});
       if (mounted) setState(() => confirmedRead.add(id));
@@ -31,14 +33,37 @@ class _InboxScreenState extends State<InboxScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(context.retailError(error))));
       }
+    }
+  }
+
+  Future<void> open(Json item) async {
+    if (opening) return;
+    opening = true;
+    try {
+      if (!isRead(item)) await markRead(item['id'] as int);
+      if (!mounted || item['order_id'] is! String) return;
+      final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
+        builder: (_) =>
+            OrderDetailsScreen(api: widget.api, id: item['order_id'] as String),
+      ));
+      if (mounted && draft != null) Navigator.of(context).pop(draft);
     } finally {
-      pending.remove(id);
+      opening = false;
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Уведомления'))),
+        appBar: AppBar(
+          title: Text(context.tr('Уведомления')),
+          actions: [
+            IconButton(
+              onPressed: reload,
+              tooltip: context.tr('Обновить'),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
         body: FutureBuilder<Json>(
           future: feed,
           builder: (context, snapshot) {
@@ -64,14 +89,15 @@ class _InboxScreenState extends State<InboxScreen> {
                 for (final item in items)
                   ListTile(
                     title: Text(context.tr(item['label'] as String)),
-                    subtitle: item['order_id'] is String
-                        ? Text(item['order_id'] as String)
+                    subtitle: item['created_at'] is String
+                        ? Text(orderEventTime(item['created_at'] as String))
                         : null,
                     trailing: Text(isRead(item)
                         ? context.tr('Прочитано')
                         : context.tr('Новое')),
-                    onTap:
-                        isRead(item) ? null : () => markRead(item['id'] as int),
+                    onTap: !isRead(item) || item['order_id'] is String
+                        ? () => open(item)
+                        : null,
                   ),
               ],
             );

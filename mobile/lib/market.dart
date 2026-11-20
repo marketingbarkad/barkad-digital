@@ -12,9 +12,8 @@ import 'retail_strings.dart';
 import 'buyer_home.dart';
 import 'cart_storage.dart';
 import 'customer.dart';
-import 'gopay_panel.dart';
 import 'inbox.dart';
-import 'order_support.dart';
+import 'order_details.dart';
 import 'rewards.dart';
 
 class Market extends StatefulWidget {
@@ -365,6 +364,17 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     final draft = await Navigator.of(context).push<Json>(
       MaterialPageRoute(builder: (_) => OrderHistory(api: widget.api)),
     );
+    await applyRepeat(draft);
+  }
+
+  Future<void> inbox() async {
+    final draft = await Navigator.of(context).push<Json>(
+      MaterialPageRoute(builder: (_) => InboxScreen(api: widget.api)),
+    );
+    await applyRepeat(draft);
+  }
+
+  Future<void> applyRepeat(Json? draft) async {
     if (!mounted || draft == null) return;
     final target = draft['site_id'] as String?;
     if (target != null && !sites.any((outlet) => outlet['id'] == target)) {
@@ -569,7 +579,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
           ListTile(
               leading: const Icon(Icons.notifications_outlined),
               title: Text(context.tr('Уведомления')),
-              onTap: () => openPage(InboxScreen(api: widget.api))),
+              onTap: inbox),
           ListTile(
               leading: const Icon(Icons.favorite_border),
               title: Text(context.tr('Избранное')),
@@ -674,10 +684,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   child: Text(context.tr('Заказы')),
                 ),
                 OutlinedButton(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                        builder: (_) => InboxScreen(api: widget.api)),
-                  ),
+                  onPressed: inbox,
                   child: Text(context.tr('Уведомления')),
                 ),
                 if (sites.isEmpty)
@@ -1056,19 +1063,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 }
 
-String localInterval(Json row) {
-  DateTime time(String field) => DateTime.parse(row[field] as String)
-      .toUtc()
-      .add(const Duration(hours: 6));
-  String two(int value) => value.toString().padLeft(2, '0');
-  String clock(DateTime value) => '${two(value.hour)}:${two(value.minute)}';
-  final start = time('starts_at');
-  final end = time('ends_at');
-  final nextDay =
-      end.day == start.day ? '' : '${two(end.day)}.${two(end.month)} ';
-  return '${two(start.day)}.${two(start.month)} ${clock(start)} – $nextDay${clock(end)} (Бишкек)';
-}
-
 class OrderHistory extends StatefulWidget {
   final BarkadApi api;
 
@@ -1082,102 +1076,11 @@ class _OrderHistoryState extends State<OrderHistory> {
   late Future<Json> feed = widget.api.get('/orders', query: {'limit': '100'});
 
   Future<void> showDetails(Json row) async {
-    final id = row['id'] as String;
-    final details = widget.api.get('/orders/$id');
     final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
-      builder: (context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Карточка заказа'))),
-        body: FutureBuilder<Json>(
-          future: details,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError)
-              return Center(child: Text(context.retailError(snapshot.error!)));
-            final order = snapshot.data!;
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                SelectableText(id),
-                Text(order['address'] as String),
-                Text(context.tr(
-                    'Сумма: {0}', [formatSom(order['total_minor'] as int)])),
-                for (final line in (order['lines'] as List).cast<Json>())
-                  ListTile(
-                      title: Text(line['name'] as String),
-                      trailing: Text('× ${line['quantity']}')),
-                OutlinedButton(
-                  onPressed: () => showRepeat(context, id),
-                  child: Text(context.tr('Повторить заказ')),
-                ),
-                OrderSupport(api: widget.api, orderId: id, order: order),
-                if (order['payment_method'] == 'gopay')
-                  GoPayPanel(
-                      api: widget.api,
-                      orderId: id,
-                      acknowledged: order['exchange_status'] == 'acknowledged'),
-              ],
-            );
-          },
-        ),
-      ),
+      builder: (_) =>
+          OrderDetailsScreen(api: widget.api, id: row['id'] as String),
     ));
     if (mounted && draft != null) Navigator.of(context).pop(draft);
-  }
-
-  Future<void> showRepeat(BuildContext screen, String id) async {
-    const labels = {
-      'price_changed': 'изменилась цена',
-      'product_unavailable': 'товар снят с продажи',
-      'price_unavailable': 'нет согласованной цены',
-      'multiple_changed': 'изменилась кратность',
-      'insufficient_stock': 'доступно меньше товара',
-    };
-    final request = widget.api.get('/orders/$id/repeat');
-    final draft = await showDialog<Json>(
-      context: screen,
-      builder: (context) => FutureBuilder<Json>(
-        future: request,
-        builder: (context, snapshot) {
-          final draft = snapshot.data;
-          final items = draft == null ? <Json>[] : jsonItems(draft);
-          return AlertDialog(
-            title: Text(context.tr('Позиции повторного заказа')),
-            scrollable: true,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (snapshot.connectionState != ConnectionState.done)
-                  const CircularProgressIndicator(),
-                if (snapshot.hasError)
-                  Text(context.retailError(snapshot.error!)),
-                for (final row in items) ...[
-                  Text('${row['name']} × ${row['quantity']}'),
-                  if (row['unit_price_minor'] case final int price)
-                    Text(formatSom(price)),
-                  for (final change in (row['changes'] as List))
-                    Text(context.tr(labels[change] ?? 'Статус обновляется')),
-                ],
-              ],
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(context.tr('Назад'))),
-              FilledButton(
-                onPressed: items.any(canRepeat)
-                    ? () => Navigator.pop(context, draft)
-                    : null,
-                child: Text(context.tr('Заменить корзину')),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (screen.mounted && draft != null) Navigator.pop(screen, draft);
   }
 
   @override
@@ -1222,13 +1125,6 @@ class _OrderHistoryState extends State<OrderHistory> {
       ),
     );
   }
-}
-
-bool canRepeat(Json row) {
-  final quantity = row['quantity'] as int;
-  return row['unit_price_minor'] != null &&
-      quantity <= (row['available'] as int) &&
-      quantity % (row['multiple'] as int) == 0;
 }
 
 class _LoadError extends StatelessWidget {

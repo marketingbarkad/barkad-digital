@@ -67,7 +67,8 @@ void main() {
         throw StateError('Unexpected request: ${request.url}');
       });
       addTearDown(api.close);
-      await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('buyer')));
+      await tester
+          .pumpWidget(BarkadApp(api: api, store: MemorySession('buyer')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Профиль'));
       await tester.pumpAndSettle();

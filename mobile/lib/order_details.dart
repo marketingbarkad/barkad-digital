@@ -1,0 +1,185 @@
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'gopay_panel.dart';
+import 'order_support.dart';
+import 'retail_strings.dart';
+
+class OrderDetailsScreen extends StatefulWidget {
+  final BarkadApi api;
+  final String id;
+
+  const OrderDetailsScreen({super.key, required this.api, required this.id});
+
+  @override
+  State<OrderDetailsScreen> createState() => _OrderDetailsScreenState();
+}
+
+class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
+  late Future<Json> details = widget.api.get('/orders/${widget.id}');
+
+  void refresh() => setState(() {
+        details = widget.api.get('/orders/${widget.id}');
+      });
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(context.tr('Карточка заказа')),
+          actions: [
+            IconButton(
+              onPressed: refresh,
+              tooltip: context.tr('Обновить'),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: FutureBuilder<Json>(
+          future: details,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return Center(child: Text(context.retailError(snapshot.error!)));
+            }
+            final order = snapshot.data!;
+            final tracking = order['tracking'] as Json?;
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SelectableText(widget.id),
+                Text(order['address'] as String),
+                Text(context.tr(
+                    'Сумма: {0}', [formatSom(order['total_minor'] as int)])),
+                if (tracking != null) ...trackingWidgets(context, tracking),
+                for (final line in (order['lines'] as List).cast<Json>())
+                  ListTile(
+                      title: Text(line['name'] as String),
+                      trailing: Text('× ${line['quantity']}')),
+                OutlinedButton(
+                  onPressed: () => showRepeat(context, widget.id),
+                  child: Text(context.tr('Повторить заказ')),
+                ),
+                OrderSupport(api: widget.api, orderId: widget.id, order: order),
+                if (order['payment_method'] == 'gopay')
+                  GoPayPanel(
+                      api: widget.api,
+                      orderId: widget.id,
+                      acknowledged: order['exchange_status'] == 'acknowledged'),
+              ],
+            );
+          },
+        ),
+      );
+
+  List<Widget> trackingWidgets(BuildContext context, Json tracking) {
+    final theme = Theme.of(context).textTheme;
+    final window = tracking['delivery_window'] as Json?;
+    final events = (tracking['events'] as List).cast<Json>();
+    return [
+      const SizedBox(height: 16),
+      Text(context.tr(tracking['label'] as String), style: theme.titleLarge),
+      if (tracking['payment_label'] case final String label)
+        Text(context.tr(label)),
+      Text(context.tr('Интервал доставки'), style: theme.titleSmall),
+      Text(window == null
+          ? context.tr('Интервал не указан')
+          : '${window['name']} · ${localInterval(window)}'),
+      const SizedBox(height: 12),
+      Text(context.tr('История заказа'), style: theme.titleMedium),
+      if (events.isEmpty) Text(context.tr('Событий пока нет.')),
+      for (final event in events)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.tr(event['label'] as String)),
+          subtitle: Text(orderEventTime(event['created_at'] as String)),
+        ),
+    ];
+  }
+
+  Future<void> showRepeat(BuildContext screen, String id) async {
+    const labels = {
+      'price_changed': 'изменилась цена',
+      'product_unavailable': 'товар снят с продажи',
+      'price_unavailable': 'нет согласованной цены',
+      'multiple_changed': 'изменилась кратность',
+      'insufficient_stock': 'доступно меньше товара',
+    };
+    final request = widget.api.get('/orders/$id/repeat');
+    final draft = await showDialog<Json>(
+      context: screen,
+      builder: (context) => FutureBuilder<Json>(
+        future: request,
+        builder: (context, snapshot) {
+          final draft = snapshot.data;
+          final items = draft == null ? <Json>[] : jsonItems(draft);
+          return AlertDialog(
+            title: Text(context.tr('Позиции повторного заказа')),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (snapshot.connectionState != ConnectionState.done)
+                  const CircularProgressIndicator(),
+                if (snapshot.hasError)
+                  Text(context.retailError(snapshot.error!)),
+                for (final row in items) ...[
+                  Text('${row['name']} × ${row['quantity']}'),
+                  if (row['unit_price_minor'] case final int price)
+                    Text(formatSom(price)),
+                  for (final change in (row['changes'] as List))
+                    Text(context.tr(labels[change] ?? 'Статус обновляется')),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.tr('Назад'))),
+              FilledButton(
+                onPressed: items.any(canRepeat)
+                    ? () => Navigator.pop(context, draft)
+                    : null,
+                child: Text(context.tr('Заменить корзину')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (screen.mounted && draft != null) Navigator.pop(screen, draft);
+  }
+}
+
+String orderEventTime(String timestamp) {
+  final time = bishkekTime(timestamp);
+  return '${twoDigits(time.day)}.${twoDigits(time.month)}.${time.year} ${clock(time)}';
+}
+
+DateTime bishkekTime(String value) =>
+    DateTime.parse(value).toUtc().add(const Duration(hours: 6));
+
+String twoDigits(int value) => value.toString().padLeft(2, '0');
+
+String clock(DateTime value) =>
+    '${twoDigits(value.hour)}:${twoDigits(value.minute)}';
+
+String localInterval(Json row) {
+  final start = bishkekTime(row['starts_at'] as String);
+  final end = bishkekTime(row['ends_at'] as String);
+  final nextDay = end.day == start.day
+      ? ''
+      : '${twoDigits(end.day)}.${twoDigits(end.month)} ';
+  return '${twoDigits(start.day)}.${twoDigits(start.month)} ${clock(start)} – $nextDay${clock(end)} (Бишкек)';
+}
+
+bool canRepeat(Json row) {
+  final quantity = row['quantity'] as int;
+  return row['unit_price_minor'] != null &&
+      quantity <= (row['available'] as int) &&
+      quantity % (row['multiple'] as int) == 0;
+}
