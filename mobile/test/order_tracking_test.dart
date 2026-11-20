@@ -13,6 +13,7 @@ void main() {
     testWidgets('notification opens a refreshable order with outcome $outcome',
         (tester) async {
       var readMarks = 0;
+      var inboxRequests = 0;
       var completed = false;
       final api = fakeApi((request) async {
         switch (request.url.path) {
@@ -23,6 +24,7 @@ void main() {
           case '/api/v1/catalog/products':
             return respond({'items': []});
           case '/api/v1/notifications':
+            inboxRequests++;
             return respond({
               'items': [
                 {
@@ -75,6 +77,7 @@ void main() {
       await tester.tap(find.text('Уведомления'));
       await tester.pumpAndSettle();
       expect(find.text('Новое'), findsOneWidget);
+      expect(find.text('tracked-order'), findsOneWidget);
       await tester.tap(find.text('Заказ в пути'));
       await tester.pumpAndSettle();
       expect(find.text('Карточка заказа'), findsOneWidget);
@@ -89,6 +92,9 @@ void main() {
       await tester.tap(find.byTooltip('Назад'));
       await tester.pumpAndSettle();
       expect(find.text('Прочитано'), findsOneWidget);
+      await tester.tap(find.byTooltip('Обновить'));
+      await tester.pumpAndSettle();
+      expect(inboxRequests, 2);
       await tester.tap(find.text('Заказ в пути'));
       await tester.pumpAndSettle();
       expect(find.text(label), findsOneWidget);
