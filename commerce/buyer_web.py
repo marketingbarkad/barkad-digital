@@ -65,7 +65,7 @@ def cabinet(request):
     except Problem as problem:
         error, status = retail_ui.error_text(language, str(problem)), problem.status
         offset, limit = 0, 30
-    favorites = account.favorite_feed(user, offset, limit)
+    favorites = account.favorite_feed(user, offset, limit, language=language)
     next_offset = favorites["next_offset"]
     return render(request, "commerce/buyer_account.html", {
         "language": language, "retail_ui": True,

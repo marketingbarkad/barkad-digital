@@ -67,7 +67,7 @@ class CatalogProductCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (photo != null) photo,
-            Text(product['category'] as String,
+            Text((product['category_label'] ?? product['category']) as String,
                 style: theme.textTheme.labelMedium),
             Text(product['name'] as String, style: theme.textTheme.titleMedium),
             if (!compact && description.isNotEmpty) Text(description),
@@ -134,7 +134,7 @@ class BuyerHome extends StatelessWidget {
   final String address;
   final Future<void> Function() refresh;
   final VoidCallback pickAddress;
-  final void Function(String? category) openCatalog;
+  final void Function(String? category, {String? label}) openCatalog;
   final VoidCallback openRewards;
   final VoidCallback openOrders;
   final VoidCallback openPublications;
@@ -147,8 +147,16 @@ class BuyerHome extends StatelessWidget {
       builder: (context, snapshot) {
         final blocks =
             (snapshot.data?['blocks'] as List? ?? const []).cast<Json>();
-        final categories =
-            (snapshot.data?['categories'] as List? ?? const []).cast<String>();
+        final categories = [
+          if (snapshot.data?['category_items'] case final List localized)
+            for (final row in localized.cast<Json>())
+              (key: row['key'] as String, label: row['label'] as String)
+          else
+            for (final key
+                in (snapshot.data?['categories'] as List? ?? const [])
+                    .cast<String>())
+              (key: key, label: key),
+        ];
         final hero = blocks.isNotEmpty && blocks.first['type'] == 'banner'
             ? blocks.first
             : null;
@@ -198,8 +206,9 @@ class BuyerHome extends StatelessWidget {
                   children: [
                     for (final category in categories)
                       ActionChip(
-                          label: Text(category),
-                          onPressed: () => openCatalog(category)),
+                          label: Text(category.label),
+                          onPressed: () =>
+                              openCatalog(category.key, label: category.label)),
                   ],
                 ),
               ],

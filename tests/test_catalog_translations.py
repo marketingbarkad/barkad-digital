@@ -78,7 +78,7 @@ class CatalogTranslationTests(TestCase):
                       "action": "draft", "name": "Жарым фабрикаттар"})
         HomeBlock.objects.create(
             language="ky", kind="collection", title="Тандоо", website=True, mobile=True, enabled=True,
-            product_ids=[str(self.product.pk)],
+            product_ids=[str(self.product.pk)], updated_by=self.publisher,
         )
         mobile_home = Client().get("/api/v1/content/home", {"channel": "mobile", "language": "ky"}).json()
         self.assertIn({"key": self.product.category, "label": "Жарым фабрикаттар"}, mobile_home["category_items"])

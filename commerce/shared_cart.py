@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
+from . import catalog_translations
 from .contracts import Problem, bad_input, forbidden, natural, text_field
 from .models import Product, SharedCart
 from .referrals import retail
@@ -16,16 +17,18 @@ def current(user):
     return SharedCart.objects.filter(user=user).first() or SharedCart(user=user)
 
 
-def view(cart):
-    names = dict(Product.objects.filter(sku__in=cart.quantities).values_list("sku", "name"))
+def view(cart, language=None):
+    products = list(Product.objects.filter(sku__in=cart.quantities).values_list("pk", "sku", "name"))
+    texts = catalog_translations.published_products([pk for pk, _, _ in products], language)
+    names = {sku: texts.get(pk, {}).get("name", name) for pk, sku, name in products}
     return {"version": cart.version, "lines": [
         {"sku": sku, "name": names.get(sku, sku), "quantity": quantity}
         for sku, quantity in cart.quantities.items()
     ]}
 
 
-def read(user):
-    return view(current(user))
+def read(user, language=None):
+    return view(current(user), language)
 
 
 def save(cart, quantities):
@@ -36,7 +39,7 @@ def save(cart, quantities):
 
 
 @transaction.atomic
-def change(user, data):
+def change(user, data, language=None):
     from .sales import requested_lines
 
     if not retail(user):
@@ -64,14 +67,14 @@ def change(user, data):
     elif action in {"replace", "merge", "import"}:
         lines = requested_lines(data, allow_empty=True)
         if action == "import" and cart.version != 0:
-            return view(cart)
+            return view(cart, language)
         quantities = cart.quantities | lines if action == "merge" else lines
     else:
         raise bad_input("action")
     if len(quantities) > MAX_LINES:
         raise Problem("cart_limit", "Корзина вмещает до 50 позиций. Уберите часть товаров.", 409)
     save(cart, quantities)
-    return view(cart)
+    return view(cart, language)
 
 
 def verify(user, version, quantities):

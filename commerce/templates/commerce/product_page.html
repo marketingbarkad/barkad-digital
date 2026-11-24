@@ -1,18 +1,18 @@
 {% extends "commerce/base.html" %}
 {% load retail_text %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
-{% block title %}{{ product.name }} · Barkad Digital{% endblock %}
+{% block title %}{{ text.name }} · Barkad Digital{% endblock %}
 {% block metadata %}
 <link rel="canonical" href="{{ canonical }}">
-<meta name="description" content="{{ product.description|default:product.name|truncatechars:155 }}">
+<meta name="description" content="{{ text.description|default:text.name|truncatechars:155 }}">
 {% endblock %}
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">
-  <p class="category">{{ product.category }}</p>
-  <h1>{{ product.name }}</h1>
+  <p class="category">{{ text.category_label }}</p>
+  <h1>{{ text.name }}</h1>
   <article class="work-item company-copy">
     {% if image %}<img class="product-image" src="{{ image.url }}" alt="{{ image.alt }}" width="{{ image.width }}" height="{{ image.height }}">{% endif %}
-    {% if product.description %}{{ product.description|linebreaks }}{% endif %}
+    {% if text.description %}{{ text.description|linebreaks }}{% endif %}
     <p>{% retail 'Артикул' %} {{ product.sku }}</p>
     <p><strong>{{ price }}</strong> / {{ product.unit }}</p>
     <p>{% if available %}{% retail 'Доступно' %} {{ available }} {{ product.unit }}{% else %}{% retail 'Временно нет в наличии' %}{% endif %}</p>

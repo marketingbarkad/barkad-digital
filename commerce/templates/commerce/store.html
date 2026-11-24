@@ -6,7 +6,7 @@
   {% include "commerce/store_home.html" %}
   <div class="store-layout">
     <section id="catalog" tabindex="-1" aria-labelledby="catalog-title">
-      <h2 id="catalog-title">{% if category %}{{ category }}{% else %}{% retail 'Каталог' %}{% endif %}</h2>
+      <h2 id="catalog-title">{% if category %}{{ category_label }}{% else %}{% retail 'Каталог' %}{% endif %}</h2>
       <form class="search" role="search" method="get" action="{% url 'storefront' %}#catalog">
         <input type="hidden" name="language" value="{{ language }}">
         {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}

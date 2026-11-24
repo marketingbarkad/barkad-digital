@@ -9,7 +9,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sites_for, staff_role
-from . import media, pricing, referrals, shared_cart
+from . import catalog_translations, media, pricing, referrals, shared_cart
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
@@ -41,50 +41,59 @@ def available_for(products, *, current_order=None):
     return {p.pk: max(0, p.available - holds.get(p.pk, 0)) for p in products}
 
 
-def product_view(product, price, available, multiple=1):
+def product_view(product, price, available, multiple=1, *, text=None):
     return {
         "id": str(product.pk), "sku": product.sku, "name": product.name, "category": product.category, "unit": product.unit,
         "description": product.description, "unit_price_minor": price, "currency": CURRENCY,
         "available": available, "multiple": multiple,
         "stock_at": product.stock_at.isoformat() if product.stock_at else None,
         "image": media.describe(product.image) if product.image_id else None,
-    }
+    } | (text or {})
 
 
-def search_products(products, query):
+def search_products(products, query, language=None):
     if query:
+        if language:
+            products = catalog_translations.with_search_name(products, language)
         # SQLite's case-insensitive comparison does not casefold Cyrillic.
         if connection.vendor == "sqlite":
             needle = query.casefold()
-            ids = [pk for pk, sku, name in products.values_list("pk", "sku", "name").iterator()
-                   if needle in name.casefold() or needle in sku.casefold()]
+            columns = ("sku", "name", "translated_name") if language else ("sku", "name")
+            ids = [pk for pk, *names in products.values_list("pk", *columns).iterator()
+                   if any(name and needle in name.casefold() for name in names)]
             products = products.filter(pk__in=ids)
         else:
-            products = products.filter(Q(name__icontains=query) | Q(sku__icontains=query))
+            match = Q(name__icontains=query) | Q(sku__icontains=query)
+            if language:
+                match |= Q(translated_name__icontains=query)
+            products = products.filter(match)
     return products
 
 
-def catalog(user, site_id=None, query="", category="", offset=0, limit=30):
+def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, language=None, skus=()):
     site = scoped_site(user, site_id)
     products = Product.objects.filter(active=True).order_by("sku")
     if site is not None:
         products = products.filter(siteprice__site=site)
     if category:
         products = products.filter(category=category)
-    products = search_products(products, query).select_related("image").defer("image__body")
+    if skus:
+        products = products.filter(sku__in=skus)
+    products = search_products(products, query, language).select_related("image").defer("image__body")
     page = list(products[offset:offset + limit + 1])
     page, has_next = page[:limit], len(page) > limit
     prices = {row.product_id: row for row in SitePrice.objects.filter(
         site=site, product_id__in=[p.pk for p in page],
     )} if site else {}
     stocks = available_for(page)
+    texts = catalog_translations.product_texts(page, language)
     items = []
     for product in page:
         price = prices.get(product.pk)
         if site is not None and price is None:
             continue
         items.append(product_view(product, price.amount_minor if price else product.retail_price_minor,
-                                  stocks[product.pk], price.multiple if price else 1))
+                                  stocks[product.pk], price.multiple if price else 1, text=texts.get(product.pk)))
     return {"items": items, "next_offset": offset + limit if has_next else None}
 
 

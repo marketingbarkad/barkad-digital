@@ -67,11 +67,38 @@ function showError(message, field) {
 }
 
 function applyShared(snapshot) {
-  if (sharedVersion === snapshot.version) return;
+  if (sharedVersion === snapshot.version) {
+    updateBasketNames(snapshot.lines);
+    return;
+  }
   const needsQuote = Boolean(quote);
   sharedVersion = snapshot.version;
   replaceBasket(new Map(snapshot.lines.map(({ sku, ...row }) => [sku, { ...row, step: 1 }])));
   if (needsQuote) status.textContent = t('Корзина обновилась. Рассчитайте заказ снова.');
+}
+
+function updateBasketNames(lines) {
+  let changed = false;
+  for (const { sku, name } of lines) {
+    const item = items.get(sku);
+    if (item && item.name !== name) {
+      item.name = name;
+      changed = true;
+    }
+  }
+  if (changed) renderBasket();
+}
+
+async function translateGuestCart() {
+  if (!storefront || sharedOwner || !items.size) return;
+  const params = new URLSearchParams({ language, limit: String(maxCartLines) });
+  for (const sku of items.keys()) params.append('sku', sku);
+  try {
+    const { items: catalog } = await request('/catalog/products?' + params);
+    updateBasketNames(catalog);
+  } catch {
+    // The saved label stays visible if the catalog is temporarily unavailable.
+  }
 }
 
 async function changeShared(change) {
@@ -273,6 +300,7 @@ for (const button of document.querySelectorAll('[data-sku]')) {
 }
 if (sharedOwner) items = new Map();
 renderBasket();
+translateGuestCart();
 if (shortcut && 'IntersectionObserver' in window) {
   new IntersectionObserver(([entry]) => {
     basketNearby = entry.isIntersecting;
@@ -283,7 +311,10 @@ for (const form of [phoneForm, codeForm, orderForm].filter(Boolean)) {
   form.addEventListener('input', (event) => clearFieldError(event.target));
 }
 window.addEventListener('storage', (event) => {
-  if (!sharedOwner && (event.key === cartKey || event.key === null) && !submission) replaceBasket(readCart(cartKey));
+  if (!sharedOwner && (event.key === cartKey || event.key === null) && !submission) {
+    replaceBasket(readCart(cartKey));
+    translateGuestCart();
+  }
 });
 if (storefront) {
   window.addEventListener('focus', pollShared);

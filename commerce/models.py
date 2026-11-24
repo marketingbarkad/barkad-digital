@@ -425,6 +425,47 @@ class WebsiteMenuItem(Identified):
         )]
 
 
+class CatalogTranslation(models.Model):
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, null=True, blank=True)
+    category = models.CharField(max_length=120, blank=True)
+    language = models.CharField(max_length=2, choices=ContentPage.Language.choices)
+    draft = models.JSONField(default=dict, blank=True)
+    published = models.JSONField(default=dict, blank=True)
+    version = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(product__isnull=False, category="") |
+                           (models.Q(product__isnull=True) & ~models.Q(category=""))),
+                name="catalog_translation_one_source",
+            ),
+            models.UniqueConstraint(
+                fields=("product", "language"), condition=models.Q(product__isnull=False),
+                name="catalog_translation_product_language",
+            ),
+            models.UniqueConstraint(
+                fields=("category", "language"), condition=models.Q(product__isnull=True),
+                name="catalog_translation_category_language",
+            ),
+        ]
+
+
+class CatalogTranslationRevision(models.Model):
+    translation = models.ForeignKey(CatalogTranslation, on_delete=models.CASCADE, related_name="revisions")
+    version = models.PositiveIntegerField()
+    action = models.CharField(max_length=10)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    draft = models.JSONField(default=dict, blank=True)
+    published = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("translation", "version"), name="catalog_translation_revision_version"),
+        ]
+
+
 class HomeBlock(Identified):
     class Kind(models.TextChoices):
         BANNER = "banner", "Баннер"

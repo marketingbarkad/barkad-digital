@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F
 
+from . import catalog_translations
 from .access import has_partner_access, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
 from .models import ContentPage, CustomerProfile, Favorite, Product, SavedAddress
@@ -113,14 +114,16 @@ def address_write(user, data, address_id=None, *, archive=False):
     return address_view(row)
 
 
-def favorite_feed(user, offset, limit):
+def favorite_feed(user, offset, limit, *, language=None):
     customer_only(user)
     queryset = (Product.objects.filter(favorite__user=user, active=True)
                 .select_related("image").defer("image__body").order_by("sku"))
     rows = list(queryset[offset:offset + limit + 1])
     page = rows[:limit]
     available = available_for(page)
-    return {"items": [product_view(row, row.retail_price_minor, available[row.pk]) for row in page],
+    texts = catalog_translations.product_texts(page, language)
+    return {"items": [product_view(row, row.retail_price_minor, available[row.pk], text=texts.get(row.pk))
+                      for row in page],
             "next_offset": offset + limit if len(rows) > limit else None}
 
 

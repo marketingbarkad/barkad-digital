@@ -45,6 +45,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   late String homeLanguage = widget.profile['language'] as String? ?? 'ru';
   String? query;
   String? category;
+  String? categoryLabel;
   String deliveryAddress = '';
   int tab = 0;
   int restoreVersion = 0;
@@ -224,13 +225,19 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     setState(() {
       homeLanguage = language;
       homeFeed = null;
+      homeCatalog = null;
+      feed = null;
+      category = null;
+      categoryLabel = null;
     });
+    if (shared) refreshShared();
   }
 
-  void openCatalog(String? selectedCategory) {
+  void openCatalog(String? selectedCategory, {String? label}) {
     setState(() {
       tab = 1;
       category = selectedCategory;
+      categoryLabel = label;
       query = null;
       search.clear();
       feed = null;
@@ -276,6 +283,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   }
 
   Future<Json> load() => widget.api.get('/catalog/products', query: {
+        if (buyer) 'language': homeLanguage,
         if (site != null) 'site_id': site!,
         if (query != null) 'q': query!,
         if (category != null) 'category': category!,
@@ -448,8 +456,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             api: widget.api,
             address: deliveryAddress,
             content: homeFeed ??= loadHome(),
-            catalog: () => homeCatalog ??=
-                widget.api.get('/catalog/products', query: {'limit': '3'}),
+            catalog: () => homeCatalog ??= widget.api.get('/catalog/products',
+                query: {'limit': '3', 'language': homeLanguage}),
             refresh: refreshHome,
             pickAddress: pickHomeAddress,
             openCatalog: openCatalog,
@@ -610,7 +618,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                 Align(
                     alignment: Alignment.centerLeft,
                     child: InputChip(
-                        label: Text(selected),
+                        label: Text(categoryLabel ?? selected),
                         onDeleted: () => openCatalog(null))),
               if (sites.isNotEmpty)
                 DropdownButton<String>(

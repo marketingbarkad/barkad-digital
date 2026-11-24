@@ -10,7 +10,7 @@ from django.utils.text import Truncator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import content, media
+from . import catalog_translations, content, media
 from .contracts import Problem, bad_input, check_version, identity, missing, natural, text_field
 from .models import ContentPage, HomeBlock, Product
 from .sales import available_for, product_view
@@ -27,8 +27,10 @@ def public_feed(channel, language, *, include_blocks=True):
     categories = list(Product.objects.filter(active=True).exclude(category="")
                       .order_by("category").values_list("category", flat=True).distinct())
     blocks = []
+    data = {"categories": categories, "category_items": catalog_translations.category_items(categories, language),
+            "blocks": blocks}
     if not include_blocks:
-        return {"categories": categories, "blocks": blocks}
+        return data
     now = timezone.now()
     rows = list(HomeBlock.objects.filter(
         Q(starts_at__isnull=True) | Q(starts_at__lte=now),
@@ -42,23 +44,25 @@ def public_feed(channel, language, *, include_blocks=True):
         {product_id for row in rows if row.kind == HomeBlock.Kind.COLLECTION for product_id in row.product_ids},
     )
     available = available_for(list(products.values()))
-    views = {str(pk): product_view(product, product.retail_price_minor, available[pk]) for pk, product in products.items()}
+    texts = catalog_translations.product_texts(list(products.values()), language)
+    views = {str(pk): product_view(product, product.retail_price_minor, available[pk], text=texts.get(pk))
+             for pk, product in products.items()}
     for row in rows:
         if row.kind == HomeBlock.Kind.BANNER:
             banner = banners.get(row.banner_id)
             if not banner:
                 continue
             href = "#catalog" if row.target == "catalog" else reverse(TARGETS["rewards"][1])
-            data = {"title": banner.title, "body": Truncator(banner.body).chars(280),
-                    "image": media.describe(banner.image) if banner.image_id else None,
-                    "target": row.target, "button_label": row.button_label, "href": href}
+            block = {"title": banner.title, "body": Truncator(banner.body).chars(280),
+                     "image": media.describe(banner.image) if banner.image_id else None,
+                     "target": row.target, "button_label": row.button_label, "href": href}
         else:
             included = [views[pk] for pk in row.product_ids if pk in views]
             if not included:
                 continue
-            data = {"title": row.title, "body": row.body, "products": included}
-        blocks.append({"id": str(row.pk), "type": row.kind, **data})
-    return {"categories": categories, "blocks": blocks}
+            block = {"title": row.title, "body": row.body, "products": included}
+        blocks.append({"id": str(row.pk), "type": row.kind, **block})
+    return data
 
 
 def local_time(data, field):

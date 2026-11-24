@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
+    access, account, bulk_crm, catalog_translations, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     stock_monitor,
@@ -239,7 +239,7 @@ def address_collection(request):
 
 @api("GET")
 def favorite_list(request, user, data):
-    return account.favorite_feed(user, *paging(request))
+    return account.favorite_feed(user, *paging(request), language=catalog_translations.request_language(request))
 
 
 @api("POST")
@@ -267,9 +267,13 @@ def logout(request, user, data):
 
 @api("GET", public=True)
 def catalog(request, user, data):
+    skus = request.GET.getlist("sku")
+    if len(skus) > shared_cart.MAX_LINES or any(not sku.strip() or len(sku) > 64 for sku in skus):
+        raise bad_input("sku")
     return sales.catalog(
         user, request.GET.get("site_id"), text_field(request.GET, "q", 100, required=False),
         text_field(request.GET, "category", 120, required=False), *paging(request),
+        language=catalog_translations.request_language(request), skus=skus,
     )
 
 
@@ -282,13 +286,13 @@ def check_cart_account(request, user):
 @api("GET")
 def cart_get(request, user, data):
     check_cart_account(request, user)
-    return shared_cart.read(user)
+    return shared_cart.read(user, catalog_translations.request_language(request))
 
 
 @api("POST")
 def cart_post(request, user, data):
     check_cart_account(request, user)
-    return shared_cart.change(user, data)
+    return shared_cart.change(user, data, catalog_translations.request_language(request))
 
 
 @csrf_exempt

@@ -48,8 +48,8 @@
   <h2 id="category-title">{% if language == 'ky' %}Категориялар{% else %}Категории{% endif %}</h2>
   <ul>
     <li><a href="{% url 'storefront' %}?language={{ language }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if not category %} aria-current="true"{% endif %}>{% if language == 'ky' %}Бардык товарлар{% else %}Все товары{% endif %}</a></li>
-    {% for name in categories %}
-    <li><a href="{% url 'storefront' %}?language={{ language }}&amp;category={{ name|urlencode }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if category == name %} aria-current="true"{% endif %}>{{ name }}</a></li>
+    {% for item in categories %}
+    <li><a href="{% url 'storefront' %}?language={{ language }}&amp;category={{ item.key|urlencode }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}#catalog"{% if category == item.key %} aria-current="true"{% endif %}>{{ item.label }}</a></li>
     {% endfor %}
   </ul>
 </section>
