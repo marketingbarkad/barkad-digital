@@ -8,7 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, item, respond, retail;
 
 void main() {
-  testWidgets('catalog keeps search, collection, availability and sort after product routes',
+  testWidgets(
+      'catalog keeps search, collection, availability and sort after product routes',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     tester.view.devicePixelRatio = 1;
@@ -18,7 +19,12 @@ void main() {
     const firstId = 'ed6f6c02-8f06-47c0-bd1d-ba9663fd97e4';
     const secondId = 'ed6f6c02-8f06-47c0-bd1d-ba9663fd97e5';
     final first = {...item, 'id': firstId, 'name': 'Тыквенные манты'};
-    final second = {...item, 'id': secondId, 'name': 'Манты с мясом', 'sku': 'TEST-2'};
+    final second = {
+      ...item,
+      'id': secondId,
+      'name': 'Манты с мясом',
+      'sku': 'TEST-2'
+    };
     final catalogQueries = <Map<String, String>>[];
     final api = fakeApi((request) async {
       final query = request.url.queryParameters;
@@ -29,9 +35,14 @@ void main() {
           return respond({'categories': [], 'blocks': []});
         case '/api/v1/catalog/products':
           catalogQueries.add(query);
-          return respond({'items': [first]});
+          return respond({
+            'items': [first]
+          });
         case '/api/v1/catalog/products/$firstId':
-          return respond({...first, 'related_products': [second]});
+          return respond({
+            ...first,
+            'related_products': [second]
+          });
         case '/api/v1/catalog/products/$secondId':
           return respond(second);
       }
@@ -73,7 +84,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ProductDetailsScreen), findsOneWidget);
     expect(find.text('Манты с мясом'), findsOneWidget);
-    final routes = Navigator.of(tester.element(find.byType(ProductDetailsScreen)));
+    final routes =
+        Navigator.of(tester.element(find.byType(ProductDetailsScreen)));
     routes.pop();
     await tester.pumpAndSettle();
     routes.pop();
@@ -81,7 +93,8 @@ void main() {
     expect(tester.widget<FilterChip>(inStock).selected, isTrue);
     expect(tester.widget<ChoiceChip>(offers).selected, isTrue);
     expect(find.text('По популярности'), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'манты');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'манты');
     expect(find.text('Тыквенные манты'), findsOneWidget);
   });
 }

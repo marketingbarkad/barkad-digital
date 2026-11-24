@@ -1,7 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.db import transaction
-from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -10,7 +9,7 @@ from django.utils.text import Truncator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import catalog_translations, content, media
+from . import catalog_browse, catalog_translations, content, media
 from .contracts import Problem, bad_input, check_version, identity, missing, natural, text_field
 from .models import ContentPage, HomeBlock, Product
 from .sales import available_for, product_view
@@ -31,12 +30,7 @@ def public_feed(channel, language, *, include_blocks=True):
             "blocks": blocks}
     if not include_blocks:
         return data
-    now = timezone.now()
-    rows = list(HomeBlock.objects.filter(
-        Q(starts_at__isnull=True) | Q(starts_at__lte=now),
-        Q(ends_at__isnull=True) | Q(ends_at__gt=now),
-        language=language, enabled=True, **{"website" if channel == "web" else "mobile": True},
-    ).order_by("rank", "pk"))
+    rows = list(catalog_browse.active_home_blocks(channel, language).order_by("rank", "pk"))
     banners = {revision.page_id: revision for revision in content.public_queryset(channel, language).filter(
         page_id__in=[row.banner_id for row in rows if row.kind == HomeBlock.Kind.BANNER],
     )}
@@ -120,6 +114,7 @@ def save(actor, data):
     row.enabled = data.get("enabled") == "on"
     row.banner, row.target, row.button_label = None, "", ""
     row.title, row.body, row.product_ids = "", "", []
+    row.catalog_section = ""
     if kind == HomeBlock.Kind.BANNER:
         row.banner = ContentPage.objects.filter(
             pk=identity(data.get("banner")), kind=ContentPage.Kind.BANNER, language=language,
@@ -132,6 +127,7 @@ def save(actor, data):
         row.title = text_field(data, "title", 140)
         row.body = text_field(data, "body", 280, required=False)
         row.product_ids = collection_products(data)
+        row.catalog_section = content.query_code(data, "catalog_section", catalog_browse.SECTIONS, "")
     row.updated_by = actor
     row.save()
 
@@ -161,4 +157,5 @@ def office(request):
     return render(request, "commerce/home_office.html", {
         "rows": rows, "banners": banners.order_by("title", "pk"), "previews": previews,
         "language": language, "languages": ContentPage.Language.choices, "targets": TARGETS.items(), "error": error,
+        "catalog_sections": HomeBlock.CatalogSection.choices,
     }, status=status)

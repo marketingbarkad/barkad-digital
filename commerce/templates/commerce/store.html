@@ -12,6 +12,19 @@
         {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
         <label for="search">{% retail 'Название или артикул' %}</label>
         <div class="inline"><input id="search" name="q" value="{{ q }}" maxlength="100"><button>{% retail 'Найти' %}</button></div>
+        <div class="catalog-filters">
+          <label>{% retail 'Раздел каталога' %}
+            <select name="section">
+              {% for code, label in section_options %}<option value="{{ code }}"{% if code == section %} selected{% endif %}>{% retail label %}</option>{% endfor %}
+            </select>
+          </label>
+          <label>{% retail 'Сортировка' %}
+            <select name="sort">
+              {% for code, label in sort_options %}<option value="{{ code }}"{% if code == sort %} selected{% endif %}>{% retail label %}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" name="in_stock" value="1"{% if in_stock %} checked{% endif %}> {% retail 'В наличии' %}</label>
+        </div>
       </form>
       <div class="products">
         {% for item in products %}
@@ -20,6 +33,12 @@
         <p>{% retail 'Товары не найдены.' %}</p>
         {% endfor %}
       </div>
+      {% if catalog_prev or catalog_next %}
+      <nav class="catalog-pages" aria-label="{% retail 'Страницы каталога' %}">
+        {% if catalog_prev %}<a class="button" href="{{ catalog_prev }}">{% retail 'Предыдущие товары' %}</a>{% endif %}
+        {% if catalog_next %}<a class="button" href="{{ catalog_next }}">{% retail 'Следующие товары' %}</a>{% endif %}
+      </nav>
+      {% endif %}
     </section>
     <aside class="checkout store-checkout" aria-labelledby="basket-title">
       <h2 id="basket-title" tabindex="-1">{% retail 'Корзина' %}</h2>

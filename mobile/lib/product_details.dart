@@ -25,6 +25,7 @@ class ProductDetailsScreen extends StatefulWidget {
     required this.language,
     required this.cartQuantity,
     required this.add,
+    required this.openRelated,
     required this.openCart,
   });
 
@@ -33,6 +34,7 @@ class ProductDetailsScreen extends StatefulWidget {
   final String language;
   final int Function() cartQuantity;
   final Future<bool> Function(Json product, int amount) add;
+  final ValueChanged<Json> openRelated;
   final VoidCallback openCart;
 
   @override
@@ -94,6 +96,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     final image = catalogImage(widget.api, product['image'], height: 230);
     final description = product['description'] as String? ?? '';
     final characteristics = product['characteristics'] as Json? ?? {};
+    final related = (product['related_products'] as List?)?.cast<Json>() ?? [];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -161,6 +164,19 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   ],
                 ),
               ),
+        ],
+        if (related.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(context.tr('Похожие товары'),
+              style: theme.textTheme.titleMedium),
+          for (final item in related)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => widget.openRelated(item),
+                child: Text(item['name'] as String),
+              ),
+            ),
         ],
       ],
     );

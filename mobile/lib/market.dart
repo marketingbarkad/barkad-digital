@@ -47,6 +47,10 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   String? query;
   String? category;
   String? categoryLabel;
+  String catalogSection = '';
+  String catalogSort = '';
+  bool catalogInStock = false;
+  int catalogOffset = 0;
   String deliveryAddress = '';
   int tab = 0;
   int restoreVersion = 0;
@@ -200,6 +204,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       cart.clear();
       products.clear();
       feed = null;
+      catalogOffset = 0;
     });
     restoreCart();
   }
@@ -232,6 +237,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       feed = null;
       category = null;
       categoryLabel = null;
+      catalogOffset = 0;
     });
     if (shared) refreshShared();
   }
@@ -244,6 +250,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       query = null;
       search.clear();
       feed = null;
+      catalogOffset = 0;
     });
   }
 
@@ -265,8 +272,11 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         language: homeLanguage,
         cartQuantity: () => cart[sku] ?? 0,
         add: (product, amount) => change(product, amount, fromDetails: true),
+        openRelated: (product) =>
+            openProduct(product['id'] as String, product['sku'] as String),
         openCart: () {
-          Navigator.of(context).pop();
+          final market = ModalRoute.of(context);
+          Navigator.of(context).popUntil((route) => route == market);
           setState(() => tab = 2);
         },
       ));
@@ -302,10 +312,15 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   Future<Json> load() => widget.api.get('/catalog/products', query: {
         if (buyer) 'language': homeLanguage,
+        if (buyer) 'channel': 'mobile',
         if (site != null) 'site_id': site!,
         if (query != null) 'q': query!,
         if (category != null) 'category': category!,
-        'limit': '100',
+        if (buyer && catalogSection.isNotEmpty) 'section': catalogSection,
+        if (buyer && catalogSort.isNotEmpty) 'sort': catalogSort,
+        if (buyer && catalogInStock) 'in_stock': '1',
+        if (catalogOffset > 0) 'offset': '$catalogOffset',
+        'limit': buyer ? '30' : '100',
       });
 
   Future<bool> change(Json product, int delta,
@@ -679,6 +694,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                       icon: const Icon(Icons.search)),
                 ],
               ),
+              if (buyer) catalogFilters(),
             ],
           ),
         ),
@@ -692,14 +708,47 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
               if (snapshot.hasError)
                 return _LoadError(
                     snapshot.error!, () => setState(() => feed = load()));
-              final items = jsonItems(snapshot.data!);
-              if (items.isEmpty)
-                return Center(child: Text(context.tr('Товары не найдены.')));
-              return ListView.builder(
-                padding: const EdgeInsets.all(12),
-                itemCount: items.length,
-                itemBuilder: (context, index) => productCard(items[index]),
-              );
+              final data = snapshot.data!;
+              final items = jsonItems(data);
+              final next = data['next_offset'] as int?;
+              final productsList = items.isEmpty
+                  ? Center(child: Text(context.tr('Товары не найдены.')))
+                  : ListView.builder(
+                      key: PageStorageKey((
+                        'catalog',
+                        category,
+                        query,
+                        catalogSection,
+                        catalogSort,
+                        catalogInStock,
+                        catalogOffset
+                      )),
+                      padding: const EdgeInsets.all(12),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) =>
+                          productCard(items[index]),
+                    );
+              if (!buyer ||
+                  catalogOffset == 0 && (next == null || next > 50000)) {
+                return productsList;
+              }
+              return Column(children: [
+                Expanded(child: productsList),
+                Wrap(
+                  children: [
+                    if (catalogOffset > 0)
+                      TextButton(
+                        onPressed: () => changeCatalogPage(catalogOffset - 30),
+                        child: Text(context.tr('Предыдущие товары')),
+                      ),
+                    if (next != null && next <= 50000)
+                      TextButton(
+                        onPressed: () => changeCatalogPage(next),
+                        child: Text(context.tr('Следующие товары')),
+                      ),
+                  ],
+                ),
+              ]);
             },
           ),
         ),
@@ -747,9 +796,71 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     );
   }
 
-  void findProducts() => setState(() {
-        query = search.text.trim();
+  Widget catalogFilters() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final section in const {
+                '': 'Все товары',
+                'new': 'Новинки',
+                'offers': 'Акции'
+              }.entries)
+                ChoiceChip(
+                  label: Text(context.tr(section.value)),
+                  selected: catalogSection == section.key,
+                  onSelected: (_) =>
+                      updateCatalog(() => catalogSection = section.key),
+                ),
+              FilterChip(
+                label: Text(context.tr('В наличии')),
+                selected: catalogInStock,
+                onSelected: (value) =>
+                    updateCatalog(() => catalogInStock = value),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Text(context.tr('Сортировка')),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: catalogSort,
+                  onChanged: (value) =>
+                      updateCatalog(() => catalogSort = value ?? ''),
+                  items: [
+                    for (final sort in const {
+                      '': 'По умолчанию',
+                      'price_asc': 'Сначала дешевле',
+                      'price_desc': 'Сначала дороже',
+                      'popular': 'По популярности'
+                    }.entries)
+                      DropdownMenuItem(
+                          value: sort.key, child: Text(context.tr(sort.value))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+  void changeCatalogPage(int offset) => setState(() {
+        catalogOffset = offset;
         feed = null;
+      });
+
+  void updateCatalog(VoidCallback update) => setState(() {
+        update();
+        catalogOffset = 0;
+        feed = null;
+      });
+
+  void findProducts() => updateCatalog(() {
+        query = search.text.trim();
       });
 }
 

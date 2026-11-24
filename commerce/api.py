@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, catalog_translations, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
+    access, account, bulk_crm, catalog_browse, catalog_translations, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     stock_monitor,
@@ -274,6 +274,8 @@ def catalog(request, user, data):
         user, request.GET.get("site_id"), text_field(request.GET, "q", 100, required=False),
         text_field(request.GET, "category", 120, required=False), *paging(request),
         language=catalog_translations.request_language(request), skus=skus,
+        channel=content.query_code(request.GET, "channel", content.CHANNELS, "web"),
+        **catalog_browse.controls(request.GET),
     )
 
 

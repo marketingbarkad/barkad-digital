@@ -56,6 +56,10 @@ button:disabled, button[aria-disabled="true"] { cursor: default; color: #624e49;
 .product-characteristics { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); gap: .65rem 1rem; }
 .product-characteristics dt { font-weight: 650; }
 .product-characteristics dd { margin: 0; }
+.catalog-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; margin-top: .75rem; }
+.catalog-filters > label { min-width: 0; }
+.catalog-filters select { max-width: 100%; }
+.catalog-pages { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 @media (max-width: 400px) {
   .product-characteristics { grid-template-columns: 1fr; gap: .25rem; }
   .product-characteristics dd { margin-bottom: .65rem; }

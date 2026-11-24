@@ -18,6 +18,10 @@
     <label>Описание <textarea name="body" maxlength="280" rows="2">{{ row.body }}</textarea></label>
     <label>Артикулы по порядку <textarea name="skus" rows="4" maxlength="800" required>{{ row.skus }}</textarea></label>
     <small>До 12 товаров. Разделяйте артикулы пробелом или новой строкой.</small>
+    <label>Раздел каталога <select name="catalog_section">
+      <option value="">Обычная подборка</option>
+      {% for code, label in catalog_sections %}<option value="{{ code }}"{% if row.catalog_section == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
   {% endif %}
   <div class="filters">
     <label>Порядок <input name="rank" type="number" min="0" max="9999" value="{% if row %}{{ row.rank|unlocalize }}{% else %}10{% endif %}" required></label>

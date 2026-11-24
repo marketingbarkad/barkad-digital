@@ -9,7 +9,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sites_for, staff_role
-from . import catalog_translations, media, pricing, referrals, shared_cart
+from . import catalog_browse, catalog_translations, media, pricing, referrals, shared_cart
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
 from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
@@ -53,9 +53,12 @@ def product_view(product, price, available, multiple=1, *, text=None):
 
 def product_detail(product, language):
     text = catalog_translations.product_texts([product], language)
+    related = catalog(None, category=product.category, in_stock=True, limit=4, language=language,
+                      exclude_product=product.pk)["items"] if product.category else []
     return product_view(product, product.retail_price_minor, available_for([product])[product.pk],
                         text=text.get(product.pk)) | {
         "characteristics": catalog_translations.characteristics(product.pk, language),
+        "related_products": related,
     }
 
 
@@ -78,16 +81,21 @@ def search_products(products, query, language=None):
     return products
 
 
-def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, language=None, skus=()):
+def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, language=None, skus=(),
+            section="", sort="", in_stock=False, channel="web", exclude_product=None):
     site = scoped_site(user, site_id)
-    products = Product.objects.filter(active=True).order_by("sku")
+    products = Product.objects.filter(active=True)
     if site is not None:
         products = products.filter(siteprice__site=site)
     if category:
         products = products.filter(category=category)
     if skus:
         products = products.filter(sku__in=skus)
+    if exclude_product is not None:
+        products = products.exclude(pk=exclude_product)
     products = search_products(products, query, language).select_related("image").defer("image__body")
+    products = catalog_browse.rank(products, section=section, sort=sort, in_stock=in_stock, channel=channel,
+                                   language=language, site=site)
     page = list(products[offset:offset + limit + 1])
     page, has_next = page[:limit], len(page) > limit
     prices = {row.product_id: row for row in SitePrice.objects.filter(

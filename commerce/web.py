@@ -9,11 +9,30 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, catalog_translations, content, homepage, media, reporting, retail_ui, shared_cart, word_campaign
+from . import account, catalog_browse, catalog_translations, content, homepage, media, reporting, retail_ui, shared_cart, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
 from .sales import catalog, product_detail, repeat_order
+
+
+def catalog_parameters(data):
+    controls = catalog_browse.controls(data)
+    try:
+        offset = int(data.get("offset", "0"))
+    except ValueError:
+        raise bad_input("offset") from None
+    if not 0 <= offset <= 50000:
+        raise bad_input("offset")
+    return {key: value for key, value in (
+        ("q", data.get("q", "").strip()[:100]), ("category", data.get("category", "")[:120]),
+        ("section", controls["section"]), ("sort", controls["sort"]),
+        ("in_stock", "1" if controls["in_stock"] else ""), ("offset", offset),
+    ) if value}
+
+
+def catalog_link(filters, anchor="#catalog"):
+    return reverse("storefront") + ("?" + urlencode(filters) if filters else "") + anchor
 
 
 @never_cache
@@ -30,29 +49,44 @@ def storefront(request):
             raise Http404 from problem
         if draft["site_id"] is not None:
             raise Http404
-    query = request.GET.get("q", "").strip()[:100]
-    category = request.GET.get("category", "")[:120]
-    browse = bool(query or category or draft)
+    try:
+        filters = catalog_parameters(request.GET)
+    except Problem as problem:
+        return HttpResponseBadRequest(str(problem))
+    query, category = filters.get("q", ""), filters.get("category", "")
+    section, sort = filters.get("section", ""), filters.get("sort", "")
+    offset, in_stock = filters.get("offset", 0), "in_stock" in filters
+    browse = bool(filters or draft)
     selected = request.GET.get("language")
     if not buyer and selected in ContentPage.Language.values:
         request.session[retail_ui.SESSION_LANGUAGE] = selected
     language = retail_ui.browser_language(request, buyer=buyer)
-    result = catalog(request.user, query=query, category=category, language=language)
+    result = catalog(request.user, query=query, category=category, language=language, offset=offset,
+                     section=section, sort=sort, in_stock=in_stock)
     options = homepage.public_feed("web", language, include_blocks=not browse)
     blocks = options["blocks"]
     featured = blocks[0] if blocks and blocks[0]["type"] == "banner" else None
     navigation = content.public_queryset("web", language).filter(page__kind="page")
-    filters = {name: value for name, value in (("q", query), ("category", category)) if value}
-    languages = [(code, label, reverse("storefront") + "?" + urlencode(filters | {"language": code}))
+    languages = [(code, label, catalog_link(filters | {"language": code}, anchor="#catalog" if browse else ""))
                  for code, label in ContentPage.Language.choices]
+    page_filters = filters | {"language": language}
+    category_filters = {key: value for key, value in page_filters.items() if key not in {"category", "offset"}}
+    categories = [row | {"url": catalog_link(category_filters | {"category": row["key"]})}
+                  for row in options["category_items"]]
+    next_offset = result["next_offset"]
     return render(request, "commerce/store.html", {
         "language": language, "store_languages": languages,
         "retail_ui": True, "retail_translations": retail_ui.browser_messages(language),
         "just_signed_in": buyer and request.session.pop("retail_just_signed_in", False),
-        "store_language_return": reverse("storefront") + ("?" + urlencode(filters) if filters else ""),
+        "store_language_return": catalog_link(filters, anchor="#catalog" if browse else ""),
         "products": result["items"], "q": query, "category": category, "navigation": navigation[:12],
-        "categories": options["category_items"],
-        "category_label": next((row["label"] for row in options["category_items"] if row["key"] == category), category),
+        "categories": categories, "all_categories_url": catalog_link(category_filters),
+        "category_label": next((row["label"] for row in categories if row["key"] == category), category),
+        "section": section, "section_options": catalog_browse.SECTIONS.items(),
+        "sort": sort, "sort_options": catalog_browse.SORTS.items(), "in_stock": in_stock,
+        "catalog_query": urlencode({"from_catalog": "1"} | page_filters),
+        "catalog_prev": catalog_link(page_filters | {"offset": max(0, offset - 30)}) if offset else "",
+        "catalog_next": catalog_link(page_filters | {"offset": next_offset}) if next_offset and next_offset <= 50000 else "",
         "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
         "browse": browse,
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer else "",
@@ -128,6 +162,16 @@ def product_page(request, product_id):
     product = get_object_or_404(Product.objects.select_related("image").defer("image__body"),
                                 pk=product_id, active=True)
     language = retail_ui.browser_language(request, buyer=buyer)
+    return_filters = {"q": product.sku}
+    catalog_query = ""
+    if request.GET.get("from_catalog") == "1":
+        try:
+            return_filters = catalog_parameters(request.GET) | {"language": language}
+            catalog_query = urlencode({"from_catalog": "1"} | return_filters)
+        except Problem:
+            pass
+    path = reverse("product_page", args=(product.pk,))
+    card_url = path + ("?" + catalog_query if catalog_query else "")
     error = None
     if request.method == "POST":
         if request.POST.get("action") == "add_to_cart":
@@ -142,7 +186,7 @@ def product_page(request, product_id):
                 shared_cart.change(request.user, {
                     "action": "add_product", "version": version, "sku": product.sku, "delta": quantity,
                 })
-                return redirect(reverse("product_page", args=(product.pk,)) + "#product-cart")
+                return redirect(card_url + "#product-cart")
             except Problem as problem:
                 error = problem
         else:
@@ -150,7 +194,7 @@ def product_page(request, product_id):
             if mode not in {"add", "remove"}:
                 return HttpResponseBadRequest("Выберите действие для избранного.")
             account.favorite_write(request.user, {"sku": product.sku, "selected": mode == "add"})
-            return redirect("product_page", product_id=product.pk)
+            return redirect(card_url)
     detail = product_detail(product, language)
     whole, fraction = divmod(detail["unit_price_minor"], 100)
     cart = shared_cart.current(request.user) if buyer else None
@@ -166,8 +210,9 @@ def product_page(request, product_id):
         "cart_quantity": quantity,
         "cart_remaining": max(0, min(detail["available"], shared_cart.MAX_QUANTITY) - quantity),
         "cart_error": retail_ui.error_text(language, str(error)) if error else "",
-        "canonical": request.build_absolute_uri(reverse("product_page", args=(product.pk,))),
-        "catalog_url": reverse("storefront") + "?" + urlencode({"q": product.sku}) + "#catalog",
+        "canonical": request.build_absolute_uri(path),
+        "catalog_url": catalog_link(return_filters), "catalog_query": catalog_query,
+        "related_products": detail["related_products"],
     }, status=error.status if error else 200)
 
 

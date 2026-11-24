@@ -474,7 +474,12 @@ class HomeBlock(Identified):
         BANNER = "banner", "Баннер"
         COLLECTION = "collection", "Подборка товаров"
 
+    class CatalogSection(models.TextChoices):
+        NEW = "new", "Новинки"
+        OFFERS = "offers", "Акции"
+
     kind = models.CharField(max_length=10, choices=Kind.choices)
+    catalog_section = models.CharField(max_length=6, choices=CatalogSection.choices, blank=True)
     language = models.CharField(max_length=2, choices=ContentPage.Language.choices)
     rank = models.PositiveSmallIntegerField(default=10)
     website = models.BooleanField(default=True)

@@ -42,13 +42,21 @@
       {% endif %}
       <a class="button" href="{% url 'storefront' %}#basket-title">{% retail 'Перейти в корзину' %}</a>
     </section>
-    <a class="button" href="{{ catalog_url }}">{% retail 'Открыть в каталоге' %}</a>
+    <a class="button" id="back-to-catalog" href="{{ catalog_url }}">{% retail 'Открыть в каталоге' %}</a>
     {% if can_favorite %}
     <form method="post">
       {% csrf_token %}
       {% if favorite %}<button name="favorite" value="remove">{% retail 'Убрать из избранного' %}</button>
       {% else %}<button name="favorite" value="add">{% retail 'В избранное' %}</button>{% endif %}
     </form>
+    {% endif %}
+    {% if related_products %}
+    <section aria-labelledby="related-products">
+      <h2 id="related-products">{% retail 'Похожие товары' %}</h2>
+      <ul class="related-products">{% for item in related_products %}
+        <li><a href="{% url 'product_page' item.id %}{% if catalog_query %}?{{ catalog_query }}{% endif %}">{{ item.name }}</a></li>
+      {% endfor %}</ul>
+    </section>
     {% endif %}
     {% if characteristics %}
     <section aria-labelledby="product-characteristics">
