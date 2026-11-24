@@ -40,7 +40,7 @@ def save(cart, quantities):
 
 @transaction.atomic
 def change(user, data, language=None):
-    from .sales import requested_lines
+    from .sales import available_for, requested_lines
 
     if not retail(user):
         raise forbidden()
@@ -51,13 +51,18 @@ def change(user, data, language=None):
     cart = current(user)
     if version != cart.version:
         raise Problem("version_conflict", "Корзина изменилась. Данные обновлены.", 409, current_version=cart.version)
-    if action == "adjust":
+    if action in {"adjust", "add_product"}:
         sku = text_field(data, "sku", 64)
-        delta = natural(data, "delta", -MAX_QUANTITY, MAX_QUANTITY)
+        adding = action == "add_product"
+        delta = natural(data, "delta", 1 if adding else -MAX_QUANTITY, MAX_QUANTITY)
         if not delta:
             raise bad_input("delta")
         quantities = dict(cart.quantities)
         quantity = quantities.get(sku, 0) + delta
+        if adding:
+            product = Product.objects.filter(sku=sku, active=True).first()
+            if product is None or quantity > available_for([product])[product.pk]:
+                raise Problem("out_of_stock", "Недостаточно товара в наличии.", 409)
         if quantity > MAX_QUANTITY:
             raise bad_input("quantity")
         if quantity > 0:

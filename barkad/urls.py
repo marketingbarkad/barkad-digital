@@ -81,6 +81,7 @@ urlpatterns = [
     path("api/v1/me/addresses/<uuid:address_id>/archive", api.address_archive),
     path("api/v1/me/favorites", api.favorite_collection),
     path("api/v1/catalog/products", api.catalog),
+    path("api/v1/catalog/products/<uuid:product_id>", api.product_detail),
     path("api/v1/cart", api.cart_collection),
     path("api/v1/cart/quote", api.quote),
     path("api/v1/checkout/capabilities", api.checkout_capabilities),

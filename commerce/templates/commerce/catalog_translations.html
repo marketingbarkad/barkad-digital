@@ -10,7 +10,7 @@
       <option value="product"{% if filters.kind == 'product' %} selected{% endif %}>Товары</option>
       <option value="category"{% if filters.kind == 'category' %} selected{% endif %}>Категории</option>
     </select></label>
-    <label>Язык <select name="language">
+    <label>Версия <select name="language">
       {% for code, label in languages %}<option value="{{ code }}"{% if code == filters.language %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
     <label>Название или артикул <input name="q" maxlength="100" value="{{ filters.q }}"></label>
@@ -28,20 +28,31 @@
     <h2>{{ selected.name }}</h2>
     {% if selected.description %}{{ selected.description|linebreaks }}{% endif %}
     <p>{{ state }}</p>
-    {% if row.published %}<p>На витрине · {{ row.published.name }}</p>{% endif %}
+    {% if row.published.name %}<p>На витрине · {{ row.published.name }}</p>{% endif %}
     {% if can_edit or can_publish %}
     <form method="post">
       {% csrf_token %}
       {% for key, value in filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
       <input type="hidden" name="{{ target }}" value="{{ selected_key }}">
       <input type="hidden" name="version" value="{{ row.version|default:0|stringformat:'d' }}">
+      {% if not source %}
       <label>Перевод названия <input name="name" maxlength="{% if filters.kind == 'product' %}180{% else %}120{% endif %}"
         value="{{ draft.name }}"{% if not can_edit %} readonly{% endif %}></label>
       {% if filters.kind == 'product' %}
       <label>Перевод описания <textarea name="description" rows="5" maxlength="4000"{% if not can_edit %} readonly{% endif %}>{{ draft.description }}</textarea></label>
       {% endif %}
+      {% endif %}
+      {% if filters.kind == 'product' %}
+      <fieldset>
+        <legend>Характеристики</legend>
+        {% if source %}<p>Внесите утверждённые сведения с упаковки. Эта версия используется, если опубликованный перевод поля отсутствует.</p>{% endif %}
+        {% for key, label, value in characteristic_fields %}
+        <label>{{ label }} <textarea name="{{ key }}" rows="2" maxlength="{{ characteristic_limit }}"{% if not can_edit %} readonly{% endif %}>{{ value }}</textarea></label>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
       {% if can_edit %}<button name="action" value="draft">Сохранить черновик</button>{% endif %}
-      {% if can_publish and row.draft %}<button name="action" value="publish">Опубликовать сохранённый перевод</button>{% endif %}
+      {% if can_publish and row.draft %}<button name="action" value="publish">Опубликовать сохранённую версию</button>{% endif %}
       {% if can_publish and row.published %}<button name="action" value="withdraw">Снять с публикации</button>{% endif %}
     </form>
     {% endif %}
@@ -53,6 +64,11 @@
         {% if entry.action == 'draft' %}Черновик{% elif entry.action == 'publish' %}Публикация{% else %}Снятие с публикации{% endif %}
         · {{ entry.draft.name }}
         {% if entry.draft.description %}<details><summary>Описание</summary>{{ entry.draft.description|linebreaks }}</details>{% endif %}
+        {% if filters.kind == 'product' %}
+        <details><summary>Характеристики версии</summary>
+          <dl>{% for key, value in entry.draft.items %}{% for field, label, unused in characteristic_fields %}{% if field == key %}<dt>{{ label }}</dt><dd>{{ value|linebreaksbr }}</dd>{% endif %}{% endfor %}{% endfor %}</dl>
+        </details>
+        {% endif %}
       </li>
     {% endfor %}</ol>
     {% endif %}

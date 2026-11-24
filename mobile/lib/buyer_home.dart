@@ -33,6 +33,7 @@ class CatalogProductCard extends StatelessWidget {
     required this.quantity,
     required this.change,
     this.onFavorite,
+    this.onOpen,
     this.compact = false,
     this.updatingCart = false,
   });
@@ -42,6 +43,7 @@ class CatalogProductCard extends StatelessWidget {
   final int quantity;
   final ValueChanged<int> change;
   final VoidCallback? onFavorite;
+  final VoidCallback? onOpen;
   final bool compact;
   final bool updatingCart;
 
@@ -69,7 +71,19 @@ class CatalogProductCard extends StatelessWidget {
             if (photo != null) photo,
             Text((product['category_label'] ?? product['category']) as String,
                 style: theme.textTheme.labelMedium),
-            Text(product['name'] as String, style: theme.textTheme.titleMedium),
+            if (onOpen == null)
+              Text(product['name'] as String,
+                  style: theme.textTheme.titleMedium)
+            else
+              TextButton(
+                onPressed: onOpen,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  alignment: Alignment.centerLeft,
+                  textStyle: theme.textTheme.titleMedium,
+                ),
+                child: Text(product['name'] as String),
+              ),
             if (!compact && description.isNotEmpty) Text(description),
             Text(
                 '${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}',

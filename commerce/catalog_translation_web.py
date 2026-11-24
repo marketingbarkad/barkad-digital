@@ -32,8 +32,9 @@ def office(request):
         return HttpResponseForbidden("Недостаточно прав.")
     data = request.POST if request.method == "POST" else request.GET
     kind = "category" if data.get("kind") == "category" else "product"
+    languages = ContentPage.Language.choices if kind == "category" else CatalogTranslation.PRODUCT_LANGUAGES
     language = data.get("language", "ky")
-    if language not in ContentPage.Language.values:
+    if language not in [code for code, _ in languages]:
         language = "ky"
     filters = {"kind": kind, "language": language, "q": data.get("q", "").strip()[:100],
                "page": data.get("page", "1")}
@@ -83,10 +84,14 @@ def office(request):
         ("Назад", page.number - 1) if page.has_previous() else ("", None),
         ("Дальше", page.number + 1) if page.has_next() else ("", None),
     ) if number is not None]
+    draft = row.draft if row else {}
     return render(request, "commerce/catalog_translations.html", {
         "filters": filters, "links": links, "paging": paging, "target": target,
         "selected_key": selected_key, "selected": selected, "row": row, "state": state(row),
-        "draft": row.draft if row else {}, "can_edit": can_edit, "can_publish": can_publish,
-        "error": error, "languages": ContentPage.Language.choices,
+        "draft": draft, "can_edit": can_edit, "can_publish": can_publish,
+        "error": error, "languages": languages, "source": language == CatalogTranslation.SOURCE,
+        "characteristic_fields": [(key, label, draft.get(key, "")) for key, label in
+                                  catalog_translations.CHARACTERISTIC_FIELDS.items()],
+        "characteristic_limit": catalog_translations.CHARACTERISTIC_LIMIT,
         "history": row.revisions.select_related("actor").order_by("-version")[:25] if row else [],
     }, status=status)

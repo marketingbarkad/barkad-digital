@@ -51,6 +51,14 @@ def product_view(product, price, available, multiple=1, *, text=None):
     } | (text or {})
 
 
+def product_detail(product, language):
+    text = catalog_translations.product_texts([product], language)
+    return product_view(product, product.retail_price_minor, available_for([product])[product.pk],
+                        text=text.get(product.pk)) | {
+        "characteristics": catalog_translations.characteristics(product.pk, language),
+    }
+
+
 def search_products(products, query, language=None):
     if query:
         if language:

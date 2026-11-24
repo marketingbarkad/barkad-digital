@@ -18,7 +18,7 @@ from . import (
     word_campaign,
 )
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
-from .models import ApiSession, ContentPage, ContentRevision, Picking
+from .models import ApiSession, ContentPage, ContentRevision, Picking, Product
 
 
 def error_response(problem, language="ru"):
@@ -275,6 +275,14 @@ def catalog(request, user, data):
         text_field(request.GET, "category", 120, required=False), *paging(request),
         language=catalog_translations.request_language(request), skus=skus,
     )
+
+
+@api("GET", public=True)
+def product_detail(request, user, data, product_id):
+    product = Product.objects.filter(pk=product_id, active=True).select_related("image").defer("image__body").first()
+    if product is None:
+        raise missing()
+    return sales.product_detail(product, catalog_translations.request_language(request))
 
 
 def check_cart_account(request, user):

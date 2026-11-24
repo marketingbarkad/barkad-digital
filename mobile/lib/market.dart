@@ -14,6 +14,7 @@ import 'cart_storage.dart';
 import 'customer.dart';
 import 'inbox.dart';
 import 'order_details.dart';
+import 'product_details.dart';
 import 'rewards.dart';
 
 class Market extends StatefulWidget {
@@ -150,7 +151,9 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       if (error.code != 'version_conflict') rethrow;
       applyShared(await widget.api.get('/cart'));
       if (!mounted || change['action'] == 'import') return;
-      if (change['action'] != 'adjust') rethrow;
+      if (change['action'] != 'adjust' && change['action'] != 'add_product') {
+        rethrow;
+      }
       applyShared(await widget.api
           .post('/cart', {...change, 'version': sharedVersion}));
     }
@@ -256,6 +259,18 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   void openRewards() => openPage(RewardsScreen(api: widget.api));
 
+  void openProduct(String id, String sku) => openPage(ProductDetailsScreen(
+        api: widget.api,
+        productId: id,
+        language: homeLanguage,
+        cartQuantity: () => cart[sku] ?? 0,
+        add: (product, amount) => change(product, amount, fromDetails: true),
+        openCart: () {
+          Navigator.of(context).pop();
+          setState(() => tab = 2);
+        },
+      ));
+
   CatalogProductCard productCard(Json row, {bool compact = false}) =>
       CatalogProductCard(
         api: widget.api,
@@ -264,6 +279,9 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         change: (amount) => change(row, amount),
         updatingCart: updatingCart,
         onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
+        onOpen: buyer && row['id'] is String
+            ? () => openProduct(row['id'] as String, row['sku'] as String)
+            : null,
         compact: compact,
       );
 
@@ -290,21 +308,25 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         'limit': '100',
       });
 
-  void change(Json product, int delta) {
-    if (updatingCart) return;
+  Future<bool> change(Json product, int delta,
+      {bool fromDetails = false}) async {
+    if (updatingCart) return false;
     final sku = product['sku'] as String;
     if (shared) {
-      runShared(
-          () => sendShared({'action': 'adjust', 'sku': sku, 'delta': delta}),
+      return runShared(
+          () => sendShared({
+                'action': fromDetails ? 'add_product' : 'adjust',
+                'sku': sku,
+                'delta': delta
+              }),
           notify: true);
-      return;
     }
     final quantity = (cart[sku] ?? 0) + delta;
     if (delta > 0 &&
         (quantity > (product['available'] as int) ||
             quantity > CartStorage.maxQuantity ||
             (!cart.containsKey(sku) && cart.length >= CartStorage.maxLines)))
-      return;
+      return false;
     setState(() {
       if (quantity > 0) {
         products[sku] = product;
@@ -314,7 +336,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         cart.remove(sku);
       }
     });
-    saveCart();
+    await saveCart();
+    return true;
   }
 
   Future<void> checkout() async {

@@ -9,11 +9,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, catalog_translations, content, homepage, media, reporting, retail_ui, word_campaign
+from . import account, catalog_translations, content, homepage, media, reporting, retail_ui, shared_cart, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
-from .sales import available_for, catalog, repeat_order
+from .sales import catalog, product_detail, repeat_order
 
 
 @never_cache
@@ -127,24 +127,48 @@ def product_page(request, product_id):
         return HttpResponseForbidden("Войдите с подтверждённым номером покупателя.")
     product = get_object_or_404(Product.objects.select_related("image").defer("image__body"),
                                 pk=product_id, active=True)
-    if request.method == "POST":
-        mode = request.POST.get("favorite")
-        if mode not in {"add", "remove"}:
-            return HttpResponseBadRequest("Выберите действие для избранного.")
-        account.favorite_write(request.user, {"sku": product.sku, "selected": mode == "add"})
-        return redirect("product_page", product_id=product.pk)
-    whole, fraction = divmod(product.retail_price_minor, 100)
     language = retail_ui.browser_language(request, buyer=buyer)
-    text = catalog_translations.product_texts([product], language)[product.pk]
+    error = None
+    if request.method == "POST":
+        if request.POST.get("action") == "add_to_cart":
+            try:
+                if request.POST.get("cart_account") != str(request.user.pk):
+                    raise Problem("cart_account_changed", "Аккаунт изменился. Обновите страницу.", 409)
+                try:
+                    version = int(request.POST.get("cart_version", ""))
+                    quantity = int(request.POST.get("quantity", ""))
+                except ValueError:
+                    raise bad_input("quantity") from None
+                shared_cart.change(request.user, {
+                    "action": "add_product", "version": version, "sku": product.sku, "delta": quantity,
+                })
+                return redirect(reverse("product_page", args=(product.pk,)) + "#product-cart")
+            except Problem as problem:
+                error = problem
+        else:
+            mode = request.POST.get("favorite")
+            if mode not in {"add", "remove"}:
+                return HttpResponseBadRequest("Выберите действие для избранного.")
+            account.favorite_write(request.user, {"sku": product.sku, "selected": mode == "add"})
+            return redirect("product_page", product_id=product.pk)
+    detail = product_detail(product, language)
+    whole, fraction = divmod(detail["unit_price_minor"], 100)
+    cart = shared_cart.current(request.user) if buyer else None
+    quantity = cart.quantities.get(product.sku, 0) if cart else 0
     return render(request, "commerce/product_page.html", {
-        "language": language, "retail_ui": True, "text": text,
+        "language": language, "retail_ui": True, "text": detail,
         "can_favorite": buyer, "favorite": buyer and Favorite.objects.filter(user=request.user, product=product).exists(),
         "product": product, "price": f"{whole},{fraction:02} сом",
-        "image": media.describe(product.image) if product.image_id else None,
-        "available": available_for([product])[product.pk],
+        "image": detail["image"], "available": detail["available"],
+        "characteristics": [(label, detail["characteristics"][key]) for key, label in
+                            catalog_translations.CHARACTERISTIC_FIELDS.items() if key in detail["characteristics"]],
+        "cart_version": cart.version if cart else None,
+        "cart_quantity": quantity,
+        "cart_remaining": max(0, min(detail["available"], shared_cart.MAX_QUANTITY) - quantity),
+        "cart_error": retail_ui.error_text(language, str(error)) if error else "",
         "canonical": request.build_absolute_uri(reverse("product_page", args=(product.pk,))),
         "catalog_url": reverse("storefront") + "?" + urlencode({"q": product.sku}) + "#catalog",
-    })
+    }, status=error.status if error else 200)
 
 
 @never_cache

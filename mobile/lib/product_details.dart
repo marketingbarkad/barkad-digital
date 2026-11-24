@@ -1,0 +1,168 @@
+import 'dart:math';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'buyer_home.dart';
+import 'cart_storage.dart';
+import 'retail_strings.dart';
+
+const _characteristics = {
+  'package': 'Вес и фасовка',
+  'ingredients': 'Состав',
+  'nutrition': 'Пищевая ценность',
+  'storage': 'Условия хранения',
+  'shelf_life': 'Срок годности',
+  'preparation': 'Способ приготовления',
+};
+
+class ProductDetailsScreen extends StatefulWidget {
+  const ProductDetailsScreen({
+    super.key,
+    required this.api,
+    required this.productId,
+    required this.language,
+    required this.cartQuantity,
+    required this.add,
+    required this.openCart,
+  });
+
+  final BarkadApi api;
+  final String productId;
+  final String language;
+  final int Function() cartQuantity;
+  final Future<bool> Function(Json product, int amount) add;
+  final VoidCallback openCart;
+
+  @override
+  State<ProductDetailsScreen> createState() => _ProductDetailsScreenState();
+}
+
+class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
+  late Future<Json> details = load();
+  bool adding = false;
+  int quantity = 1;
+
+  Future<Json> load() => widget.api.get('/catalog/products/${widget.productId}',
+      query: {'language': widget.language});
+
+  Future<void> addToCart(Json product, int amount) async {
+    setState(() => adding = true);
+    try {
+      if (await widget.add(product, amount)) quantity = 1;
+    } finally {
+      if (mounted) setState(() => adding = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(context.tr('Карточка товара'))),
+        body: FutureBuilder<Json>(
+          future: details,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(context.retailError(snapshot.error!)),
+                    TextButton(
+                      onPressed: () => setState(() => details = load()),
+                      child: Text(context.tr('Повторить')),
+                    ),
+                  ],
+                ),
+              );
+            }
+            final product = snapshot.data;
+            if (product == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return productBody(context, product);
+          },
+        ),
+      );
+
+  Widget productBody(BuildContext context, Json product) {
+    final theme = Theme.of(context);
+    final stock = product['available'] as int;
+    final inCart = widget.cartQuantity();
+    final remaining = max(0, min(stock, CartStorage.maxQuantity) - inCart);
+    final amount = min(quantity, remaining);
+    final image = catalogImage(widget.api, product['image'], height: 230);
+    final description = product['description'] as String? ?? '';
+    final characteristics = product['characteristics'] as Json? ?? {};
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text((product['category_label'] ?? product['category']) as String),
+        Text(product['name'] as String, style: theme.textTheme.headlineSmall),
+        if (image != null) image,
+        Text("${context.tr('Артикул')} ${product['sku']}"),
+        Text(
+            "${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}",
+            style: theme.textTheme.titleMedium),
+        Text(stock > 0
+            ? context.tr('В наличии · {0} {1}', [stock, product['unit']])
+            : context.tr('Временно нет')),
+        if (description.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(description),
+        ],
+        const SizedBox(height: 16),
+        Semantics(
+            liveRegion: true,
+            child: Text(context.tr('В корзине: {0}', [inCart]))),
+        if (remaining > 0)
+          Row(children: [
+            IconButton(
+              tooltip: context.tr('Уменьшить количество'),
+              onPressed: adding || amount <= 1
+                  ? null
+                  : () => setState(() => quantity = amount - 1),
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            Text("${context.tr('Количество')}: $amount"),
+            IconButton(
+              tooltip: context.tr('Увеличить количество'),
+              onPressed: adding || amount >= remaining
+                  ? null
+                  : () => setState(() => quantity = amount + 1),
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ]),
+        FilledButton(
+          onPressed: adding || remaining == 0
+              ? null
+              : () => addToCart(product, amount),
+          child: Text(context.tr('Добавить в корзину')),
+        ),
+        if (inCart > 0)
+          TextButton(
+            onPressed: adding ? null : widget.openCart,
+            child: Text(context.tr('Перейти в корзину')),
+          ),
+        if (characteristics.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(context.tr('Характеристики'),
+              style: theme.textTheme.titleMedium),
+          for (final entry in _characteristics.entries)
+            if (characteristics[entry.key] case final String value)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.tr(entry.value),
+                        style: theme.textTheme.labelLarge),
+                    Text(value),
+                  ],
+                ),
+              ),
+        ],
+      ],
+    );
+  }
+}

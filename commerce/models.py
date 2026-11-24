@@ -426,9 +426,12 @@ class WebsiteMenuItem(Identified):
 
 
 class CatalogTranslation(models.Model):
+    SOURCE = "source"
+    PRODUCT_LANGUAGES = [*ContentPage.Language.choices, (SOURCE, "Исходные характеристики")]
+
     product = models.ForeignKey(Product, on_delete=models.CASCADE, null=True, blank=True)
     category = models.CharField(max_length=120, blank=True)
-    language = models.CharField(max_length=2, choices=ContentPage.Language.choices)
+    language = models.CharField(max_length=6, choices=PRODUCT_LANGUAGES)
     draft = models.JSONField(default=dict, blank=True)
     published = models.JSONField(default=dict, blank=True)
     version = models.PositiveIntegerField(default=0)

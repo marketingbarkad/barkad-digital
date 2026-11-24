@@ -1,5 +1,5 @@
 {% extends "commerce/base.html" %}
-{% load retail_text %}
+{% load retail_text static %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block title %}{{ text.name }} · Barkad Digital{% endblock %}
 {% block metadata %}
@@ -16,6 +16,32 @@
     <p>{% retail 'Артикул' %} {{ product.sku }}</p>
     <p><strong>{{ price }}</strong> / {{ product.unit }}</p>
     <p>{% if available %}{% retail 'Доступно' %} {{ available }} {{ product.unit }}{% else %}{% retail 'Временно нет в наличии' %}{% endif %}</p>
+    <section id="product-cart" aria-label="{% retail 'Корзина' %}">
+      {% if cart_error %}<p role="alert">{{ cart_error }}</p>{% endif %}
+      <p role="status" id="product-cart-status">{% if can_favorite %}{% retail 'В корзине' %}: {{ cart_quantity }}{% endif %}</p>
+      {% if can_favorite or cart_remaining %}
+      <form method="post" id="product-cart-form"
+        {% if not can_favorite %}hidden data-guest="true" data-sku="{{ product.sku }}" data-name="{{ text.name }}"
+        data-stock="{{ available }}" data-in-cart="{% retail 'В корзине' %}"
+        data-stock-error="{% retail 'Недостаточно товара в наличии.' %}"
+        data-limit-error="{% retail 'Корзина вмещает до 50 позиций. Уберите часть товаров.' %}"
+        data-storage-error="{% retail 'Не удалось сохранить корзину в браузере.' %}"{% endif %}>
+        {% if can_favorite %}
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_to_cart">
+        <input type="hidden" name="cart_account" value="{{ request.user.pk }}">
+        <input type="hidden" name="cart_version" value="{{ cart_version }}">
+        {% endif %}
+        {% if cart_remaining or not can_favorite %}
+        <label>{% retail 'Количество' %}
+          <input name="quantity" required type="number" inputmode="numeric" min="1" max="{{ cart_remaining }}" step="1" value="1">
+        </label>
+        <button type="submit">{% retail 'Добавить в корзину' %}</button>
+        {% endif %}
+      </form>
+      {% endif %}
+      <a class="button" href="{% url 'storefront' %}#basket-title">{% retail 'Перейти в корзину' %}</a>
+    </section>
     <a class="button" href="{{ catalog_url }}">{% retail 'Открыть в каталоге' %}</a>
     {% if can_favorite %}
     <form method="post">
@@ -24,6 +50,17 @@
       {% else %}<button name="favorite" value="add">{% retail 'В избранное' %}</button>{% endif %}
     </form>
     {% endif %}
+    {% if characteristics %}
+    <section aria-labelledby="product-characteristics">
+      <h2 id="product-characteristics">{% retail 'Характеристики' %}</h2>
+      <dl class="product-characteristics">
+        {% for label, value in characteristics %}
+          <dt>{% retail label %}</dt><dd>{{ value|linebreaksbr }}</dd>
+        {% endfor %}
+      </dl>
+    </section>
+    {% endif %}
   </article>
 </main>
 {% endblock %}
+{% block scripts %}{% if not can_favorite and cart_remaining %}<script type="module" src="{% static 'commerce/product-cart.js' %}"></script>{% endif %}{% endblock %}

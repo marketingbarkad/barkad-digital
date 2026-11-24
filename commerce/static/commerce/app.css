@@ -53,6 +53,16 @@ button:disabled, button[aria-disabled="true"] { cursor: default; color: #624e49;
 .filters { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); align-items: end; }
 .filters button { min-height: 2.75rem; }
 .company-copy { max-width: 44rem; overflow-wrap: anywhere; }
+.product-characteristics { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); gap: .65rem 1rem; }
+.product-characteristics dt { font-weight: 650; }
+.product-characteristics dd { margin: 0; }
+@media (max-width: 400px) {
+  .product-characteristics { grid-template-columns: 1fr; gap: .25rem; }
+  .product-characteristics dd { margin-bottom: .65rem; }
+}
+#product-cart { margin-block: 1rem; }
+#product-cart form { margin-bottom: .65rem; }
+#product-cart input[type="number"] { max-width: 8rem; }
 .publication-image { display: block; max-width: 100%; height: auto; margin-bottom: 1rem; border-radius: .8rem; }
 textarea { width: 100%; display: block; resize: vertical; font: inherit; padding: .65rem; border: 1px solid #9f8983; border-radius: .5rem; }
 .check { display: flex; align-items: center; gap: .55rem; }

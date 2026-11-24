@@ -46,8 +46,12 @@ void main() {
           });
         case '/api/v1/cart':
           if (request.method == 'POST') {
-            expect(jsonDecode(request.body),
-                {'version': version, 'sku': 'TEST', 'action': 'add_product', 'delta': 1});
+            expect(jsonDecode(request.body), {
+              'version': version,
+              'sku': 'TEST',
+              'action': 'add_product',
+              'delta': 1
+            });
             quantity++;
             version++;
           }
@@ -76,9 +80,9 @@ void main() {
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.text('Себетте: 2'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Себет'));
+    final openCart = find.widgetWithText(TextButton, 'Себетке өтүү');
+    await tester.ensureVisible(openCart);
+    await tester.tap(openCart);
     await tester.pumpAndSettle();
     expect(find.textContaining('Саны: 2'), findsOneWidget);
     expect(quantity, 2);

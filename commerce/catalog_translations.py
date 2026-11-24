@@ -7,6 +7,17 @@ from .contracts import Problem, bad_input, identity, missing, natural, text_fiel
 from .models import CatalogTranslation, ContentPage, Product
 
 
+CHARACTERISTIC_FIELDS = {
+    "package": "Вес и фасовка",
+    "ingredients": "Состав",
+    "nutrition": "Пищевая ценность",
+    "storage": "Условия хранения",
+    "shelf_life": "Срок годности",
+    "preparation": "Способ приготовления",
+}
+CHARACTERISTIC_LIMIT = 1500
+
+
 def request_language(request):
     if "language" in request.GET:
         return content.query_code(request.GET, "language", ContentPage.Language.values)
@@ -26,8 +37,18 @@ def published_products(ids, language):
     if not language or not ids:
         return {}
     return dict(CatalogTranslation.objects.filter(
-        language=language, product_id__in=ids, published__name__isnull=False,
-    ).values_list("product_id", "published"))
+        language=language, product_id__in=ids,
+    ).exclude(published={}).values_list("product_id", "published"))
+
+
+def characteristics(product_id, language):
+    snapshots = dict(CatalogTranslation.objects.filter(
+        product_id=product_id, language__in=[CatalogTranslation.SOURCE, language],
+    ).values_list("language", "published"))
+    source = snapshots.get(CatalogTranslation.SOURCE, {})
+    translated = snapshots.get(language, {})
+    values = {key: translated.get(key) or source.get(key) for key in CHARACTERISTIC_FIELDS}
+    return {key: value for key, value in values.items() if value}
 
 
 def product_texts(products, language):
@@ -73,8 +94,9 @@ def source(data):
 def save(user, data):
     action = content.query_code(data, "action", ("draft", "publish", "withdraw"))
     content.require_permission(user, "change" if action == "draft" else "publish")
-    language = content.query_code(data, "language", ContentPage.Language.values)
     target = source(data)
+    languages = [code for code, _ in CatalogTranslation.PRODUCT_LANGUAGES] if target["product_id"] else ContentPage.Language.values
+    language = content.query_code(data, "language", languages)
     try:
         version = int(data["version"])
     except (KeyError, ValueError, TypeError):
@@ -84,9 +106,15 @@ def save(user, data):
     if row.version != version:
         raise Problem("version_conflict", "Обновите карточку и повторите действие.", 409, current_version=row.version)
     if action == "draft":
-        row.draft = {"name": text_field(data, "name", 180 if row.product_id else 120)}
+        row.draft = {}
+        if language != CatalogTranslation.SOURCE:
+            row.draft["name"] = text_field(data, "name", 180 if row.product_id else 120, required=not row.product_id)
         if row.product_id:
-            row.draft["description"] = text_field(data, "description", 4000, required=False)
+            if language != CatalogTranslation.SOURCE:
+                row.draft["description"] = text_field(data, "description", 4000, required=False)
+            row.draft.update({key: text_field(data, key, CHARACTERISTIC_LIMIT, required=False)
+                              for key in CHARACTERISTIC_FIELDS})
+        row.draft = {key: value for key, value in row.draft.items() if value}
     elif action == "publish":
         if not row.draft:
             raise Problem("draft_required", "Сначала сохраните черновик.", 409)
