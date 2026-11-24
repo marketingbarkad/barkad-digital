@@ -1,0 +1,44 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    # Указываем папку, где лежит файл pubspec.yaml вашего Flutter-проекта
+    defaults:
+      run:
+        working-directory: ./mobile
+
+    steps:
+      - name: Скачивание кода
+        uses: actions/checkout@v4
+
+      - name: Установка Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Установка Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Установка зависимостей
+        run: flutter pub get
+
+      - name: Сборка релизного APK
+        run: flutter build apk --release
+
+      - name: Сохранение APK в артефакты
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          # Не забудьте добавить имя папки в начало пути:
+          path: dist/mobile/build/app/outputs/flutter-apk/app-release.apk
