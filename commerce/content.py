@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from . import seo
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, text_field
 from .models import ContentImage, ContentPage, ContentRevision, ContentRoute, Product
 
@@ -42,7 +43,8 @@ def draft_view(page):
     draft = {field: getattr(page, field) for field in ("slug", "language", "kind", "title", "body",
                                                        "seo_description", "indexable", "version")} | {
         "id": str(page.pk), "image_id": str(page.image_id) if page.image_id else None,
-    }
+        "translation_of": str(page.translation_of_id) if page.translation_of_id else None,
+    } | page.seo_fields
     if page.kind == ContentPage.Kind.RECIPE:
         skus = {str(pk): sku for pk, sku in Product.objects.filter(pk__in=page.recipe_product_ids).values_list("pk", "sku")}
         draft["product_skus"] = " ".join(skus[pk] for pk in page.recipe_product_ids if pk in skus)
@@ -59,11 +61,27 @@ def product_ids_by_sku(data, field, *, required=True):
     return [str(products[sku].pk) for sku in skus]
 
 
-def slug_field(data):
-    slug = text_field(data, "slug", 80)
+def slug_field(data, field="slug"):
+    slug = text_field(data, field, 80)
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-        raise bad_input("slug")
+        raise bad_input(field)
     return slug
+
+
+def translation_source(data, language, kind, page_id):
+    target_id = data.get("translation_of")
+    if target_id in ("", None):
+        return None
+    if language != ContentPage.Language.KYRGYZ:
+        raise bad_input("translation_of")
+    source = ContentPage.objects.select_for_update().filter(
+        pk=identity(target_id), language=ContentPage.Language.RUSSIAN, kind=kind,
+    ).first()
+    if source is None:
+        raise bad_input("translation_of")
+    if ContentPage.objects.filter(translation_of=source).exclude(pk=page_id).exists():
+        raise Problem("translation_taken", "У этой страницы уже есть связанная кыргызская версия.", 409)
+    return source
 
 
 @transaction.atomic
@@ -88,7 +106,11 @@ def save_draft(user, data, page_id=None):
         if value not in ("", None) and asset is None:
             raise bad_input("image_id")
         fields["image"] = asset
+    if "translation_of" in data:
+        fields["translation_of"] = translation_source(data, language, kind, page_id)
+    meta_keys = ("seo_title", "og_title", "og_description")
     if page_id is None:
+        fields["seo_fields"] = seo.draft_meta(data, {}, fields=meta_keys)
         try:
             with transaction.atomic():
                 page = ContentPage.objects.create(slug=slug, language=language, kind=kind, indexable=indexable, **fields)
@@ -102,6 +124,7 @@ def save_draft(user, data, page_id=None):
     check_version(page, data)
     if (slug, language, kind) != (page.slug, page.language, page.kind):
         raise Problem("identity_fixed", "У существующей страницы закреплены адрес, язык и тип.", 409)
+    fields["seo_fields"] = seo.draft_meta(data, page.seo_fields, fields=meta_keys)
     for field, value in fields.items():
         setattr(page, field, value)
     page.indexable = indexable
@@ -160,7 +183,8 @@ def publish(user, page_id, data, *, withdraw=False):
     page.version += 1
     page.save(update_fields=("version", "updated_at"))
     snapshot = {key: getattr(page, key) for key in
-                ("title", "body", "seo_description", "indexable", "image_id", "recipe_product_ids")}
+                ("title", "body", "seo_description", "indexable", "image_id", "recipe_product_ids",
+                 "seo_fields", "translation_of_id")}
     release = ContentRevision.objects.create(
         page=page, actor=user, version=page.version, action=action, reason=reason,
         starts_at=starts_at, ends_at=ends_at, website="web" in channels, mobile="mobile" in channels, **snapshot,
@@ -195,3 +219,18 @@ def public_view(row):
             "title": row.title, "body": row.body, "seo_description": row.seo_description,
             "image_url": reverse("content_image", args=(row.image_id,)) if row.image_id else None,
             "image_alt": row.image.alt if row.image_id else None}
+
+
+def indexable_alternates(row):
+    if not row.indexable:
+        return {}
+    source_id = row.page_id if row.page.language == ContentPage.Language.RUSSIAN else row.translation_of_id
+    if not source_id:
+        return {}
+    public = public_queryset("web", indexable=True)
+    kyrgyz = public.filter(translation_of_id=source_id, page__language=ContentPage.Language.KYRGYZ,
+                           page__kind=row.page.kind).order_by("-starts_at", "-created_at", "-pk").first()
+    if kyrgyz is None or (row.page.language == ContentPage.Language.KYRGYZ and kyrgyz.pk != row.pk):
+        return {}
+    russian = row if row.page.language == ContentPage.Language.RUSSIAN else public.filter(page_id=source_id).first()
+    return {"ru": seo.page_path(russian), "ky": seo.page_path(kyrgyz)} if russian else {}

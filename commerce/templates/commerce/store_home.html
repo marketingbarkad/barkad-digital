@@ -1,5 +1,5 @@
 {% load retail_text static %}
-{% if buyer_phone %}
+{% if buyer_phone and not category_landing %}
 <form class="store-languages" method="post" action="{% url 'buyer_account' %}" aria-label="{% retail 'Язык сайта' %}">
   {% csrf_token %}
   <input type="hidden" name="flow" value="language">
@@ -41,7 +41,7 @@
     {% endif %}
   </div>
 </section>
-{% else %}<h1 class="store-browse-title">{% retail 'Каталог Barkad' %}</h1>{% endif %}
+{% else %}<h1 class="store-browse-title">{% if category_landing %}{{ category_label }}{% else %}{% retail 'Каталог Barkad' %}{% endif %}</h1>{% endif %}
 
 {% if categories %}
 <section class="store-categories" aria-labelledby="category-title">

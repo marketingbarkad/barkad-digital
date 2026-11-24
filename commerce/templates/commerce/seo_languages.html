@@ -1,0 +1,8 @@
+{% load retail_text %}
+{% if seo.alternates %}
+<nav class="store-languages" aria-label="{% retail 'Язык сайта' %}">
+  {% for code, link in seo.alternates %}
+  <a href="{{ link }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{% if code == 'ru' %}Русский{% else %}Кыргызча{% endif %}</a>
+  {% endfor %}
+</nav>
+{% endif %}

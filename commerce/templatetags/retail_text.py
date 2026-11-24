@@ -1,4 +1,6 @@
 from django import template
+from django.utils.html import json_script
+from django.utils.safestring import mark_safe
 
 from commerce import retail_ui
 
@@ -17,3 +19,8 @@ def retail_state(context, state, kind="order"):
         return state
     states = retail_ui.CLAIM_STATES if kind == "claim" else retail_ui.ORDER_STATES
     return retail(context, states.get(state, "Статус обновляется"))
+
+
+@register.simple_tag
+def json_ld(value):
+    return mark_safe(json_script(value).replace('type="application/json"', 'type="application/ld+json"', 1))

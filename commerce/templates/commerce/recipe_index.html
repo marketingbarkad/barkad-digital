@@ -1,6 +1,7 @@
 {% extends "commerce/base.html" %}
 {% load retail_text %}
 {% block title %}{% retail 'Рецепты' %} · Barkad Digital{% endblock %}
+{% block metadata %}{% include "commerce/seo_head.html" %}{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">

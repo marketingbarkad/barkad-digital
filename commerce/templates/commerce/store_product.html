@@ -2,10 +2,10 @@
 <article class="product">
   {% url 'product_page' item.id as product_url %}
   {% if item.image %}
-  <a class="product-photo" href="{{ product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}" tabindex="-1"><img class="product-image" src="{{ item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy"></a>
+  <a class="product-photo" href="{{ item.web_path|default:product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}" tabindex="-1"><img class="product-image" src="{{ item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy"></a>
   {% endif %}
   <p class="category">{{ item.category_label|default:item.category }}</p>
-  <h3><a href="{{ product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}">{{ item.name }}</a></h3>
+  <h3><a href="{{ item.web_path|default:product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}">{{ item.name }}</a></h3>
   {% if item.description and not compact %}<p class="product-description">{{ item.description }}</p>{% endif %}
   <p class="product-price"><strong><span data-minor="{{ item.unit_price_minor|unlocalize }}"></span></strong> <span>/ {{ item.unit }}</span></p>
   {% if past_purchase and item.previous_unit_price_minor != item.unit_price_minor %}

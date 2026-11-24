@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from django.db.models.fields.json import KeyTextTransform
 
-from . import content
+from . import catalog_seo, content
 from .contracts import Problem, bad_input, identity, missing, natural, text_field
 from .models import CatalogTranslation, ContentPage, Product
 
@@ -106,9 +106,11 @@ def save(user, data):
     if row.version != version:
         raise Problem("version_conflict", "Обновите карточку и повторите действие.", 409, current_version=row.version)
     if action == "draft":
+        previous = row.draft
         row.draft = {}
         if language != CatalogTranslation.SOURCE:
             row.draft["name"] = text_field(data, "name", 180 if row.product_id else 120, required=not row.product_id)
+            row.draft.update(catalog_seo.draft_meta(data, previous))
         if row.product_id:
             if language != CatalogTranslation.SOURCE:
                 row.draft["description"] = text_field(data, "description", 4000, required=False)
@@ -119,6 +121,9 @@ def save(user, data):
         if not row.draft:
             raise Problem("draft_required", "Сначала сохраните черновик.", 409)
         row.published = row.draft.copy()
+        if language != CatalogTranslation.SOURCE:
+            catalog_seo.reserve_path(row, user, row.published)
+            row.draft = row.published.copy()
     else:
         if not row.published:
             raise Problem("not_published", "Перевод ещё не опубликован.", 409)

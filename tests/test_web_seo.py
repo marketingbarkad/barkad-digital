@@ -55,7 +55,7 @@ class WebSeoTests(TestCase):
 
     def structured(self, page):
         html = page.content.decode()
-        match = re.search(r'<script type="application/ld+json">(.*?)</script>', html, re.S)
+        match = re.search(r'<script type="application/ld[+]json">(.*?)</script>', html, re.S)
         self.assertIsNotNone(match)
         return json.loads(match[1])
 
@@ -100,7 +100,7 @@ class WebSeoTests(TestCase):
         self.publish(self.draft("ky", category=True, name="Тоңдурулган азыктар", seo_slug="tongdurulgan"))
         page = Client().get(ru_path)
         self.assert_head(page, ru_path, "ky", ky_path)
-        self.assertContains(page, "<h1>Замороженные продукты</h1>")
+        self.assertContains(page, '<h1 class="store-browse-title">Замороженные продукты</h1>')
         self.assertContains(page, self.product.sku)
         self.assertNotContains(page, self.other.sku)
         self.assertContains(Client().get("/"), ru_path)

@@ -1,0 +1,12 @@
+{% load retail_text %}
+<link rel="canonical" href="{{ seo.canonical }}">
+{% if not seo.indexable %}<meta name="robots" content="noindex,follow">{% endif %}
+{% for code, link in seo.alternates %}
+<link rel="alternate" hreflang="{{ code }}" href="{{ link }}">
+{% endfor %}
+{% if seo.description %}<meta name="description" content="{{ seo.description }}">{% endif %}
+<meta property="og:title" content="{{ seo.og_title }}">
+<meta property="og:url" content="{{ seo.canonical }}">
+{% if seo.og_description %}<meta property="og:description" content="{{ seo.og_description }}">{% endif %}
+{% if seo.image %}<meta property="og:image" content="{{ seo.image }}">{% endif %}
+{% if seo.structured %}{% json_ld seo.structured %}{% endif %}

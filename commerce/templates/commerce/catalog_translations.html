@@ -41,6 +41,16 @@
       {% if filters.kind == 'product' %}
       <label>Перевод описания <textarea name="description" rows="5" maxlength="4000"{% if not can_edit %} readonly{% endif %}>{{ draft.description }}</textarea></label>
       {% endif %}
+      <fieldset>
+        <legend>Поисковая индексация и предпросмотр ссылки</legend>
+        <input type="hidden" name="seo_settings" value="1">
+        <label>Адрес <input name="seo_slug" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*"
+          value="{{ draft.seo_slug|default:'' }}"{% if not can_edit %} readonly{% endif %}></label>
+        {% include "commerce/seo_fields.html" %}
+        <label>SEO-описание <textarea name="seo_description" maxlength="300" rows="2"{% if not can_edit %} readonly{% endif %}>{{ draft.seo_description|default:'' }}</textarea></label>
+        <label class="check"><input type="checkbox" name="seo_noindex"{% if draft.seo_noindex %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> Закрыть от индексации</label>
+        {% if row.published.seo_slug %}<small>Опубликованный адрес · {{ row.published.seo_slug }}</small>{% endif %}
+      </fieldset>
       {% endif %}
       {% if filters.kind == 'product' %}
       <fieldset>
@@ -63,6 +73,7 @@
         · {{ entry.actor }} ·
         {% if entry.action == 'draft' %}Черновик{% elif entry.action == 'publish' %}Публикация{% else %}Снятие с публикации{% endif %}
         · {{ entry.draft.name }}
+        {% if entry.published.seo_slug %} · адрес {{ entry.published.seo_slug }}{% endif %}
         {% if entry.draft.description %}<details><summary>Описание</summary>{{ entry.draft.description|linebreaks }}</details>{% endif %}
         {% if filters.kind == 'product' %}
         <details><summary>Характеристики версии</summary>

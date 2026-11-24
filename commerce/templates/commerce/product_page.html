@@ -1,13 +1,11 @@
 {% extends "commerce/base.html" %}
 {% load retail_text static %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
-{% block title %}{{ text.name }} · Barkad Digital{% endblock %}
-{% block metadata %}
-<link rel="canonical" href="{{ canonical }}">
-<meta name="description" content="{{ text.description|default:text.name|truncatechars:155 }}">
-{% endblock %}
+{% block title %}{{ seo.title }}{% endblock %}
+{% block metadata %}{% include "commerce/seo_head.html" %}{% endblock %}
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">
+  {% include "commerce/seo_languages.html" %}
   <p class="category">{{ text.category_label }}</p>
   <h1>{{ text.name }}</h1>
   <article class="work-item company-copy">

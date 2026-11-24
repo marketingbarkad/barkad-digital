@@ -1,0 +1,3 @@
+<label>SEO-заголовок <input name="seo_title" maxlength="160" value="{{ draft.seo_title|default:'' }}"{% if not can_edit %} readonly{% endif %}></label>
+<label>Заголовок для соцсетей <input name="og_title" maxlength="160" value="{{ draft.og_title|default:'' }}"{% if not can_edit %} readonly{% endif %}></label>
+<label>Описание для соцсетей <textarea name="og_description" maxlength="300" rows="2"{% if not can_edit %} readonly{% endif %}>{{ draft.og_description|default:'' }}</textarea></label>

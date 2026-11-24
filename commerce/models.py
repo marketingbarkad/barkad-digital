@@ -415,6 +415,9 @@ class ContentPage(Identified):
     title = models.CharField(max_length=160)
     body = models.TextField()
     seo_description = models.CharField(max_length=300, blank=True)
+    seo_fields = models.JSONField(default=dict, blank=True)
+    translation_of = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT,
+                                          related_name="kyrgyz_translation")
     recipe_product_ids = models.JSONField(default=list, blank=True)
     indexable = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
@@ -498,6 +501,18 @@ class CatalogTranslationRevision(models.Model):
         ]
 
 
+class CatalogPath(models.Model):
+    translation = models.ForeignKey(CatalogTranslation, related_name="paths", on_delete=models.PROTECT)
+    language = models.CharField(max_length=2, choices=ContentPage.Language.choices)
+    kind = models.CharField(max_length=8, choices=(("product", "Товар"), ("category", "Категория")))
+    slug = models.SlugField(max_length=80)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["language", "kind", "slug"], name="unique_catalog_seo_path")]
+
+
 class HomeBlock(Identified):
     class Kind(models.TextChoices):
         BANNER = "banner", "Баннер"
@@ -548,6 +563,9 @@ class ContentRevision(Identified):
     title = models.CharField(max_length=160)
     body = models.TextField()
     seo_description = models.CharField(max_length=300, blank=True)
+    seo_fields = models.JSONField(default=dict, blank=True)
+    translation_of = models.ForeignKey(ContentPage, null=True, blank=True, on_delete=models.PROTECT,
+                                       related_name="localized_publications")
     recipe_product_ids = models.JSONField(default=list, blank=True)
     indexable = models.BooleanField(default=True)
     starts_at = models.DateTimeField()

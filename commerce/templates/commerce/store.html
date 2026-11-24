@@ -1,13 +1,15 @@
 {% extends "commerce/base.html" %}
 {% load retail_text static l10n %}
+{% block title %}{{ seo.title|default:"Barkad Digital" }}{% endblock %}
+{% block metadata %}{% if seo %}{% include "commerce/seo_head.html" %}{% endif %}{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="storefront" %}{% endblock %}
 {% block content %}
 <main class="bound" id="storefront" tabindex="-1" data-buyer-phone="{{ buyer_phone }}"{% if buyer_phone %} data-cart-account="{{ request.user.pk|unlocalize }}"{% endif %}{% if just_signed_in %} data-just-signed-in{% endif %}>
   {% include "commerce/store_home.html" %}
   <div class="store-layout">
     <section id="catalog" tabindex="-1" aria-labelledby="catalog-title">
-      <h2 id="catalog-title">{% if category %}{{ category_label }}{% else %}{% retail 'Каталог' %}{% endif %}</h2>
-      <form class="search" role="search" method="get" action="{% url 'storefront' %}#catalog">
+      <h2 id="catalog-title">{% if category_landing %}{% retail 'Товары' %}{% elif category %}{{ category_label }}{% else %}{% retail 'Каталог' %}{% endif %}</h2>
+      <form class="search" role="search" method="get" action="{{ catalog_action }}#catalog">
         <input type="hidden" name="language" value="{{ language }}">
         {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
         <label for="search">{% retail 'Название или артикул' %}</label>

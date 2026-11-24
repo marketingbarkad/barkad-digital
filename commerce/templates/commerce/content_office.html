@@ -37,6 +37,16 @@
         <small>До 12 артикулов через пробел или с новой строки. Порядок сохранится при публикации рецепта.</small>
         {% endif %}
         <label>SEO-описание <input name="seo_description" value="{{ draft.seo_description }}" maxlength="300"></label>
+        <fieldset>
+          <legend>Поисковая индексация и предпросмотр ссылки</legend>
+          {% include "commerce/seo_fields.html" %}
+          {% if not selected or selected.language == 'ky' %}
+          <label>Русская версия для кыргызской страницы <select name="translation_of">
+            <option value="">Без связанной версии</option>
+            {% for option in translation_sources %}<option value="{{ option.pk }}"{% if draft.translation_of == option.pk|stringformat:"s" %} selected{% endif %}>{{ option.title }} · {{ option.get_kind_display }}</option>{% endfor %}
+          </select></label>
+          {% endif %}
+        </fieldset>
         <label>Иллюстрация <select name="image_id"><option value="">Без иллюстрации</option>
           {% for item in assets %}<option value="{{ item.pk }}" {% if item.pk|stringformat:"s" == selected_image_id %}selected{% endif %}>{{ item.alt }}</option>{% endfor %}
         </select></label>

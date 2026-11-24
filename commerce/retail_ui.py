@@ -4,6 +4,7 @@ SESSION_LANGUAGE = "retail_language"
 BROWSER_ROUTES = {"storefront", "product_page", "buyer_account", "buyer_order"}
 
 KY_MESSAGES = {
+    "Товары": "Товарлар",
     "Рецепты": "Рецепттер",
     "Все рецепты": "Бардык рецепттер",
     "Товары для рецепта": "Рецепт үчүн товарлар",
