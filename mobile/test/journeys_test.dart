@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:barkad_digital/api.dart';
 import 'package:barkad_digital/main.dart';
+import 'package:barkad_digital/order_support.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,42 @@ const item = {
 };
 
 void main() {
+  testWidgets('claim photos use the current account for listing and viewing',
+      (tester) async {
+    final paths = <String>[];
+    final api = fakeApi((request) async {
+      expect(request.headers['Authorization'], 'Bearer buyer-session');
+      paths.add(request.url.path);
+      if (request.url.path.endsWith('/file')) {
+        return http.Response.bytes(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=',
+          ),
+          200,
+          headers: {'content-type': 'image/png'},
+        );
+      }
+      return respond({'items': [{'id': 'photo-one'}]});
+    })..token = 'buyer-session';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: OrderSupport(api: api, orderId: 'order-one', order: const {
+          'lines': [],
+          'claim_photo_cases': [{'id': 'claim-one', 'sku': 'TEST'}],
+        }),
+      ),
+    ));
+    await tester.tap(find.text('Фото претензии · TEST'));
+    await tester.pumpAndSettle();
+    expect(find.text('Добавить фото'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(paths, [
+      '/api/v1/claims/claim-one/photos',
+      '/api/v1/claims/claim-one/photos/photo-one/file',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('OTP buyer quotes, confirms and opens order history',
       (tester) async {
     final store = MemorySession();
