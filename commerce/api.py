@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, catalog_browse, catalog_translations, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
-    operations, order_corrections, partner_finance, partners, pricing, redelivery, referrals, refunds, reporting, sales,
+    operations, order_corrections, partner_finance, partners, pricing, product_reviews, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     stock_monitor,
     word_campaign,
@@ -284,7 +284,29 @@ def product_detail(request, user, data, product_id):
     product = Product.objects.filter(pk=product_id, active=True).select_related("image").defer("image__body").first()
     if product is None:
         raise missing()
-    return sales.product_detail(product, catalog_translations.request_language(request))
+    detail = sales.product_detail(product, catalog_translations.request_language(request))
+    return detail | {"reviews": product_reviews.snapshot(product_id, user)}
+
+
+@api("GET", public=True)
+def list_product_reviews(request, user, data, product_id):
+    if not Product.objects.filter(pk=product_id, active=True).exists():
+        raise missing()
+    offset, limit = paging(request)
+    return product_reviews.snapshot(product_id, user, offset=offset, limit=limit)
+
+
+@api("POST")
+def submit_product_review(request, user, data, product_id):
+    if not Product.objects.filter(pk=product_id, active=True).exists():
+        raise missing()
+    return product_reviews.submit(user, product_id, data)
+
+
+@csrf_exempt
+def product_review_collection(request, product_id):
+    endpoint = submit_product_review if request.method == "POST" else list_product_reviews
+    return endpoint(request, product_id)
 
 
 def check_cart_account(request, user):

@@ -1,0 +1,41 @@
+{% extends "commerce/base.html" %}
+{% block title %}Отзывы о товарах · Back Office{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'content_office' %}">Контент и сайт</a></p>
+  <h1>Отзывы о товарах</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="get" class="filters">
+    <label>Статус <select name="state">
+      {% for code, label in states %}<option value="{{ code }}"{% if code == state %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Товар или артикул <input name="q" maxlength="100" value="{{ search }}"></label>
+    <button>Найти</button>
+  </form>
+  {% for row in reviews %}
+    <article class="work-item company-copy">
+      <h2>{{ row.product.name }} · {{ row.product.sku }}</h2>
+      <p><strong>{{ row.rating }} / 5</strong> · {{ row.get_status_display }}</p>
+      {% if row.text %}<p>{{ row.text|linebreaksbr }}</p>{% endif %}
+      <p>Подтверждённый заказ {{ row.order_line.order_id }} · {{ row.updated_at|date:"d.m.Y H:i" }}</p>
+      {% if row.moderator %}<p>Модератор {{ row.moderator }} · {{ row.moderated_at|date:"d.m.Y H:i" }}</p>{% endif %}
+      {% if row.reason %}<p>{{ row.reason }}</p>{% endif %}
+      {% if row.status != 'rejected' %}
+        <form method="post" action="?{{ query }}&amp;page={{ reviews.number }}">
+          {% csrf_token %}
+          <input type="hidden" name="review_id" value="{{ row.pk }}">
+          <input type="hidden" name="version" value="{{ row.version|stringformat:'d' }}">
+          <label>Причина отклонения, видна покупателю <textarea name="reason" maxlength="400" rows="2"></textarea></label>
+          {% if row.status == 'pending' %}<button name="action" value="publish">Опубликовать</button>{% endif %}
+          <button name="action" value="reject">{% if row.status == 'published' %}Снять с публикации{% else %}Отклонить{% endif %}</button>
+        </form>
+      {% endif %}
+    </article>
+  {% empty %}<p>Отзывов по этим условиям нет.</p>{% endfor %}
+  <nav aria-label="Страницы реестра">
+    {% if reviews.has_previous %}<a href="?{{ query }}&amp;page={{ reviews.previous_page_number }}">Назад</a>{% endif %}
+    {% if reviews.has_next %}<a href="?{{ query }}&amp;page={{ reviews.next_page_number }}">Дальше</a>{% endif %}
+  </nav>
+</main>
+{% endblock %}

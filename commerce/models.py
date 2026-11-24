@@ -138,6 +138,34 @@ class OrderLine(models.Model):
         indexes = [models.Index(fields=["product", "held"])]
 
 
+class ProductReview(Identified):
+    class Status(models.TextChoices):
+        PENDING = "pending", "На модерации"
+        PUBLISHED = "published", "Опубликован"
+        REJECTED = "rejected", "Отклонён"
+
+    product = models.ForeignKey(Product, related_name="reviews", on_delete=models.PROTECT)
+    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    order_line = models.ForeignKey(OrderLine, on_delete=models.PROTECT)
+    rating = models.PositiveSmallIntegerField()
+    text = models.TextField(max_length=1000, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    moderator = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="moderated_product_reviews",
+                                  null=True, blank=True, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=400, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    moderated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["product", "buyer"], name="one_review_per_product_buyer"),
+            models.CheckConstraint(condition=models.Q(rating__range=(1, 5)), name="product_review_rating_1_to_5"),
+        ]
+        indexes = [models.Index(fields=["product", "status", "-moderated_at"])]
+
+
 class Picking(Identified):
     order = models.OneToOneField(Order, related_name="picking", on_delete=models.PROTECT)
     status = models.CharField(max_length=24, default="pending")

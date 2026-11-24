@@ -56,6 +56,9 @@ button:disabled, button[aria-disabled="true"] { cursor: default; color: #624e49;
 .product-characteristics { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); gap: .65rem 1rem; }
 .product-characteristics dt { font-weight: 650; }
 .product-characteristics dd { margin: 0; }
+.product-reviews-list { list-style: none; margin: 1rem 0; padding: 0; }
+.product-reviews-list li { border-top: 1px solid var(--line); padding: .75rem 0; }
+.product-reviews-list p { margin-block: .35rem 0; }
 .catalog-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; margin-top: .75rem; }
 .catalog-filters > label { min-width: 0; }
 .catalog-filters select { max-width: 100%; }

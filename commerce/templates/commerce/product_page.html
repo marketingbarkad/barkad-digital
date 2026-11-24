@@ -69,6 +69,7 @@
     </section>
     {% endif %}
   </article>
+  {% include "commerce/product_reviews.html" %}
 </main>
 {% endblock %}
 {% block scripts %}{% if not can_favorite and cart_remaining %}<script type="module" src="{% static 'commerce/product-cart.js' %}"></script>{% endif %}{% endblock %}

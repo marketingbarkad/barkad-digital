@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'buyer_home.dart';
 import 'cart_storage.dart';
+import 'product_reviews.dart';
 import 'retail_strings.dart';
 
 const _characteristics = {
@@ -177,6 +178,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 child: Text(item['name'] as String),
               ),
             ),
+        ],
+        if (product['reviews'] case final Json reviews) ...[
+          const SizedBox(height: 16),
+          ProductReviews(
+              api: widget.api, productId: widget.productId, initial: reviews),
         ],
       ],
     );

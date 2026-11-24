@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 
 from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, staff_web, web
-from commerce import catalog_translation_web, delivery_zone_web, homepage, integration_settings, marketing_web, navigation, referral_web, word_campaign_web
+from commerce import catalog_translation_web, delivery_zone_web, homepage, integration_settings, marketing_web, navigation, product_review_web, referral_web, word_campaign_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -20,6 +20,7 @@ urlpatterns = [
     path("office/content/navigation/", navigation.office, name="website_navigation"),
     path("office/content/home/", homepage.office, name="homepage_office"),
     path("office/content/catalog-translations/", catalog_translation_web.office, name="catalog_translations"),
+    path("office/content/reviews/", product_review_web.office, name="review_office"),
     path("office/partners/", business_web.office, name="partner_office"),
     path("office/returns/", operations_web.returns, name="return_office"),
     path("office/picking/", dispatch_web.picking, name="picking_office"),
@@ -82,6 +83,7 @@ urlpatterns = [
     path("api/v1/me/favorites", api.favorite_collection),
     path("api/v1/catalog/products", api.catalog),
     path("api/v1/catalog/products/<uuid:product_id>", api.product_detail),
+    path("api/v1/catalog/products/<uuid:product_id>/reviews", api.product_review_collection),
     path("api/v1/cart", api.cart_collection),
     path("api/v1/cart/quote", api.quote),
     path("api/v1/checkout/capabilities", api.checkout_capabilities),

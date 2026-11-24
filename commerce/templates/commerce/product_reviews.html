@@ -1,0 +1,50 @@
+{% load retail_text %}
+<section class="work-item company-copy" id="product-reviews" aria-labelledby="product-review-title">
+  <h2 id="product-review-title">{% retail 'Оценки и отзывы' %}</h2>
+  {% if reviews.count %}
+    <p><strong>{% retail 'Средняя оценка' %}: {{ reviews.average|floatformat:1 }} / 5</strong> · {% retail 'Оценок' %}: {{ reviews.count }}</p>
+  {% else %}
+    <p>{% retail 'Пока нет опубликованных отзывов.' %}</p>
+  {% endif %}
+  {% if reviews.own.status == 'pending' %}
+    <p role="status">{% retail 'Отзыв на модерации' %}</p>
+  {% elif reviews.own.status == 'published' %}
+    <p role="status">{% retail 'Ваш отзыв опубликован' %}</p>
+  {% elif reviews.own.status == 'rejected' %}
+    <p role="status">{% retail 'Отзыв отклонён' %}. {{ reviews.own.reason }}</p>
+  {% endif %}
+  {% if review_error %}<p role="alert">{{ review_error }}</p>{% endif %}
+  {% if reviews.can_submit %}
+    <form method="post" id="product-review-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="review">
+      <label>{% retail 'Оценка' %}
+        <select name="rating" required>
+          <option value="">{% retail 'Выберите оценку' %}</option>
+          {% for rating in '12345' %}
+            <option value="{{ rating }}"{% if review_draft.rating|stringformat:"s" == rating %} selected{% endif %}>{{ rating }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{% retail 'Текст отзыва' %} <textarea name="text" maxlength="1000" rows="4">{{ review_draft.text|default:'' }}</textarea></label>
+      <button>{% retail 'Отправить отзыв' %}</button>
+    </form>
+  {% elif not reviews.own %}
+    <p>{% retail 'Оставить отзыв можно после доставки заказа с этим товаром.' %}</p>
+  {% endif %}
+  {% if reviews.items %}
+    <ul class="product-reviews-list">
+      {% for item in reviews.items %}
+        <li><strong>{{ item.rating }} / 5</strong> · {% retail 'Подтверждённая покупка' %}
+          {% if item.text %}<p>{{ item.text|linebreaksbr }}</p>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if review_prev or review_next %}
+    <nav aria-label="{% retail 'Страницы отзывов' %}">
+      {% if review_prev %}<a href="{{ review_prev }}">{% retail 'Предыдущие отзывы' %}</a>{% endif %}
+      {% if review_next %}<a href="{{ review_next }}">{% retail 'Следующие отзывы' %}</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>

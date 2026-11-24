@@ -4,7 +4,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Контент и сайт</h1>
-  {% if can_publish %}<p><a href="{% url 'homepage_office' %}">Главные экраны</a> · <a href="{% url 'website_navigation' %}">Меню сайта</a></p>{% endif %}
+  {% if can_publish %}<p><a href="{% url 'homepage_office' %}">Главные экраны</a> · <a href="{% url 'website_navigation' %}">Меню сайта</a> · <a href="{% url 'review_office' %}">Отзывы о товарах</a></p>{% endif %}
   <p><a href="{% url 'catalog_translations' %}">Переводы каталога</a></p>
   {% if errors %}<p role="alert">{{ errors }}</p>{% endif %}
   {% if dependencies %}<ul>{% for link in dependencies %}<li>{{ link }}</li>{% endfor %}</ul>{% endif %}

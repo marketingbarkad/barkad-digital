@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, catalog_browse, catalog_translations, content, homepage, media, reporting, retail_ui, shared_cart, word_campaign
+from . import account, catalog_browse, catalog_translations, content, homepage, media, product_review_web, product_reviews, reporting, retail_ui, shared_cart, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
@@ -173,7 +173,7 @@ def product_page(request, product_id):
             pass
     path = reverse("product_page", args=(product.pk,))
     card_url = path + ("?" + catalog_query if catalog_query else "")
-    error = None
+    error, review_error = None, None
     if request.method == "POST":
         if request.POST.get("action") == "add_to_cart":
             try:
@@ -190,6 +190,15 @@ def product_page(request, product_id):
                 return redirect(card_url + "#product-cart")
             except Problem as problem:
                 error = problem
+        elif request.POST.get("action") == "review":
+            try:
+                product_reviews.submit(request.user, product.pk, {
+                    "rating": product_review_web.form_integer(request.POST, "rating"),
+                    "text": request.POST.get("text", ""),
+                })
+                return redirect(card_url + "#product-reviews")
+            except Problem as problem:
+                review_error = problem
         else:
             mode = request.POST.get("favorite")
             if mode not in {"add", "remove"}:
@@ -200,6 +209,12 @@ def product_page(request, product_id):
     whole, fraction = divmod(detail["unit_price_minor"], 100)
     cart = shared_cart.current(request.user) if buyer else None
     quantity = cart.quantities.get(product.sku, 0) if cart else 0
+    try:
+        review_offset = min(50000, max(0, int(request.GET.get("reviews_offset", "0"))))
+    except ValueError:
+        review_offset = 0
+    reviews = product_reviews.snapshot(product.pk, request.user if buyer else None, offset=review_offset)
+    review_link = card_url + ("&" if catalog_query else "?") + "reviews_offset="
     return render(request, "commerce/product_page.html", {
         "language": language, "retail_ui": True, "text": detail,
         "can_favorite": buyer, "favorite": buyer and Favorite.objects.filter(user=request.user, product=product).exists(),
@@ -214,7 +229,12 @@ def product_page(request, product_id):
         "canonical": request.build_absolute_uri(path),
         "catalog_url": catalog_link(return_filters), "catalog_query": catalog_query,
         "related_products": detail["related_products"],
-    }, status=error.status if error else 200)
+        "reviews": reviews,
+        "review_error": retail_ui.error_text(language, str(review_error)) if review_error else "",
+        "review_draft": request.POST if review_error else reviews["own"],
+        "review_prev": f"{review_link}{max(0, review_offset - product_reviews.PAGE_SIZE)}#product-reviews" if review_offset else "",
+        "review_next": f"{review_link}{reviews['next_offset']}#product-reviews" if reviews["next_offset"] else "",
+    }, status=(error or review_error).status if (error or review_error) else 200)
 
 
 @never_cache
