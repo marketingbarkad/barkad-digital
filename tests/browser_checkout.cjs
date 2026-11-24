@@ -36,7 +36,7 @@ async function run() {
     await status.filter({ hasText: 'Телефон подтверждён' }).waitFor();
     await page.reload();
     await savedItem.waitFor({ timeout: 4000 });
-    const endpoint = base + '/api/v1/cart';
+    const endpoint = base + '/api/v1/cart?language=ru';
     const saved = await (await page.request.get(endpoint)).json();
     assert.deepEqual(saved.lines, [{ sku: await add.getAttribute('data-sku'), name, quantity: 1 }]);
     const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'csrftoken').value;
