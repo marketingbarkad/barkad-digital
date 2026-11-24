@@ -9,7 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, item, respond, retail;
 
 void main() {
-  testWidgets('home recommendation adds through the shared cart', (tester) async {
+  testWidgets('home recommendation adds through the shared cart',
+      (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 1000);
@@ -22,9 +23,15 @@ void main() {
           return respond({...retail, 'account_id': 42, 'cart_sync': true});
         case '/api/v1/content/home':
           return respond({
-            'categories': [], 'blocks': [],
+            'categories': [],
+            'blocks': [],
             'recommendations': [
-              {...item, 'name': 'Тыквенные манты', 'sku': 'REC-M', 'unit_price_minor': 32900}
+              {
+                ...item,
+                'name': 'Тыквенные манты',
+                'sku': 'REC-M',
+                'unit_price_minor': 32900
+              }
             ]
           });
         case '/api/v1/catalog/products':
@@ -32,14 +39,19 @@ void main() {
         case '/api/v1/cart':
           if (request.method == 'POST') {
             expect(jsonDecode(request.body), {
-              'action': 'add_product', 'sku': 'REC-M', 'version': quantity,
-              'delta': 1, 'expected_unit_price_minor': 32900
+              'action': 'add_product',
+              'sku': 'REC-M',
+              'version': quantity,
+              'delta': 1,
+              'expected_unit_price_minor': 32900
             });
             quantity++;
           }
           return respond({
             'version': quantity,
-            'lines': [{'sku': 'REC-M', 'name': 'Тыквенные манты', 'quantity': quantity}]
+            'lines': [
+              {'sku': 'REC-M', 'name': 'Тыквенные манты', 'quantity': quantity}
+            ]
           });
         default:
           throw StateError('Unexpected: ${request.url}');
@@ -50,7 +62,8 @@ void main() {
     await tester.pumpAndSettle();
     final block = find.byKey(const Key('recommendations'));
     expect(block, findsOneWidget);
-    final plus = find.descendant(of: block, matching: find.byTooltip('Добавить в корзину'));
+    final plus = find.descendant(
+        of: block, matching: find.byTooltip('Добавить в корзину'));
     await tester.ensureVisible(plus);
     await tester.tap(plus);
     await tester.pumpAndSettle();

@@ -14,7 +14,7 @@ from . import account, catalog_browse, catalog_seo, catalog_translations, conten
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
-from .sales import buy_again, catalog, product_detail, repeat_order
+from .sales import buy_again, catalog, product_detail, recommendations, repeat_order
 
 
 def catalog_parameters(data):
@@ -111,7 +111,9 @@ def storefront(request, category_landing=None):
         seo_meta = seo.metadata(request, category_path or reverse("storefront"), title=category_label or "Barkad Digital",
                                 indexable=False)
     buy_again_items = buy_again(request.user, language) if buyer and not browse else []
-    all_items = [*result["items"], *buy_again_items, *(item for block in blocks for item in block.get("products", []))]
+    recommended = recommendations(request.user if buyer else None, language) if not browse else []
+    all_items = [*result["items"], *buy_again_items, *recommended,
+                 *(item for block in blocks for item in block.get("products", []))]
     paths = catalog_seo.product_links({item["id"] for item in all_items if "id" in item}, language)
     for item in all_items:
         item["web_path"] = paths.get(item.get("id"))
@@ -132,6 +134,7 @@ def storefront(request, category_landing=None):
         "catalog_next": catalog_link(page_filters | {"offset": next_offset}, path=category_path if category_landing else None) if next_offset and next_offset <= 50000 else "",
         "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
         "buy_again": buy_again_items,
+        "recommendations": recommended,
         "browse": browse,
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer else "",
         "buyer_addresses": account.address_queryset(request.user) if buyer else [],

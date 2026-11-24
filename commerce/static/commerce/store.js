@@ -9,7 +9,6 @@ const codeForm = document.querySelector('#code-form');
 const code = document.querySelector('#code');
 const orderForm = document.querySelector('#order-form');
 const status = document.querySelector('#status');
-const buyAgainStatus = document.querySelector('#buy-again-status');
 const confirm = document.querySelector('#confirm');
 const address = document.querySelector('#address');
 const storefront = document.querySelector('#storefront');
@@ -255,19 +254,18 @@ function updateShortcut(quantity) {
   shortcut.hidden = !quantity || basketNearby;
 }
 
-function change(sku, name, delta, step, expectedPrice) {
+function change(sku, name, delta, step, expectedPrice, feedback) {
   if (busy || submission) return;
   if (sharedOwner) {
-    const buyAgain = expectedPrice !== undefined;
-    const modification = buyAgain
+    const modification = expectedPrice !== undefined
       ? { action: 'add_product', sku, delta, expected_unit_price_minor: Number(expectedPrice) }
       : { action: 'adjust', sku, delta };
     act(async () => {
-      if (buyAgain) buyAgainStatus.textContent = '';
+      if (feedback) feedback.textContent = '';
       await ensureShared();
       await changeShared(modification);
-      if (buyAgain) buyAgainStatus.textContent = t('Товар добавлен в корзину.');
-    }, undefined, buyAgain ? buyAgainStatus : null);
+      if (feedback) feedback.textContent = t('Товар добавлен в корзину.');
+    }, undefined, feedback);
     return;
   }
   const quantity = (items.get(sku)?.quantity || 0) + delta;
@@ -305,7 +303,9 @@ async function act(run, form, feedback) {
 for (const price of document.querySelectorAll('[data-minor]')) price.textContent = som(Number(price.dataset.minor));
 for (const button of document.querySelectorAll('[data-sku]')) {
   const step = Number(button.dataset.step || 1);
-  button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step, button.dataset.buyAgainPrice));
+  const expectedPrice = button.dataset.buyAgainPrice ?? button.dataset.recommendedPrice;
+  const feedback = expectedPrice === undefined ? null : button.closest('.store-curation')?.querySelector('[role="status"]');
+  button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step, expectedPrice, feedback));
 }
 if (sharedOwner) items = new Map();
 renderBasket();

@@ -622,6 +622,7 @@ def public_homepage(request, user, data):
     channel = content.query_code(request.GET, "channel", content.CHANNELS, "web")
     language = content.query_code(request.GET, "language", ContentPage.Language.values, "ru")
     result = homepage.public_feed(channel, language)
+    result["recommendations"] = sales.recommendations(user, language)
     if referrals.retail(user):
         result["buy_again"] = sales.buy_again(user, language)
     return result

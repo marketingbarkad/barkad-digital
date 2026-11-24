@@ -11,7 +11,7 @@ from django.utils import timezone
 from .access import has_partner_access, sites_for, staff_role
 from . import catalog_browse, catalog_translations, media, pricing, referrals, shared_cart
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
-from .models import Audit, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
+from .models import Audit, Favorite, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
 
 
 QUOTE_SALT = "barkad.quote.v1"
@@ -82,13 +82,15 @@ def search_products(products, query, language=None):
 
 
 def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, language=None, skus=(),
-            section="", sort="", in_stock=False, channel="web", exclude_product=None):
+            section="", sort="", in_stock=False, channel="web", exclude_product=None, categories=()):
     site = scoped_site(user, site_id)
     products = Product.objects.filter(active=True)
     if site is not None:
         products = products.filter(siteprice__site=site)
     if category:
         products = products.filter(category=category)
+    if categories:
+        products = products.filter(category__in=categories)
     if skus:
         products = products.filter(sku__in=skus)
     if exclude_product is not None:
@@ -228,6 +230,22 @@ def visible_orders(user):
     if has_partner_access(user):
         return Order.objects.filter(site_id__in=sites_for(user).values("site_id"))
     return Order.objects.filter(user=user, site__isnull=True)
+
+
+def recommendations(user, language):
+    options = {"language": language, "sort": "popular", "in_stock": True, "limit": 6}
+    if user is not None and referrals.retail(user):
+        purchased = OrderLine.objects.filter(order__user=user, order__site__isnull=True,
+                                             order__status="fulfilled", quantity__gt=0)
+        favorites = Favorite.objects.filter(user=user, product__active=True)
+        categories = set(purchased.values_list("product__category", flat=True).distinct())
+        categories.update(favorites.values_list("product__category", flat=True).distinct())
+        categories.discard("")
+        if categories:
+            matched = catalog(None, categories=categories, **options)["items"]
+            if matched:
+                return matched
+    return catalog(None, **options)["items"]
 
 
 def buy_again(user, language):

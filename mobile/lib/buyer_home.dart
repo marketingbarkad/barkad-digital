@@ -146,7 +146,7 @@ class BuyerHome extends StatelessWidget {
     required this.openOrders,
     required this.openPublications,
     required this.productCard,
-    required this.purchasedProductCard,
+    required this.checkedProductCard,
   });
 
   final BarkadApi api;
@@ -160,7 +160,7 @@ class BuyerHome extends StatelessWidget {
   final VoidCallback openOrders;
   final VoidCallback openPublications;
   final Widget Function(Json) productCard;
-  final Widget Function(Json) purchasedProductCard;
+  final Widget Function(Json) checkedProductCard;
 
   @override
   Widget build(BuildContext context) {
@@ -171,6 +171,9 @@ class BuyerHome extends StatelessWidget {
             (snapshot.data?['blocks'] as List? ?? const []).cast<Json>();
         final purchases =
             (snapshot.data?['buy_again'] as List? ?? const []).cast<Json>();
+        final recommendations =
+            (snapshot.data?['recommendations'] as List? ?? const [])
+                .cast<Json>();
         final categories = [
           if (snapshot.data?['category_items'] case final List localized)
             for (final row in localized.cast<Json>())
@@ -251,7 +254,17 @@ class BuyerHome extends StatelessWidget {
                           ),
                         )
                       else
-                        purchasedProductCard(row),
+                        checkedProductCard(row),
+                  ],
+                ),
+              if (recommendations.isNotEmpty)
+                Column(
+                  key: const Key('recommendations'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _SectionTitle(context.tr('Рекомендуем вам')),
+                    for (final item in recommendations)
+                      checkedProductCard(item),
                   ],
                 ),
               for (final block in blocks.skip(hero == null ? 0 : 1))

@@ -74,6 +74,18 @@
 </section>
 {% endif %}
 
+{% if recommendations %}
+<section class="store-curation" id="recommendations" aria-labelledby="recommendations-title">
+  <h2 id="recommendations-title">{% retail 'Рекомендуем вам' %}</h2>
+  <p role="status"></p>
+  <div class="products">
+    {% for item in recommendations %}
+      {% include "commerce/store_product.html" with compact=True recommended=True %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% for block in home_blocks %}
   {% if block.type == 'collection' %}
   <section class="store-curation" aria-labelledby="home-{{ block.id }}">

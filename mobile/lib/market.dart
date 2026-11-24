@@ -292,18 +292,18 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       ));
 
   CatalogProductCard productCard(Json row,
-          {bool compact = false, bool pastPurchase = false}) =>
+          {bool compact = false, bool checkCurrentPrice = false}) =>
       CatalogProductCard(
         api: widget.api,
         product: row,
         quantity: cart[row['sku']] ?? 0,
         change: (amount) async {
-          final buyingAgain = pastPurchase && amount > 0;
+          final checkPrice = checkCurrentPrice && amount > 0;
           final added = await change(row, amount,
-              checkAvailability: buyingAgain,
+              checkAvailability: checkPrice,
               expectedPrice:
-                  buyingAgain ? row['unit_price_minor'] as int : null);
-          if (buyingAgain && !added && mounted) await refreshHome();
+                  checkPrice ? row['unit_price_minor'] as int : null);
+          if (checkPrice && !added && mounted) await refreshHome();
         },
         updatingCart: updatingCart,
         onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
@@ -523,8 +523,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             openOrders: history,
             openPublications: openPublications,
             productCard: (row) => productCard(row, compact: true),
-            purchasedProductCard: (row) =>
-                productCard(row, compact: true, pastPurchase: true),
+            checkedProductCard: (row) =>
+                productCard(row, compact: true, checkCurrentPrice: true),
           ),
       },
       bottomNavigationBar: NavigationBar(

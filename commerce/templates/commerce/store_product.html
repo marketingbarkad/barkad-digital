@@ -12,5 +12,5 @@
   <p class="product-description">{% retail 'Цена в прошлой покупке' %}: <span data-minor="{{ item.previous_unit_price_minor|unlocalize }}"></span></p>
   {% endif %}
   <p class="product-stock{% if not item.available %} product-stock-out{% endif %}">{% if item.available %}{% retail 'В наличии' %} · {{ item.available }} {{ item.unit }}{% else %}{% retail 'Временно нет' %}{% endif %}</p>
-  <button type="button" class="product-add" data-sku="{{ item.sku }}" data-name="{{ item.name }}"{% if past_purchase %} data-buy-again-price="{{ item.unit_price_minor|unlocalize }}"{% endif %}{% if not item.available %} disabled{% endif %}>{% retail 'В корзину' %}</button>
+  <button type="button" class="product-add" data-sku="{{ item.sku }}" data-name="{{ item.name }}"{% if past_purchase %} data-buy-again-price="{{ item.unit_price_minor|unlocalize }}"{% elif recommended %} data-recommended-price="{{ item.unit_price_minor|unlocalize }}"{% endif %}{% if not item.available %} disabled{% endif %}>{% retail 'В корзину' %}</button>
 </article>

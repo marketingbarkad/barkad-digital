@@ -28,7 +28,7 @@ async function run() {
     await savedItem.waitFor({ timeout: 4000 });
     await page.getByLabel('Телефон').fill('+996555' + String(randomInt(0, 1_000_000)).padStart(6, '0'));
     await page.getByRole('button', { name: 'Запросить код' }).click();
-    const status = page.getByRole('status');
+    const status = page.locator('#status');
     await status.filter({ hasText: /Тестовый код:/ }).waitFor();
     const code = (await status.textContent()).match(/\d{6}/)[0];
     await page.getByLabel('Код подтверждения').fill(code);
