@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, catalog_browse, catalog_translations, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
+    access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, product_reviews, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     stock_monitor,
@@ -784,6 +784,27 @@ def claim_decision(request, user, data, claim_id):
 def claim_collection(request):
     endpoint = claim_create if request.method == "POST" else claim_list
     return endpoint(request)
+
+
+@api("GET")
+def claim_photo_list(request, user, data, claim_id):
+    return claim_photos.list_photos(user, claim_id)
+
+
+@api("POST", multipart=True)
+def claim_photo_upload(request, user, data, claim_id):
+    return claim_photos.add_photo(user, claim_id, request.FILES.get("file"))
+
+
+@csrf_exempt
+def claim_photo_collection(request, claim_id):
+    endpoint = claim_photo_upload if request.method == "POST" else claim_photo_list
+    return endpoint(request, claim_id)
+
+
+@api("GET")
+def claim_photo_file(request, user, data, claim_id, photo_id):
+    return claim_photos.file_response(user, claim_id, photo_id)
 
 
 @api("GET")

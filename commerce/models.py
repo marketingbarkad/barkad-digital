@@ -240,6 +240,19 @@ class Claim(Identified):
         ]
 
 
+class ClaimPhoto(Identified):
+    claim = models.ForeignKey(Claim, related_name="photos", on_delete=models.CASCADE)
+    body = models.BinaryField()
+    digest = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "pk")
+        constraints = [
+            models.UniqueConstraint(fields=["claim", "digest"], name="unique_claim_photo_digest"),
+        ]
+
+
 class AccountSnapshot(models.Model):
     site = models.ForeignKey(Site, related_name="account_snapshots", on_delete=models.PROTECT)
     version = models.PositiveBigIntegerField()

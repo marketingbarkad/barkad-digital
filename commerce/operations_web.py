@@ -3,7 +3,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import claims, exchange, operations
+from . import claim_photos, claims, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import require_role
@@ -75,7 +75,7 @@ def support(request):
             else:
                 raise bad_input("flow")
             return redirect("support_office")
-        claim_rows = list(claims.visible_claims(request.user)[:60])
+        claim_rows = list(claim_photos.with_photos(claims.visible_claims(request.user), request.user)[:60])
         cancellation_rows = list(operations.cancellations(request.user)[:60])
     except Problem as problem:
         error, status = str(problem), problem.status

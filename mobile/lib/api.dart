@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -60,6 +61,32 @@ class BarkadApi {
   Future<Json> post(String path, Json body, {String? key}) =>
       _request('POST', path, body: body, key: key);
 
+  Future<void> uploadClaimPhoto(
+      String claimId, Uint8List bytes, String filename) async {
+    final request = http.MultipartRequest(
+        'POST', _uri('/claims/$claimId/photos'))
+      ..files
+          .add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    _decode(await _send(request));
+  }
+
+  Future<Uint8List> claimPhotoBytes(String claimId, String photoId) async {
+    final request =
+        http.Request('GET', _uri('/claims/$claimId/photos/$photoId/file'));
+    final result = await _send(request, accept: 'image/png');
+    if (result.statusCode != 200) _decode(result);
+    if (result.statusCode != 200 ||
+        result.headers['content-type'] != 'image/png') {
+      throw ApiFailure(result.statusCode, 'Не удалось открыть фото.');
+    }
+    return result.bodyBytes;
+  }
+
+  Uri _uri(String path, {Map<String, String>? query}) => base.replace(
+        path: base.path.replaceFirst(RegExp(r'/$'), '') + path,
+        queryParameters: query,
+      );
+
   Future<Json> _request(
     String method,
     String path, {
@@ -67,26 +94,30 @@ class BarkadApi {
     Json? body,
     String? key,
   }) async {
-    final uri = base.replace(
-      path: base.path.replaceFirst(RegExp(r'/$'), '') + path,
-      queryParameters: query,
-    );
-    final request = http.Request(method, uri)
-      ..followRedirects = false
-      ..headers['Accept'] = 'application/json';
-    request.headers['Accept-Language'] = language;
-    if (token case final access?) {
-      request.headers['Authorization'] = 'Bearer $access';
-    }
+    final request = http.Request(method, _uri(path, query: query));
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
     if (key != null) request.headers['Idempotency-Key'] = key;
-    final result = await _client
+    return _decode(await _send(request));
+  }
+
+  Future<http.Response> _send(http.BaseRequest request,
+      {String accept = 'application/json'}) {
+    request.followRedirects = false;
+    request.headers['Accept'] = accept;
+    request.headers['Accept-Language'] = language;
+    if (token case final access?) {
+      request.headers['Authorization'] = 'Bearer $access';
+    }
+    return _client
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 15));
+  }
+
+  Json _decode(http.Response result) {
     final Json payload;
     try {
       payload = jsonDecode(utf8.decode(result.bodyBytes)) as Json;

@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claims, fulfillment, gopay, operations, partner_finance, partners, sales
+from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing
 from .models import GoPayPayment, PartnerApplication
@@ -157,7 +157,9 @@ def customer_order(request, order_id, *, partner):
             raise missing()
         if partner:
             cabinet_url += "?site=" + details["site_id"]
-        cases = claims.visible_claims(request.user).filter(line__order_id=order_id)[:60]
+        cases = claim_photos.with_photos(
+            claims.visible_claims(request.user).filter(line__order_id=order_id), request.user,
+        )[:60]
         payment_available = details["payment_method"] == "gopay" and gopay.enabled()
         if details["payment_method"] == "gopay":
             saved = GoPayPayment.objects.filter(order_id=order_id).first()
@@ -169,6 +171,11 @@ def customer_order(request, order_id, *, partner):
             data = request.POST.dict()
             key = data.get("key", "")
             flow = data.get("flow")
+            if flow == "claim_photo":
+                claim_photos.add_photo(
+                    request.user, identity(data.get("claim_id")), request.FILES.get("file"), order_id=order_id,
+                )
+                return redirect(order_page_name, order_id=order_id)
             if flow in {"payment_start", "payment_refresh"}:
                 action = gopay.start if flow == "payment_start" else gopay.refresh
                 action(request.user, order_id)
@@ -193,7 +200,7 @@ def customer_order(request, order_id, *, partner):
     return render(request, "commerce/partner_order.html", {
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
         "payment": payment, "can_pay": can_pay, "payment_available": payment_available, "retail": not partner,
-        "language": language, "retail_ui": not partner,
+        "language": language, "retail_ui": not partner, "max_claim_photos": claim_photos.MAX_PHOTOS,
     }, status=status)
 
 

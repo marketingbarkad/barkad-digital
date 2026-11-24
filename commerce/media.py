@@ -20,13 +20,24 @@ FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 def upload(user, data, file):
     require_permission(user, "change")
     alt = text_field(data, "alt", 160)
+    body, width, height = normalize_image(file)
+    row = ContentImage.objects.create(
+        alt=alt, body=body, width=width, height=height, uploaded_by=user,
+    )
+    return describe(row)
+
+
+def normalize_image(file, *, allow_octet_stream=False):
     if file is None or not 0 < file.size <= MAX_INPUT:
         raise bad_input("file")
-    if file.content_type not in FORMATS.values():
+    generic = allow_octet_stream and file.content_type == "application/octet-stream"
+    if not generic and file.content_type not in FORMATS.values():
         raise bad_input("file")
     try:
         with Image.open(file) as image:
-            if (FORMATS.get(image.format) != file.content_type or image.width * image.height > MAX_PIXELS
+            detected = FORMATS.get(image.format)
+            if (detected is None or (not generic and detected != file.content_type)
+                    or image.width * image.height > MAX_PIXELS
                     or getattr(image, "n_frames", 1) != 1):
                 raise bad_input("file")
             prepared = ImageOps.exif_transpose(image)
@@ -40,12 +51,9 @@ def upload(user, data, file):
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise bad_input("file") from None
     body = output.getvalue()
-    if len(body) > 3 * 1024 * 1024:
+    if len(body) > MAX_INPUT:
         raise Problem("image_too_large", "Уменьшите размер изображения.", 413)
-    row = ContentImage.objects.create(
-        alt=alt, body=body, width=clean.width, height=clean.height, uploaded_by=user,
-    )
-    return describe(row)
+    return body, clean.width, clean.height
 
 
 def remove(user, image_id):

@@ -10,7 +10,7 @@ from . import order_tracking, retail_rewards
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
-from .models import Delivery, DeliveryActionReceipt, Order, Picking, WarehouseReturn
+from .models import Claim, Delivery, DeliveryActionReceipt, Order, Picking, WarehouseReturn
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -333,6 +333,11 @@ def order_details(user, order_id):
         delivery.actual_lines if delivery and delivery.status == "partial" else
         dict(order.lines.values_list("sku", "quantity")) if delivery and delivery.status == "delivered" else {}
     )
+    data["claim_photo_cases"] = [
+        {"id": str(claim_id), "sku": sku}
+        for claim_id, sku in Claim.objects.filter(line__order=order, user=user)
+        .order_by("-created_at", "pk").values_list("pk", "line__sku")
+    ]
     data["history"] = list(order.audit.order_by("happened_at", "pk").values("action", "current", "happened_at"))
     if order.site_id is None:
         data["tracking"] = order_tracking.view(order, data["delivery_status"], data["history"])

@@ -56,6 +56,24 @@
     "/cancellations/{cancellation_id}/decision": {"post":{"summary":"Решение менеджера","responses":{"200":{"description":"Успешный ответ"},"default":{"$ref":"#/components/responses/Problem"}},"parameters":[{"name":"cancellation_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["version","action","reason"],"properties":{"version":{"type":"integer","minimum":1},"action":{"type":"string","enum":["reject","external","cancel_local"]},"reason":{"type":"string"}}}}}},"description":"Решение cancel_local применяется к принятому заказу с оплатой бонусами до выдачи в 1С и восстанавливает списанные бонусы."}},
     "/claims/{claim_id}": {"get":{"summary":"Карточка претензии и история","responses":{"200":{"description":"Успешный ответ"},"default":{"$ref":"#/components/responses/Problem"}},"parameters":[{"name":"claim_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]}},
     "/claims/{claim_id}/decision": {"post":{"summary":"Решение по претензии","responses":{"200":{"description":"Успешный ответ"},"default":{"$ref":"#/components/responses/Problem"}},"parameters":[{"name":"claim_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["version","action","reason"],"properties":{"version":{"type":"integer","minimum":1},"action":{"type":"string"},"reason":{"type":"string"}}}}}}}},
+    "/claims/{claim_id}/photos": {
+      "parameters": [{"name":"claim_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+      "get": {"summary":"Список фото для автора претензии и менеджера","responses":{"200":{"description":"Список ссылок и идентификаторов фото"},"default":{"$ref":"#/components/responses/Problem"}}},
+      "post": {
+        "summary":"Автор прикрепляет фото к претензии",
+        "description":"JPEG, PNG или WebP до 3 МБ. До трёх разных фото. Для cookie-сессии требуется X-CSRFToken.",
+        "parameters": [{"name":"X-CSRFToken","in":"header","schema":{"type":"string"}}],
+        "requestBody":{"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","required":["file"],"properties":{"file":{"type":"string","format":"binary"}}}}}},
+        "responses":{"200":{"description":"Такое фото уже есть в претензии"},"201":{"description":"Фото прикреплено"},"default":{"$ref":"#/components/responses/Problem"}}
+      }
+    },
+    "/claims/{claim_id}/photos/{photo_id}/file": {
+      "parameters": [
+        {"name":"claim_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+        {"name":"photo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}
+      ],
+      "get":{"summary":"Открыть закрытое фото","responses":{"200":{"description":"Изображение для автора претензии или менеджера","content":{"image/png":{"schema":{"type":"string","format":"binary"}}}},"default":{"$ref":"#/components/responses/Problem"}}}
+    },
     "/warehouse-returns": {"get":{"summary":"Возвраты по доставкам","responses":{"200":{"description":"Успешный ответ"},"default":{"$ref":"#/components/responses/Problem"}},"parameters":[{"$ref":"#/components/parameters/Offset"},{"$ref":"#/components/parameters/Limit"}]}},
     "/warehouse-returns/{return_id}/receive": {"post":{"summary":"Приёмка возврата","responses":{"200":{"description":"Успешный ответ"},"default":{"$ref":"#/components/responses/Problem"}},"parameters":[{"name":"return_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["version","actual_lines"],"properties":{"version":{"type":"integer","minimum":1},"actual_lines":{"type":"array","items":{"type":"object","required":["sku","quantity"],"properties":{"sku":{"type":"string"},"quantity":{"type":"integer","minimum":0}}}},"reason":{"type":"string"}}}}}}}},
     "/warehouse-returns/{return_id}/quality": {"post":{"summary":"Заключение контроля качества","responses":{"200":{"description":"Успешный ответ"},"default":{"$ref":"#/components/responses/Problem"}},"parameters":[{"name":"return_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["version","decision","reason"],"properties":{"version":{"type":"integer","minimum":1},"decision":{"type":"string"},"reason":{"type":"string"}}}}}}}},

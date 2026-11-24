@@ -10,6 +10,13 @@
   <article class="work-item">
     <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
     <p>{{ row.reason }} · {{ row.status }}</p>
+    {% if row.visible_photos %}
+    <ul>
+      {% for photo in row.visible_photos %}
+      <li><a href="{% url 'claim_photo_file' row.pk photo.pk %}">Фото {{ forloop.counter }}</a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     {% if row.status == 'open' or row.status == 'reviewing' %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">

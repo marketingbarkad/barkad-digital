@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:barkad_digital/api.dart';
 import 'package:barkad_digital/main.dart';
 import 'package:barkad_digital/order_support.dart';
+import 'package:file_selector/file_selector.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,21 +53,22 @@ void main() {
       expect(request.headers['Authorization'], 'Bearer buyer-session');
       paths.add(request.url.path);
       if (request.url.path.endsWith('/file')) {
-        return http.Response.bytes(
-          base64Decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=',
-          ),
-          200,
-          headers: {'content-type': 'image/png'},
-        );
+        return MockClient.pngResponse();
       }
-      return respond({'items': [{'id': 'photo-one'}]});
-    })..token = 'buyer-session';
+      return respond({
+        'items': [
+          {'id': 'photo-one'}
+        ]
+      });
+    })
+      ..token = 'buyer-session';
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: OrderSupport(api: api, orderId: 'order-one', order: const {
           'lines': [],
-          'claim_photo_cases': [{'id': 'claim-one', 'sku': 'TEST'}],
+          'claim_photo_cases': [
+            {'id': 'claim-one', 'sku': 'TEST'}
+          ],
         }),
       ),
     ));
@@ -78,6 +80,57 @@ void main() {
       '/api/v1/claims/claim-one/photos',
       '/api/v1/claims/claim-one/photos/photo-one/file',
     ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('claim photo picker uploads multipart and refreshes the list',
+      (tester) async {
+    var uploaded = false;
+    final bytes = MockClient.pngResponse().bodyBytes;
+    final api = fakeApi((request) async {
+      expect(request.headers['Authorization'], 'Bearer buyer-session');
+      if (request.url.path.endsWith('/file')) {
+        return http.Response.bytes(bytes, 200,
+            headers: {'content-type': 'image/png'});
+      }
+      expect(request.url.path, '/api/v1/claims/claim-one/photos');
+      if (request.method == 'POST') {
+        expect(request.headers['content-type'],
+            startsWith('multipart/form-data;'));
+        expect(latin1.decode(request.bodyBytes),
+            contains('name="file"; filename="proof.png"'));
+        uploaded = true;
+        return respond({'id': 'new-photo'}, 201);
+      }
+      return respond({
+        'items': [
+          if (uploaded) {'id': 'new-photo'}
+        ],
+      });
+    })
+      ..token = 'buyer-session';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: OrderSupport(
+          api: api,
+          orderId: 'order-one',
+          order: const {
+            'lines': [],
+            'claim_photo_cases': [
+              {'id': 'claim-one', 'sku': 'TEST'}
+            ],
+          },
+          selectPhoto: () async =>
+              XFile.fromData(bytes, name: 'proof.png', path: 'proof.png'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Фото претензии · TEST'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Добавить фото'));
+    await tester.pumpAndSettle();
+    expect(uploaded, isTrue);
+    expect(find.byType(Image), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

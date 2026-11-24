@@ -58,7 +58,31 @@
   {% endif %}
   <section class="work-item">
     <h2>{% retail 'Претензии по заказу' %}</h2>
-    <ul>{% for row in cases %}<li>{{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}</li>
+    <ul>{% for row in cases %}
+      <li>
+        {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}
+        {% if row.user_id == request.user.id %}
+          {% if row.visible_photos %}
+          <ul>
+            {% for photo in row.visible_photos %}
+            <li><a href="{% url 'claim_photo_file' row.pk photo.pk %}">{% retail 'Фото' %} {{ forloop.counter }}</a></li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+          {% if row.visible_photos|length < max_claim_photos %}
+          <form method="post" enctype="multipart/form-data" aria-describedby="photo-help-{{ row.pk }}">
+            {% csrf_token %}
+            <input type="hidden" name="flow" value="claim_photo">
+            <input type="hidden" name="claim_id" value="{{ row.pk }}">
+            <label>{% retail 'Фото претензии' %}
+              <input type="file" name="file" accept="image/jpeg,image/png,image/webp" required>
+            </label>
+            <small id="photo-help-{{ row.pk }}">{% retail 'До трёх фото. JPEG, PNG или WebP, до 3 МБ каждое.' %}</small>
+            <button type="submit">{% retail 'Добавить фото' %}</button>
+          </form>
+          {% endif %}
+        {% endif %}
+      </li>
     {% empty %}<li>{% retail 'Претензий пока нет.' %}</li>{% endfor %}</ul>
   </section>
   {% endif %}

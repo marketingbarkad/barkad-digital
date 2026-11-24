@@ -1,20 +1,24 @@
+import 'package:file_selector/file_selector.dart';
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'claim_photos.dart';
 import 'retail_strings.dart';
 
 class OrderSupport extends StatefulWidget {
   final BarkadApi api;
   final String orderId;
   final Json order;
+  final Future<XFile?> Function() selectPhoto;
 
   const OrderSupport(
       {super.key,
       required this.api,
       required this.orderId,
-      required this.order});
+      required this.order,
+      this.selectPhoto = selectClaimPhoto});
 
   @override
   State<OrderSupport> createState() => _OrderSupportState();
@@ -25,6 +29,14 @@ class _OrderSupportState extends State<OrderSupport> {
   String? message;
   bool busy = false;
   bool cancelledRequest = false;
+  final createdClaims = <String, String>{};
+
+  Map<String, String> get photoCases => {
+        for (final row
+            in (widget.order['claim_photo_cases'] as List? ?? []).cast<Json>())
+          row['id'] as String: row['sku'] as String,
+        ...createdClaims,
+      };
 
   bool get canCancel =>
       widget.order['can_request_cancellation'] == true && !cancelledRequest;
@@ -64,11 +76,16 @@ class _OrderSupportState extends State<OrderSupport> {
       message = null;
     });
     try {
-      await widget.api.post(request.path, request.fields, key: request.key);
+      final result =
+          await widget.api.post(request.path, request.fields, key: request.key);
       if (mounted) {
         setState(() {
           pending = null;
           if (request.cancellation) cancelledRequest = true;
+          if (!request.cancellation && result['id'] is String) {
+            createdClaims[result['id'] as String] =
+                request.fields['sku'] as String;
+          }
           message = request.cancellation
               ? context.tr('Запрос на отмену принят.')
               : context.tr('Претензия зарегистрирована.');
@@ -103,6 +120,20 @@ class _OrderSupportState extends State<OrderSupport> {
                   onPressed: busy ? null : () => prepare(line: line),
                   child: Text(
                       context.tr('Подать претензию · {0}', [line['name']]))),
+          for (final entry in photoCases.entries)
+            TextButton(
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ClaimPhotosScreen(
+                    api: widget.api,
+                    claimId: entry.key,
+                    selectPhoto: widget.selectPhoto,
+                  ),
+                ),
+              ),
+              child: Text(context.tr('Фото претензии · {0}', [entry.value])),
+            ),
           if (pending != null && !busy)
             TextButton(
                 onPressed: send,
