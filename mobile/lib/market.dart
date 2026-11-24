@@ -271,7 +271,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         productId: id,
         language: homeLanguage,
         cartQuantity: () => cart[sku] ?? 0,
-        add: (product, amount) => change(product, amount, fromDetails: true),
+        add: (product, amount) =>
+            change(product, amount, checkAvailability: true),
         openRelated: (product) =>
             openProduct(product['id'] as String, product['sku'] as String),
         openCart: () {
@@ -281,12 +282,20 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         },
       ));
 
-  CatalogProductCard productCard(Json row, {bool compact = false}) =>
+  CatalogProductCard productCard(Json row,
+          {bool compact = false, bool pastPurchase = false}) =>
       CatalogProductCard(
         api: widget.api,
         product: row,
         quantity: cart[row['sku']] ?? 0,
-        change: (amount) => change(row, amount),
+        change: (amount) async {
+          final buyingAgain = pastPurchase && amount > 0;
+          final added = await change(row, amount,
+              checkAvailability: buyingAgain,
+              expectedPrice:
+                  buyingAgain ? row['unit_price_minor'] as int : null);
+          if (buyingAgain && !added && mounted) await refreshHome();
+        },
         updatingCart: updatingCart,
         onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
         onOpen: buyer && row['id'] is String
@@ -324,15 +333,17 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       });
 
   Future<bool> change(Json product, int delta,
-      {bool fromDetails = false}) async {
+      {bool checkAvailability = false, int? expectedPrice}) async {
     if (updatingCart) return false;
     final sku = product['sku'] as String;
     if (shared) {
       return runShared(
           () => sendShared({
-                'action': fromDetails ? 'add_product' : 'adjust',
+                'action': checkAvailability ? 'add_product' : 'adjust',
                 'sku': sku,
-                'delta': delta
+                'delta': delta,
+                if (expectedPrice != null)
+                  'expected_unit_price_minor': expectedPrice,
               }),
           notify: true);
     }
@@ -504,6 +515,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             openPublications: () =>
                 openPage(PublicationsScreen(api: widget.api)),
             productCard: (row) => productCard(row, compact: true),
+            purchasedProductCard: (row) =>
+                productCard(row, compact: true, pastPurchase: true),
           ),
       },
       bottomNavigationBar: NavigationBar(

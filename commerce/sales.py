@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q, Sum
+from django.db.models import OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sites_for, staff_role
@@ -228,6 +228,27 @@ def visible_orders(user):
     if has_partner_access(user):
         return Order.objects.filter(site_id__in=sites_for(user).values("site_id"))
     return Order.objects.filter(user=user, site__isnull=True)
+
+
+def buy_again(user, language):
+    purchases = OrderLine.objects.filter(
+        order__user=user, order__site__isnull=True, order__status="fulfilled",
+    ).order_by("-order__created_at", "-pk")
+    latest = purchases.filter(product_id=OuterRef("product_id")).values("pk")[:1]
+    lines = list(purchases.filter(pk=Subquery(latest))
+                 .select_related("product", "product__image").defer("product__image__body")[:6])
+    active = [line.product for line in lines if line.product.active]
+    stocks = available_for(active)
+    texts = catalog_translations.product_texts(active, language)
+    items = []
+    for line in lines:
+        product = line.product
+        if product.active:
+            item = product_view(product, product.retail_price_minor, stocks[product.pk], text=texts.get(product.pk))
+        else:
+            item = {"sku": line.sku, "name": line.name, "unit": line.unit, "unit_price_minor": None, "available": 0}
+        items.append(item | {"withdrawn": not product.active, "previous_unit_price_minor": line.unit_price_minor})
+    return items
 
 
 def repeat_order(user, order_id):

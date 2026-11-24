@@ -9,7 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, item, respond, retail;
 
 void main() {
-  testWidgets('buyer home shows live and withdrawn purchases and preserves the shared basket',
+  testWidgets(
+      'buyer home shows live and withdrawn purchases and preserves the shared basket',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     tester.view.devicePixelRatio = 1;
@@ -69,7 +70,8 @@ void main() {
             'version': bought ? 2 : 1,
             'lines': [
               {'sku': 'BUY-X', 'name': 'В корзине ранее', 'quantity': 2},
-              if (bought) {'sku': 'BUY-A', 'name': 'Буудагы манты', 'quantity': 1}
+              if (bought)
+                {'sku': 'BUY-A', 'name': 'Буудагы манты', 'quantity': 1}
             ]
           });
       }
@@ -79,13 +81,23 @@ void main() {
     await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('buyer')));
     await tester.pumpAndSettle();
     final block = find.byKey(const Key('buy-again'));
-    await tester.scrollUntilVisible(block, 200, scrollable: find.byType(Scrollable).first);
-    expect(find.descendant(of: block, matching: find.text('Кайра сатып алуу')), findsOneWidget);
-    expect(find.descendant(of: block, matching: find.text('329,00 сом / уп.')), findsOneWidget);
-    expect(find.descendant(of: block, matching: find.textContaining('249,00 сом')), findsOneWidget);
-    expect(find.descendant(of: block, matching: find.text('Снятый товар')), findsOneWidget);
-    expect(find.descendant(of: block, matching: find.text('Товар сатуудан алынды')), findsOneWidget);
-    final add = find.descendant(of: block, matching: find.byTooltip('Себетке кошуу'));
+    await tester.scrollUntilVisible(block, 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.descendant(of: block, matching: find.text('Кайра сатып алуу')),
+        findsOneWidget);
+    expect(find.descendant(of: block, matching: find.text('329,00 сом / уп.')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: block, matching: find.textContaining('249,00 сом')),
+        findsOneWidget);
+    expect(find.descendant(of: block, matching: find.text('Снятый товар')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: block, matching: find.text('Товар сатуудан алынды')),
+        findsOneWidget);
+    final add =
+        find.descendant(of: block, matching: find.byTooltip('Себетке кошуу'));
     expect(add, findsOneWidget);
     await tester.ensureVisible(add);
     await tester.tap(add);

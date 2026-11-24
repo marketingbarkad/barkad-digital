@@ -599,7 +599,10 @@ def settings_history(request, user, data):
 def public_homepage(request, user, data):
     channel = content.query_code(request.GET, "channel", content.CHANNELS, "web")
     language = content.query_code(request.GET, "language", ContentPage.Language.values, "ru")
-    return homepage.public_feed(channel, language)
+    result = homepage.public_feed(channel, language)
+    if referrals.retail(user):
+        result["buy_again"] = sales.buy_again(user, language)
+    return result
 
 
 @api("GET", public=True)

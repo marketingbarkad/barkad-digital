@@ -13,7 +13,7 @@ from . import account, catalog_browse, catalog_translations, content, homepage, 
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
-from .sales import catalog, product_detail, repeat_order
+from .sales import buy_again, catalog, product_detail, repeat_order
 
 
 def catalog_parameters(data):
@@ -88,6 +88,7 @@ def storefront(request):
         "catalog_prev": catalog_link(page_filters | {"offset": max(0, offset - 30)}) if offset else "",
         "catalog_next": catalog_link(page_filters | {"offset": next_offset}) if next_offset and next_offset <= 50000 else "",
         "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
+        "buy_again": buy_again(request.user, language) if buyer and not browse else [],
         "browse": browse,
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer else "",
         "buyer_addresses": account.address_queryset(request.user) if buyer else [],

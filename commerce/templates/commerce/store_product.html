@@ -1,4 +1,4 @@
-{% load retail_text %}
+{% load retail_text l10n %}
 <article class="product">
   {% url 'product_page' item.id as product_url %}
   {% if item.image %}
@@ -7,7 +7,10 @@
   <p class="category">{{ item.category_label|default:item.category }}</p>
   <h3><a href="{{ product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}">{{ item.name }}</a></h3>
   {% if item.description and not compact %}<p class="product-description">{{ item.description }}</p>{% endif %}
-  <p class="product-price"><strong><span data-minor="{{ item.unit_price_minor }}"></span></strong> <span>/ {{ item.unit }}</span></p>
+  <p class="product-price"><strong><span data-minor="{{ item.unit_price_minor|unlocalize }}"></span></strong> <span>/ {{ item.unit }}</span></p>
+  {% if past_purchase and item.previous_unit_price_minor != item.unit_price_minor %}
+  <p class="product-description">{% retail 'Цена в прошлой покупке' %}: <span data-minor="{{ item.previous_unit_price_minor|unlocalize }}"></span></p>
+  {% endif %}
   <p class="product-stock{% if not item.available %} product-stock-out{% endif %}">{% if item.available %}{% retail 'В наличии' %} · {{ item.available }} {{ item.unit }}{% else %}{% retail 'Временно нет' %}{% endif %}</p>
-  <button type="button" class="product-add" data-sku="{{ item.sku }}" data-name="{{ item.name }}" {% if not item.available %}disabled{% endif %}>{% retail 'В корзину' %}</button>
+  <button type="button" class="product-add" data-sku="{{ item.sku }}" data-name="{{ item.name }}"{% if past_purchase %} data-buy-again-price="{{ item.unit_price_minor|unlocalize }}"{% endif %}{% if not item.available %} disabled{% endif %}>{% retail 'В корзину' %}</button>
 </article>

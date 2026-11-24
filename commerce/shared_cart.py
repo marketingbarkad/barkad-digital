@@ -63,6 +63,9 @@ def change(user, data, language=None):
             product = Product.objects.filter(sku=sku, active=True).first()
             if product is None or quantity > available_for([product])[product.pk]:
                 raise Problem("out_of_stock", "Недостаточно товара в наличии.", 409)
+            if ("expected_unit_price_minor" in data and
+                    natural(data, "expected_unit_price_minor", 0) != product.retail_price_minor):
+                raise Problem("price_changed", "Цена изменилась. Обновите страницу и проверьте цену.", 409)
         if quantity > MAX_QUANTITY:
             raise bad_input("quantity")
         if quantity > 0:

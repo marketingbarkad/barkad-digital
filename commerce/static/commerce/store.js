@@ -9,6 +9,7 @@ const codeForm = document.querySelector('#code-form');
 const code = document.querySelector('#code');
 const orderForm = document.querySelector('#order-form');
 const status = document.querySelector('#status');
+const buyAgainStatus = document.querySelector('#buy-again-status');
 const confirm = document.querySelector('#confirm');
 const address = document.querySelector('#address');
 const storefront = document.querySelector('#storefront');
@@ -108,7 +109,7 @@ async function changeShared(change) {
     if (error.code !== 'version_conflict') throw error;
     applyShared(await request('/cart', { cartAccount: sharedOwner }));
     if (change.action === 'import') return;
-    if (!['adjust', 'merge'].includes(change.action)) throw error;
+    if (!['adjust', 'add_product', 'merge'].includes(change.action)) throw error;
     applyShared(await request('/cart', { cartAccount: sharedOwner, data: { ...change, version: sharedVersion } }));
   }
 }
@@ -254,13 +255,19 @@ function updateShortcut(quantity) {
   shortcut.hidden = !quantity || basketNearby;
 }
 
-function change(sku, name, delta, step) {
+function change(sku, name, delta, step, expectedPrice) {
   if (busy || submission) return;
   if (sharedOwner) {
+    const buyAgain = expectedPrice !== undefined;
+    const modification = buyAgain
+      ? { action: 'add_product', sku, delta, expected_unit_price_minor: Number(expectedPrice) }
+      : { action: 'adjust', sku, delta };
     act(async () => {
+      if (buyAgain) buyAgainStatus.textContent = '';
       await ensureShared();
-      await changeShared({ action: 'adjust', sku, delta });
-    });
+      await changeShared(modification);
+      if (buyAgain) buyAgainStatus.textContent = t('Товар добавлен в корзину.');
+    }, undefined, buyAgain ? buyAgainStatus : null);
     return;
   }
   const quantity = (items.get(sku)?.quantity || 0) + delta;
@@ -273,7 +280,7 @@ function change(sku, name, delta, step) {
   saveBasket();
 }
 
-async function act(run, form) {
+async function act(run, form, feedback) {
   if (busy) return;
   busy = true;
   try {
@@ -287,7 +294,9 @@ async function act(run, form) {
     const reportedFields = Object.keys(error.fieldErrors || {}).map((name) => fields[name]);
     const field = [fieldForProblem[error.code], ...reportedFields]
       .find((input) => input && input.form === form);
-    showError(error instanceof TypeError ? t('Проверьте подключение к сети.') : t(error.message), field);
+    const message = error instanceof TypeError ? t('Проверьте подключение к сети.') : t(error.message);
+    if (feedback) feedback.textContent = message;
+    else showError(message, field);
   } finally {
     busy = false;
   }
@@ -296,7 +305,7 @@ async function act(run, form) {
 for (const price of document.querySelectorAll('[data-minor]')) price.textContent = som(Number(price.dataset.minor));
 for (const button of document.querySelectorAll('[data-sku]')) {
   const step = Number(button.dataset.step || 1);
-  button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step));
+  button.addEventListener('click', () => change(button.dataset.sku, button.dataset.name, step, step, button.dataset.buyAgainPrice));
 }
 if (sharedOwner) items = new Map();
 renderBasket();

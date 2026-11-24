@@ -52,6 +52,8 @@ class CatalogProductCard extends StatelessWidget {
     final theme = Theme.of(context);
     final stock = product['available'] as int;
     final step = product['multiple'] as int;
+    final price = product['unit_price_minor'] as int;
+    final previousPrice = product['previous_unit_price_minor'] as int?;
     final description = product['description'] as String? ?? '';
     final photo =
         catalogImage(api, product['image'], height: compact ? 104 : 144);
@@ -85,9 +87,13 @@ class CatalogProductCard extends StatelessWidget {
                 child: Text(product['name'] as String),
               ),
             if (!compact && description.isNotEmpty) Text(description),
-            Text(
-                '${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}',
+            Text('${formatSom(price)} / ${product['unit']}',
                 style: theme.textTheme.titleSmall),
+            if (previousPrice != null && previousPrice != price)
+              Text(
+                  context.tr('Цена в прошлой покупке: {0}',
+                      [formatSom(previousPrice)]),
+                  style: theme.textTheme.bodySmall),
             Text(
                 stock > 0
                     ? context
@@ -140,6 +146,7 @@ class BuyerHome extends StatelessWidget {
     required this.openOrders,
     required this.openPublications,
     required this.productCard,
+    required this.purchasedProductCard,
   });
 
   final BarkadApi api;
@@ -153,6 +160,7 @@ class BuyerHome extends StatelessWidget {
   final VoidCallback openOrders;
   final VoidCallback openPublications;
   final Widget Function(Json) productCard;
+  final Widget Function(Json) purchasedProductCard;
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +169,8 @@ class BuyerHome extends StatelessWidget {
       builder: (context, snapshot) {
         final blocks =
             (snapshot.data?['blocks'] as List? ?? const []).cast<Json>();
+        final purchases =
+            (snapshot.data?['buy_again'] as List? ?? const []).cast<Json>();
         final categories = [
           if (snapshot.data?['category_items'] case final List localized)
             for (final row in localized.cast<Json>())
@@ -226,6 +236,24 @@ class BuyerHome extends StatelessWidget {
                   ],
                 ),
               ],
+              if (purchases.isNotEmpty)
+                Column(
+                  key: const Key('buy-again'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _SectionTitle(context.tr('Купить снова')),
+                    for (final row in purchases)
+                      if (row['withdrawn'] == true)
+                        Card(
+                          child: ListTile(
+                            title: Text(row['name'] as String),
+                            subtitle: Text(context.tr('Товар снят с продажи')),
+                          ),
+                        )
+                      else
+                        purchasedProductCard(row),
+                  ],
+                ),
               for (final block in blocks.skip(hero == null ? 0 : 1))
                 if (block['type'] == 'collection') ...[
                   _SectionTitle(block['title'] as String),
@@ -279,7 +307,7 @@ class BuyerHome extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: openOrders,
                     icon: const Icon(Icons.replay),
-                    label: Text(context.tr('Купить снова')),
+                    label: Text(context.tr('Мои заказы')),
                   ),
                   OutlinedButton.icon(
                     onPressed: openPublications,

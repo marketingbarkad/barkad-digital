@@ -55,6 +55,25 @@
 </section>
 {% endif %}
 
+{% if buy_again %}
+<section class="store-curation" id="buy-again" aria-labelledby="buy-again-title">
+  <h2 id="buy-again-title">{% retail 'Купить снова' %}</h2>
+  <p id="buy-again-status" role="status"></p>
+  <div class="products">
+    {% for item in buy_again %}
+      {% if item.withdrawn %}
+      <article class="product">
+        <h3>{{ item.name }}</h3>
+        <p class="product-stock product-stock-out">{% retail 'Товар снят с продажи' %}</p>
+      </article>
+      {% else %}
+        {% include "commerce/store_product.html" with compact=True past_purchase=True %}
+      {% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% for block in home_blocks %}
   {% if block.type == 'collection' %}
   <section class="store-curation" aria-labelledby="home-{{ block.id }}">
