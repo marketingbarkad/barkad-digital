@@ -18,6 +18,7 @@
       <nav aria-label="{% retail 'Основная навигация' %}">
       <a href="{% url 'storefront' %}#catalog">{% retail 'Каталог' %}</a>
       <a href="{% url 'partner_apply' %}">{% retail 'Для бизнеса' %}</a>
+      {% if retail_ui %}<a href="{% url 'recipe_index' %}?language={{ language }}">{% retail 'Рецепты' %}</a>{% endif %}
       {% if not website_menu.custom_main %}
         {% for item in navigation %}
         <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>

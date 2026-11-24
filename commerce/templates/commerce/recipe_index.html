@@ -1,0 +1,33 @@
+{% extends "commerce/base.html" %}
+{% load retail_text %}
+{% block title %}{% retail 'Рецепты' %} · Barkad Digital{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
+{% block content %}
+<main class="bound office" id="main-content" tabindex="-1">
+  <h1>{% retail 'Рецепты' %}</h1>
+  <nav class="store-languages" aria-label="{% retail 'Язык сайта' %}">
+    {% for code, label in languages %}
+    <a href="?language={{ code }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="products">
+    {% for row in recipes %}
+      <article class="product">
+        {% if row.image_id %}
+          <img class="product-image" src="{% url 'content_image' row.image_id %}" alt="{{ row.image.alt }}" width="{{ row.image.width }}" height="{{ row.image.height }}" loading="lazy">
+        {% endif %}
+        <h2><a href="{% url 'company_page' row.page.language row.page.slug %}">{{ row.title }}</a></h2>
+        <p>{{ row.body|truncatechars:160 }}</p>
+      </article>
+    {% empty %}
+      <p>{% retail 'На этом языке пока нет рецептов.' %}</p>
+    {% endfor %}
+  </div>
+  {% if recipes.has_previous or recipes.has_next %}
+    <nav class="catalog-pages" aria-label="{% retail 'Страницы рецептов' %}">
+      {% if recipes.has_previous %}<a href="?language={{ language }}&amp;page={{ recipes.previous_page_number }}">{% retail 'Назад' %}</a>{% endif %}
+      {% if recipes.has_next %}<a href="?language={{ language }}&amp;page={{ recipes.next_page_number }}">{% retail 'Дальше' %}</a>{% endif %}
+    </nav>
+  {% endif %}
+</main>
+{% endblock %}

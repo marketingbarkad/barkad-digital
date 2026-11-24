@@ -1,4 +1,5 @@
 {% extends "commerce/base.html" %}
+{% load retail_text %}
 {% block title %}{{ page.title }} · Barkad Digital{% endblock %}
 {% block metadata %}
 <meta name="description" content="{{ page.seo_description }}">
@@ -7,11 +8,24 @@
 {% block content %}
 <main class="bound office">
   <article class="company-copy">
+    {% if recipe %}<p><a href="{% url 'recipe_index' %}?language={{ language }}">{% retail 'Все рецепты' %}</a></p>{% endif %}
     <h1>{{ page.title }}</h1>
     {% if page.image_id %}
       <img class="publication-image" src="{% url 'content_image' page.image_id %}" alt="{{ page.image.alt }}" width="{{ page.image.width }}" height="{{ page.image.height }}">
     {% endif %}
     {{ page.body|linebreaks }}
+    {% if recipe_products %}
+    <section aria-labelledby="recipe-products">
+      <h2 id="recipe-products">{% retail 'Товары для рецепта' %}</h2>
+      <ul class="recipe-product-list">{% for item in recipe_products %}
+        <li>
+          <a href="{% url 'product_page' item.id %}?language={{ language }}">{{ item.name }}</a>
+          <span>{{ item.price }} / {{ item.unit }}</span>
+          {% if not item.available %}<span>{% retail 'Временно нет' %}</span>{% endif %}
+        </li>
+      {% endfor %}</ul>
+    </section>
+    {% endif %}
   </article>
 </main>
 {% endblock %}

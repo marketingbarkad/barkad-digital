@@ -52,8 +52,12 @@ def public_context(request):
     match = request.resolver_match
     if match is None or request.path.startswith(("/office/", "/admin/", "/staff/")):
         return {}
-    language = (retail_ui.browser_language(request) if match.url_name in retail_ui.BROWSER_ROUTES
-                else match.kwargs.get("language", "ru"))
+    if match.url_name == "recipe_index":
+        selected = request.GET.get("language")
+        language = selected if selected in ContentPage.Language.values else retail_ui.browser_language(request)
+    else:
+        language = (retail_ui.browser_language(request) if match.url_name in retail_ui.BROWSER_ROUTES
+                    else match.kwargs.get("language", "ru"))
     if language not in ContentPage.Language.values:
         language = "ru"
     return {"website_menu": SimpleLazyObject(lambda: visible_links(language))}

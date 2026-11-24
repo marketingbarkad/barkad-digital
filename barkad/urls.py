@@ -51,6 +51,7 @@ urlpatterns = [
     path("account/", buyer_web.cabinet, name="buyer_account"),
     path("account/logout/", buyer_web.logout_browser, name="buyer_logout"),
     path("account/orders/<uuid:order_id>/", buyer_web.order_page, name="buyer_order"),
+    path("recipes/", web.recipe_index, name="recipe_index"),
     path("pages/<slug:language>/<slug:slug>/", web.company_page, name="company_page"),
     path("products/<uuid:product_id>/", web.product_page, name="product_page"),
     path("promotions/barkad/", word_campaign_web.storefront, name="word_campaign_store"),

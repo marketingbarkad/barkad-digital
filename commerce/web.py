@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -9,7 +10,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, catalog_browse, catalog_translations, content, homepage, media, product_review_web, product_reviews, reporting, retail_ui, shared_cart, word_campaign
+from . import account, catalog_browse, catalog_translations, content, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, shared_cart, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
@@ -33,6 +34,11 @@ def catalog_parameters(data):
 
 def catalog_link(filters, anchor="#catalog"):
     return reverse("storefront") + ("?" + urlencode(filters) if filters else "") + anchor
+
+
+def retail_price(minor):
+    whole, fraction = divmod(minor, 100)
+    return f"{whole},{fraction:02} сом"
 
 
 @never_cache
@@ -143,14 +149,29 @@ def office(request):
 
 
 @never_cache
+def recipe_index(request):
+    selected_language = request.GET.get("language")
+    language = selected_language if selected_language in ContentPage.Language.values else retail_ui.browser_language(request)
+    published = content.public_queryset("web", language).filter(page__kind=ContentPage.Kind.RECIPE)
+    rows = Paginator(published.order_by("-starts_at", "page__slug"), 24).get_page(request.GET.get("page"))
+    return render(request, "commerce/recipe_index.html", {
+        "recipes": rows, "language": language, "languages": ContentPage.Language.choices, "retail_ui": True,
+    })
+
+
+@never_cache
 def company_page(request, language, slug):
     route = get_object_or_404(ContentRoute, language=language, slug=slug)
     page = get_object_or_404(content.public_queryset("web", language), page_id=route.page_id)
     if page.page.slug != slug:
         return redirect("company_page", language=language, slug=page.page.slug, permanent=True)
     navigation = content.public_queryset("web", language).filter(page__kind="page")
+    recipe = page.page.kind == ContentPage.Kind.RECIPE
+    products = recipes.products_by_revision([page], language).get(page.pk, []) if recipe else []
     return render(request, "commerce/company_page.html", {
         "page": page, "navigation": navigation[:12], "language": language,
+        "recipe": recipe, "retail_ui": recipe,
+        "recipe_products": [item | {"price": retail_price(item["unit_price_minor"])} for item in products],
     })
 
 
@@ -162,6 +183,9 @@ def product_page(request, product_id):
         return HttpResponseForbidden("Войдите с подтверждённым номером покупателя.")
     product = get_object_or_404(Product.objects.select_related("image").defer("image__body"),
                                 pk=product_id, active=True)
+    selected_language = request.GET.get("language")
+    if request.method == "GET" and not buyer and selected_language in ContentPage.Language.values:
+        request.session[retail_ui.SESSION_LANGUAGE] = selected_language
     language = retail_ui.browser_language(request, buyer=buyer)
     return_filters = {"q": product.sku}
     catalog_query = ""
@@ -206,7 +230,6 @@ def product_page(request, product_id):
             account.favorite_write(request.user, {"sku": product.sku, "selected": mode == "add"})
             return redirect(card_url)
     detail = product_detail(product, language)
-    whole, fraction = divmod(detail["unit_price_minor"], 100)
     cart = shared_cart.current(request.user) if buyer else None
     quantity = cart.quantities.get(product.sku, 0) if cart else 0
     try:
@@ -218,7 +241,7 @@ def product_page(request, product_id):
     return render(request, "commerce/product_page.html", {
         "language": language, "retail_ui": True, "text": detail,
         "can_favorite": buyer, "favorite": buyer and Favorite.objects.filter(user=request.user, product=product).exists(),
-        "product": product, "price": f"{whole},{fraction:02} сом",
+        "product": product, "price": retail_price(detail["unit_price_minor"]),
         "image": detail["image"], "available": detail["available"],
         "characteristics": [(label, detail["characteristics"][key]) for key, label in
                             catalog_translations.CHARACTERISTIC_FIELDS.items() if key in detail["characteristics"]],

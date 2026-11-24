@@ -32,6 +32,10 @@
         {% endif %}
         <label>Заголовок <input name="title" value="{{ draft.title }}" maxlength="160" required></label>
         <label>Текст <textarea name="body" rows="8" maxlength="10000" required>{{ draft.body }}</textarea></label>
+        {% if not selected or selected.kind == 'recipe' %}
+        <label>Артикулы товаров для рецепта <textarea name="product_skus" maxlength="800" rows="2">{{ draft.product_skus|default:'' }}</textarea></label>
+        <small>До 12 артикулов через пробел или с новой строки. Порядок сохранится при публикации рецепта.</small>
+        {% endif %}
         <label>SEO-описание <input name="seo_description" value="{{ draft.seo_description }}" maxlength="300"></label>
         <label>Иллюстрация <select name="image_id"><option value="">Без иллюстрации</option>
           {% for item in assets %}<option value="{{ item.pk }}" {% if item.pk|stringformat:"s" == selected_image_id %}selected{% endif %}>{{ item.alt }}</option>{% endfor %}
@@ -46,6 +50,7 @@
         <h3>{{ draft.title }}</h3>
         {% if selected.image_id and can_edit %}<img class="publication-image" src="{% url 'content_preview_image' selected.image_id %}" alt="{{ selected.image.alt }}">{% endif %}
         {{ draft.body|linebreaks }}
+        {% if draft.product_skus %}<p>Связанные артикулы · {{ draft.product_skus }}</p>{% endif %}
       </section>
       {% if can_publish %}
       <form method="post" class="work-item">

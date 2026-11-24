@@ -266,15 +266,24 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   void openRewards() => openPage(RewardsScreen(api: widget.api));
 
-  void openProduct(String id, String sku) => openPage(ProductDetailsScreen(
+  void openPublications() => openPage(PublicationsScreen(
+        api: widget.api,
+        openProduct: buyer
+            ? (id, sku, language) => openProduct(id, sku, language: language)
+            : null,
+      ));
+
+  void openProduct(String id, String sku, {String? language}) =>
+      openPage(ProductDetailsScreen(
         api: widget.api,
         productId: id,
-        language: homeLanguage,
+        language: language ?? homeLanguage,
         cartQuantity: () => cart[sku] ?? 0,
         add: (product, amount) =>
             change(product, amount, checkAvailability: true),
-        openRelated: (product) =>
-            openProduct(product['id'] as String, product['sku'] as String),
+        openRelated: (product) => openProduct(
+            product['id'] as String, product['sku'] as String,
+            language: language),
         openCart: () {
           final market = ModalRoute.of(context);
           Navigator.of(context).popUntil((route) => route == market);
@@ -512,8 +521,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             openCatalog: openCatalog,
             openRewards: openRewards,
             openOrders: history,
-            openPublications: () =>
-                openPage(PublicationsScreen(api: widget.api)),
+            openPublications: openPublications,
             productCard: (row) => productCard(row, compact: true),
             purchasedProductCard: (row) =>
                 productCard(row, compact: true, pastPurchase: true),
@@ -654,7 +662,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
           ListTile(
               leading: const Icon(Icons.menu_book_outlined),
               title: Text(context.tr('Новости и рецепты')),
-              onTap: () => openPage(PublicationsScreen(api: widget.api))),
+              onTap: openPublications),
         ],
       );
 
@@ -790,10 +798,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                     child: Text(context.tr('Профиль')),
                   ),
                 OutlinedButton(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                        builder: (_) => PublicationsScreen(api: widget.api)),
-                  ),
+                  onPressed: openPublications,
                   child: Text(context.tr('Новости и рецепты')),
                 ),
                 FilledButton(

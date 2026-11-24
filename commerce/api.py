@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, catalog_browse, catalog_translations, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, fulfillment, gopay, homepage, marketing, marketing_metrics,
-    operations, order_corrections, partner_finance, partners, pricing, product_reviews, redelivery, referrals, refunds, reporting, sales,
+    operations, order_corrections, partner_finance, partners, pricing, product_reviews, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     stock_monitor,
     word_campaign,
@@ -631,7 +631,19 @@ def public_homepage(request, user, data):
 def public_content(request, user, data):
     channel = content.query_code(request.GET, "channel", content.CHANNELS, "web")
     language = content.query_code(request.GET, "language", ContentPage.Language.values, "ru")
-    return listing(request, content.public_queryset(channel, language), content.public_view)
+    entries = content.public_queryset(channel, language)
+    if "kind" in request.GET:
+        kind = content.query_code(request.GET, "kind", ContentPage.Kind.values)
+        entries = entries.filter(page__kind=kind)
+    offset, limit = paging(request)
+    fetched = list(entries[offset:offset + limit + 1])
+    page = fetched[:limit]
+    products = recipes.products_by_revision(page, language)
+    return {
+        "items": [content.public_view(row) | ({"products": products[row.pk]} if row.pk in products else {})
+                  for row in page],
+        "next_offset": offset + limit if len(fetched) > limit else None,
+    }
 
 
 @api("POST")

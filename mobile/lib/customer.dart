@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'buyer_home.dart';
 import 'retail_strings.dart';
 import 'address_book.dart';
 
@@ -135,19 +136,66 @@ const languageChoices = [
 
 class PublicationsScreen extends StatefulWidget {
   final BarkadApi api;
+  final void Function(String id, String sku, String language)? openProduct;
 
-  const PublicationsScreen({super.key, required this.api});
+  const PublicationsScreen({super.key, required this.api, this.openProduct});
 
   @override
   State<PublicationsScreen> createState() => _PublicationsScreenState();
 }
 
 class _PublicationsScreenState extends State<PublicationsScreen> {
-  String language = 'ru';
+  late String language = retailLanguage(widget.api.language);
+  bool recipesOnly = false;
+  int offset = 0;
   late Future<Json> feed = load();
 
-  Future<Json> load() => widget.api.get('/content/public',
-      query: {'channel': 'mobile', 'language': language});
+  Future<Json> load() => widget.api.get('/content/public', query: {
+        'channel': 'mobile',
+        'language': language,
+        if (recipesOnly) 'kind': 'recipe',
+        if (offset != 0) 'offset': '$offset',
+      });
+
+  void reload({int pageOffset = 0}) => setState(() {
+        offset = pageOffset;
+        feed = load();
+      });
+
+  Widget publication(Json row) {
+    final cover = catalogImage(widget.api,
+        {'url': row['image_url'], 'alt': row['image_alt'] ?? row['title']},
+        height: 170);
+    final products = (row['products'] as List?)?.cast<Json>() ?? [];
+    final openProduct = widget.openProduct;
+    return Card(
+      child: ExpansionTile(
+        title: Text(row['title'] as String),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (cover != null) cover,
+          SelectableText(row['body'] as String),
+          if (products.isNotEmpty && openProduct != null) ...[
+            const SizedBox(height: 12),
+            Text(context.tr('Товары для рецепта'),
+                style: Theme.of(context).textTheme.titleSmall),
+            for (final product in products)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(product['name'] as String),
+                subtitle: Text(
+                    "${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}"
+                    "${product['available'] == 0 ? '\n' + context.tr('Временно нет') : ''}"),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openProduct(product['id'] as String,
+                    product['sku'] as String, language),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -157,35 +205,55 @@ class _PublicationsScreenState extends State<PublicationsScreen> {
           builder: (context, snapshot) {
             final rows =
                 snapshot.hasData ? jsonItems(snapshot.data!) : <Json>[];
+            final next = snapshot.data?['next_offset'] as int?;
             return ListView(padding: const EdgeInsets.all(16), children: [
-              DropdownButton<String>(
-                  value: language,
-                  items: languageChoices,
-                  onChanged: (value) {
-                    setState(() {
-                      language = value!;
-                      feed = load();
-                    });
-                  }),
+              Wrap(
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DropdownButton<String>(
+                        value: language,
+                        items: languageChoices,
+                        onChanged: (value) {
+                          language = value!;
+                          reload();
+                        }),
+                    FilterChip(
+                      label: Text(context.tr('Рецепты')),
+                      selected: recipesOnly,
+                      onSelected: (value) {
+                        recipesOnly = value;
+                        reload();
+                      },
+                    ),
+                  ]),
               if (snapshot.connectionState != ConnectionState.done)
                 const LinearProgressIndicator()
               else if (snapshot.hasError) ...[
                 Text(context.retailError(snapshot.error!)),
                 TextButton(
-                    onPressed: () => setState(() => feed = load()),
+                    onPressed: () => reload(pageOffset: offset),
                     child: Text(context.tr('Повторить'))),
               ] else if (rows.isEmpty)
-                Text(context.tr('На этом языке пока нет публикаций.'))
+                Text(context.tr(recipesOnly
+                    ? 'На этом языке пока нет рецептов.'
+                    : 'На этом языке пока нет публикаций.'))
               else
-                for (final row in rows)
-                  Card(
-                      child: ExpansionTile(
-                          title: Text(row['title'] as String),
-                          children: [
-                        Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: SelectableText(row['body'] as String)),
-                      ])),
+                for (final row in rows) publication(row),
+              if (snapshot.connectionState == ConnectionState.done &&
+                  (offset > 0 || next != null))
+                Wrap(children: [
+                  if (offset > 0)
+                    TextButton(
+                      onPressed: () => reload(pageOffset: offset - 30),
+                      child: Text(context.tr('Предыдущие публикации')),
+                    ),
+                  if (next != null && next <= 50000)
+                    TextButton(
+                      onPressed: () => reload(pageOffset: next),
+                      child: Text(context.tr('Следующие публикации')),
+                    ),
+                ]),
             ]);
           },
         ),

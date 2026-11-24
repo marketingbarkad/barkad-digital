@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, text_field
-from .models import ContentImage, ContentPage, ContentRevision, ContentRoute
+from .models import ContentImage, ContentPage, ContentRevision, ContentRoute, Product
 
 
 CHANNELS = {"web", "mobile"}
@@ -39,10 +39,24 @@ def schedule_value(data, field, default=None):
 
 
 def draft_view(page):
-    return {field: getattr(page, field) for field in ("slug", "language", "kind", "title", "body",
+    draft = {field: getattr(page, field) for field in ("slug", "language", "kind", "title", "body",
                                                        "seo_description", "indexable", "version")} | {
         "id": str(page.pk), "image_id": str(page.image_id) if page.image_id else None,
     }
+    if page.kind == ContentPage.Kind.RECIPE:
+        skus = {str(pk): sku for pk, sku in Product.objects.filter(pk__in=page.recipe_product_ids).values_list("pk", "sku")}
+        draft["product_skus"] = " ".join(skus[pk] for pk in page.recipe_product_ids if pk in skus)
+    return draft
+
+
+def product_ids_by_sku(data, field, *, required=True):
+    skus = text_field(data, field, 800, required=required).split()
+    if len(skus) > 12 or len(set(skus)) != len(skus):
+        raise bad_input(field)
+    products = Product.objects.filter(sku__in=skus).in_bulk(field_name="sku")
+    if len(products) != len(skus):
+        raise bad_input(field)
+    return [str(products[sku].pk) for sku in skus]
 
 
 def slug_field(data):
@@ -60,6 +74,11 @@ def save_draft(user, data, page_id=None):
     slug = slug_field(data)
     fields = {"title": text_field(data, "title", 160), "body": text_field(data, "body", 10000),
               "seo_description": text_field(data, "seo_description", 300, required=False)}
+    if "product_skus" in data:
+        if kind == ContentPage.Kind.RECIPE:
+            fields["recipe_product_ids"] = product_ids_by_sku(data, "product_skus", required=False)
+        elif text_field(data, "product_skus", 800, required=False):
+            raise bad_input("product_skus")
     indexable = data.get("indexable", True)
     if type(indexable) is not bool:
         raise bad_input("indexable")
@@ -140,7 +159,8 @@ def publish(user, page_id, data, *, withdraw=False):
         reason = text_field(data, "reason", 400, required=False)
     page.version += 1
     page.save(update_fields=("version", "updated_at"))
-    snapshot = {key: getattr(page, key) for key in ("title", "body", "seo_description", "indexable", "image_id")}
+    snapshot = {key: getattr(page, key) for key in
+                ("title", "body", "seo_description", "indexable", "image_id", "recipe_product_ids")}
     release = ContentRevision.objects.create(
         page=page, actor=user, version=page.version, action=action, reason=reason,
         starts_at=starts_at, ends_at=ends_at, website="web" in channels, mobile="mobile" in channels, **snapshot,

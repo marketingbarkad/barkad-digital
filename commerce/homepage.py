@@ -79,16 +79,6 @@ def form_number(data, field):
         raise bad_input(field) from None
 
 
-def collection_products(data):
-    values = text_field(data, "skus", 800).split()
-    if len(values) > 12 or len(set(values)) != len(values):
-        raise bad_input("skus")
-    products = Product.objects.filter(sku__in=values).in_bulk(field_name="sku")
-    if len(products) != len(values):
-        raise bad_input("skus")
-    return [str(products[sku].pk) for sku in values]
-
-
 @transaction.atomic
 def save(actor, data):
     content.require_permission(actor, "publish")
@@ -126,7 +116,7 @@ def save(actor, data):
     else:
         row.title = text_field(data, "title", 140)
         row.body = text_field(data, "body", 280, required=False)
-        row.product_ids = collection_products(data)
+        row.product_ids = content.product_ids_by_sku(data, "skus")
         row.catalog_section = content.query_code(data, "catalog_section", catalog_browse.SECTIONS, "")
     row.updated_by = actor
     row.save()
