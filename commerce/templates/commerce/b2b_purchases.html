@@ -21,6 +21,9 @@
           {% for value, label in trends %}<option value="{{ value }}"{% if trend == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
       </label>
+      <label>Максимум категорий за период
+        <input name="max_categories" type="number" min="1" step="1" value="{{ max_categories|default_if_none:'' }}">
+      </label>
       <button>Показать</button>
     </form>
     <p><a href="{% url 'b2b_category_trends_office' %}?start={{ period.start }}&amp;end={{ period.end }}&amp;status={{ status }}">Динамика по категориям</a></p>
@@ -30,6 +33,7 @@
     <p>Рост и снижение сравнивают сумму у компаний с заказами в обоих периодах. Прекращение означает, что заказы были только в предыдущем периоде. Первая закупка определяется по всей истории заказов с выбранным статусом.</p>
     <p>Заказ считается повторным, если у компании уже был заказ с выбранным статусом. При выборе всех статусов учитываются все заказы компании.</p>
     <p>Заказы в неделю рассчитаны по числу календарных дней выбранного периода. Среднее число товарных единиц рассчитано по количеству в строках заказов.</p>
+    <p>Категории считаются по текущему каталогу и заказам за выбранный период. Фильтр по максимуму показывает компании, купившие хотя бы в одной категории.</p>
     {% if items %}
     <div class="table-wrap"><table>
       <thead><tr>
@@ -37,7 +41,7 @@
         <th scope="col">Сумма заказов, сом</th><th scope="col">Средний заказ, сом</th><th scope="col">Последний заказ</th>
         <th scope="col">Заказов ранее</th><th scope="col">Сумма ранее, сом</th><th scope="col">Изменение суммы, сом</th>
         <th scope="col">Доля повторных заказов</th><th scope="col">Заказов в неделю</th>
-        <th scope="col">Товарных единиц в заказе в среднем</th>
+        <th scope="col">Товарных единиц в заказе в среднем</th><th scope="col">Категорий в закупках</th>
       </tr></thead>
       <tbody>{% for row in items %}<tr>
         <th scope="row"><a href="{% url 'b2b_category_trends_office' %}?start={{ period.start }}&amp;end={{ period.end }}&amp;status={{ status }}&amp;company={{ row.company_id }}">{{ row.company_name }}</a></th><td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
@@ -49,10 +53,11 @@
         <td>{% if row.orders %}{{ row.repeat_percent|floatformat:1 }}% ({{ row.repeat_orders }} из {{ row.orders }}){% else %}—{% endif %}</td>
         <td>{{ row.weekly_orders|floatformat:2 }}</td>
         <td>{% if row.orders %}{{ row.average_units|floatformat:2 }}{% else %}—{% endif %}</td>
+        <td>{{ row.category_count }}</td>
       </tr>{% endfor %}</tbody>
     </table></div>
     {% else %}
-    <p>{% if trend == 'all' %}За выбранный период закупок нет.{% else %}По выбранным фильтрам закупок нет.{% endif %}</p>
+    <p>{% if trend == 'all' and not max_categories %}За выбранный период закупок нет.{% else %}По выбранным фильтрам закупок нет.{% endif %}</p>
     {% endif %}
     {% if prev_query or next_query %}
     <nav aria-label="Страницы отчёта">

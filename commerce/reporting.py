@@ -163,6 +163,14 @@ def b2b_purchases(user, params):
     if trend not in B2B_PURCHASE_TRENDS:
         raise bad_input("trend")
     _, trend_filter = B2B_PURCHASE_TRENDS[trend]
+    max_categories = None
+    if params.get("max_categories"):
+        try:
+            max_categories = int(params["max_categories"])
+        except ValueError:
+            raise bad_input("max_categories") from None
+        if not 1 <= max_categories <= 2_147_483_647:
+            raise bad_input("max_categories")
     qualifying = Order.objects.filter(site__isnull=False)
     if status != "all":
         qualifying = qualifying.filter(status=status)
@@ -174,6 +182,15 @@ def b2b_purchases(user, params):
     order_units = OrderLine.objects.filter(order_id=OuterRef("pk")).order_by().values("order_id").annotate(
         units=Sum("quantity", output_field=BigIntegerField()),
     ).values("units")
+    category_lines = OrderLine.objects.filter(
+        order__site__company_id=OuterRef("company_id"), order__created_at__gte=start_at,
+        order__created_at__lt=datetime.combine(combined.end + timedelta(days=1), time.min, BISHKEK),
+    ).exclude(product__category="")
+    if status != "all":
+        category_lines = category_lines.filter(order__status=status)
+    categories = category_lines.order_by().values("order__site__company_id").annotate(
+        total=Count("product__category", distinct=True),
+    ).values("total")
     companies = combined.filter(qualifying).values(
         company_id=F("site__company_id"), company_name=F("site__company__name"),
     ).annotate(
@@ -185,8 +202,13 @@ def b2b_purchases(user, params):
         previous_orders=Count("pk", filter=~current),
         previous_ordered_minor=Sum("total_minor", filter=~current, default=0),
         repeat_orders=Count("pk", filter=current & Q(Exists(earlier))),
-    ).filter(trend_filter).order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
-    return metadata | {"trend": trend, "period_days": (combined.end - start_at.date()).days + 1}, companies
+    ).annotate(category_count=Coalesce(Subquery(categories), 0)).filter(trend_filter)
+    if max_categories is not None:
+        companies = companies.filter(category_count__range=(1, max_categories))
+    companies = companies.order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
+    metadata |= {"trend": trend, "period_days": (combined.end - start_at.date()).days + 1,
+                 "max_categories": max_categories}
+    return metadata, companies
 
 
 def b2b_category_trends(user, params):

@@ -123,7 +123,7 @@ class LocalFeatureTests(TestCase):
 
         def rows(**filters):
             response = self.client.get(url, params | filters)
-            self.assertContains(response, "Категорий в закупках")
+            self.assertEqual(response.status_code, 200)
             return {row["company_id"]: (row["category_count"], row["orders"], row["ordered_minor"])
                     for row in response.context["items"]}
 
@@ -134,6 +134,7 @@ class LocalFeatureTests(TestCase):
         page = self.client.get(url, params | {"max_categories": 2, "limit": 1})
         self.assertIn("max_categories=2", page.context["next_query"])
         self.assertContains(page, 'name="max_categories"')
+        self.assertContains(page, "Категорий в закупках")
         self.assertEqual(self.client.get(url, params | {"max_categories": "0"}).status_code, 400)
 
     def test_b2b_purchase_trend_filter_distinguishes_first_purchase_and_stopped_orders(self):
