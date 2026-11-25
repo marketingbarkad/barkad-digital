@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from .content import public_queryset, require_permission
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
-from .models import ContentImage, ContentPage, ContentRevision, MediaFolder, Product
+from .models import ContentImage, ContentPage, ContentRevision, MediaFolder, MediaTag, Product
 
 
 MAX_INPUT = 3 * 1024 * 1024
@@ -37,6 +37,33 @@ def move_image(user, data):
     folder = find_folder(data["folder_id"]) if data.get("folder_id") else None
     if not ContentImage.objects.filter(pk=identity(data.get("asset_id"))).update(folder=folder):
         raise missing()
+
+
+@transaction.atomic
+def edit_image(user, data):
+    require_permission(user, "change")
+    alt = text_field(data, "alt", 160)
+    raw_tags = text_field(data, "tags", 520, required=False)
+    names = {}
+    for value in raw_tags.split(","):
+        name = value.strip()
+        if len(name) > 40:
+            raise Problem("bad_input", "Длина тега не должна превышать 40 символов.", 400)
+        if name:
+            names.setdefault(name.casefold(), name)
+    if len(names) > 10:
+        raise Problem("bad_input", "Добавьте не больше 10 тегов на изображение.", 400)
+
+    image = ContentImage.objects.select_for_update().only("alt").filter(pk=identity(data.get("asset_id"))).first()
+    if image is None:
+        raise missing()
+    tags = []
+    for key in sorted(names):
+        tag, _ = MediaTag.objects.get_or_create(name_key=key, defaults={"name": names[key]})
+        tags.append(tag)
+    image.alt = alt
+    image.save(update_fields=("alt",))
+    image.tags.set(tags)
 
 
 def upload(user, data, file):

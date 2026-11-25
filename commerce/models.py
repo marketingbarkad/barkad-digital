@@ -605,7 +605,19 @@ class MediaFolder(Identified):
         return self.name
 
 
+class MediaTag(Identified):
+    name = models.CharField(max_length=40)
+    name_key = models.CharField(max_length=120, unique=True, editable=False)
+
+    class Meta:
+        ordering = ("name_key",)
+
+    def __str__(self):
+        return self.name
+
+
 class ContentImage(Identified):
+    tags = models.ManyToManyField(MediaTag, blank=True, related_name="images")
     folder = models.ForeignKey(MediaFolder, null=True, blank=True, on_delete=models.PROTECT)
     alt = models.CharField(max_length=160)
     body = models.BinaryField(editable=False)

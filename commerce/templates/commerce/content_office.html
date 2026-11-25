@@ -130,6 +130,13 @@
           <option value="unfiled"{% if asset_folder == 'unfiled' %} selected{% endif %}>Без папки</option>
           {% for folder in asset_folders %}<option value="{{ folder.pk }}"{% if folder.pk|stringformat:"s" == asset_folder %} selected{% endif %}>{{ folder.name }}</option>{% endfor %}
         </select></label>
+        <div>
+          <label for="asset-tag-filter">Тег</label>
+          <select id="asset-tag-filter" name="asset_tag">
+            <option value="">Все теги</option>
+            {% for tag in asset_tags %}<option value="{{ tag.pk }}"{% if tag.pk|stringformat:"s" == asset_tag %} selected{% endif %}>{{ tag.name }}</option>{% endfor %}
+          </select>
+        </div>
         <label>Поиск по подписи <input name="asset_q" value="{{ asset_query }}" maxlength="100"></label>
         <button>Найти</button>
       </form>
@@ -137,6 +144,18 @@
         {% for image in library %}
         <li><a href="{% url 'content_preview_image' image.pk %}">{{ image.alt }}</a> · {{ image.width }} × {{ image.height }}
           · {{ image.folder.name|default:"Без папки" }}
+          {% if image.tags.all %}<p>{{ image.tags.all|join:", " }}</p>{% endif %}
+          <details><summary>Изменить подпись и теги</summary>
+            <form method="post">
+              {% csrf_token %}
+              {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}">{% endif %}
+              <input type="hidden" name="asset_id" value="{{ image.pk }}">
+              <label>Подпись <input name="alt" value="{{ image.alt }}" maxlength="160" required></label>
+              <label>Теги через запятую <input name="tags" value="{{ image.tags.all|join:', ' }}" maxlength="520"></label>
+              <small>До 10 тегов, до 40 символов каждый.</small>
+              <button name="action" value="edit_asset">Сохранить подпись и теги</button>
+            </form>
+          </details>
           {% if asset_folders %}
           <details><summary>Переместить файл</summary>
             <form method="post">

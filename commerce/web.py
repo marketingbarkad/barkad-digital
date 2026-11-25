@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from . import account, catalog_browse, catalog_seo, catalog_translations, content, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, seo, shared_cart, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
-from .models import ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, Product
+from .models import ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, MediaTag, Product
 from .sales import buy_again, catalog, product_detail, recommendations, repeat_order
 
 
@@ -444,10 +444,11 @@ def content_office(request):
     dependencies = []
     asset_query = request.GET.get("asset_q", "").strip()[:100]
     asset_folder = request.GET.get("asset_folder", "")[:100]
+    asset_tag = request.GET.get("asset_tag", "")[:100]
     assets = ContentImage.objects.select_related("folder").only(
         "alt", "width", "height", "folder__name",
     ).order_by("-created_at", "pk")
-    library = assets.filter(alt__icontains=asset_query)
+    library = assets.filter(alt__icontains=asset_query).prefetch_related("tags")
     draft = None
     try:
         if page_id:
@@ -455,21 +456,25 @@ def content_office(request):
         if can_edit and asset_folder:
             folder = None if asset_folder == "unfiled" else media.find_folder(asset_folder)
             library = library.filter(folder=folder)
+        if can_edit and asset_tag:
+            library = library.filter(tags__pk=content.identity(asset_tag))
         if request.method == "POST":
             data = request.POST.dict()
             action = data.get("action")
-            if action in {"asset", "remove_asset", "create_asset_folder", "move_asset"}:
+            if action in {"asset", "remove_asset", "create_asset_folder", "move_asset", "edit_asset"}:
                 if action == "asset":
                     media.upload(request.user, data, request.FILES.get("file"))
                 elif action == "remove_asset":
                     media.remove(request.user, content.identity(data.get("asset_id")))
                 elif action == "create_asset_folder":
                     media.create_folder(request.user, data)
-                else:
+                elif action == "move_asset":
                     media.move_image(request.user, data)
+                else:
+                    media.edit_image(request.user, data)
                 filters = {key: value for key, value in (
                     ("page", selected.pk if selected else None),
-                    ("asset_q", asset_query), ("asset_folder", asset_folder),
+                    ("asset_q", asset_query), ("asset_folder", asset_folder), ("asset_tag", asset_tag),
                 ) if value}
                 target = "?" + urlencode(filters) if filters else ""
                 return redirect(reverse("content_office") + target)
@@ -508,6 +513,7 @@ def content_office(request):
         "assets": assets[:100] if can_edit else [],
         "library": library[:100] if can_edit else [],
         "asset_folders": list(MediaFolder.objects.all()) if can_edit else [], "asset_folder": asset_folder,
+        "asset_tag": asset_tag, "asset_tags": MediaTag.objects.filter(images__isnull=False).distinct() if can_edit else [],
         "asset_query": asset_query, "dependencies": dependencies,
         "can_remove_asset": can_edit and request.user.has_perm("commerce.delete_contentimage"),
         "selected_image_id": str(selected.image_id) if selected and selected.image_id else "",
