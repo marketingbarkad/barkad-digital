@@ -217,7 +217,14 @@ def b2b_category_trends(user, params):
     return metadata | {"companies": companies, "company_id": company_id}, categories
 
 
-PARTNER_ACTIVITY_FILTERS = {"all": "Все компании", "with_orders": "С заказами", "no_orders": "Без заказов"}
+PARTNER_ACTIVITY_FILTERS = {
+    "all": "Все компании",
+    "with_orders": "С заказами за период",
+    "no_orders": "Без заказов за период",
+    "inactive": "Давно без заказов",
+}
+DEFAULT_INACTIVE_DAYS = 30
+MAX_INACTIVE_DAYS = 3650
 
 
 def b2b_partner_activity(user, params):
@@ -226,6 +233,12 @@ def b2b_partner_activity(user, params):
     activity = params.get("activity", "all")
     if activity not in PARTNER_ACTIVITY_FILTERS:
         raise bad_input("activity")
+    try:
+        inactive_days = int(params.get("inactive_days") or DEFAULT_INACTIVE_DAYS)
+    except ValueError:
+        raise bad_input("inactive_days") from None
+    if not 1 <= inactive_days <= MAX_INACTIVE_DAYS:
+        raise bad_input("inactive_days")
     start_at = datetime.combine(period.start, time.min, BISHKEK)
     end_at = datetime.combine(period.end + timedelta(days=1), time.min, BISHKEK)
     approvals = PartnerDecision.objects.filter(
@@ -258,16 +271,23 @@ def b2b_partner_activity(user, params):
         orders=Count("site__order", distinct=True, filter=in_period),
         ordering_sites=Count("site", distinct=True, filter=in_period),
         last_order_at=Max("site__order__created_at", filter=delivered),
-    )
+    ).order_by("-orders", "name", "pk")
     if activity == "with_orders":
         rows = rows.filter(orders__gt=0)
     elif activity == "no_orders":
         rows = rows.filter(orders=0)
-    rows = rows.order_by("-orders", "name", "pk").values(
+    elif activity == "inactive":
+        cutoff = end_at - timedelta(days=inactive_days)
+        rows = rows.filter(last_order_at__lt=cutoff).order_by("last_order_at", "name", "pk")
+    rows = rows.values(
         "id", "name", "active", "sites", "first_approved_at", "orders", "ordering_sites", "last_order_at",
         "claims_opened", "returns_received",
     )
-    return {"period": period.params(), "activity": activity, "metrics": metrics}, rows
+    metadata = {
+        "period": period.params(), "activity": activity, "metrics": metrics,
+        "inactive_days": inactive_days, "as_of": period.end,
+    }
+    return metadata, rows
 
 
 def assortment(user, params):

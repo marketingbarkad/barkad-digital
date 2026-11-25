@@ -244,8 +244,16 @@ def b2b_category_trends(request):
 def b2b_partner_activity(request):
     def load_rows():
         metadata, rows = reporting.b2b_partner_activity(request.user, request.GET)
-        return metadata | listing(request, rows, lambda row: row) | {
+
+        def display(row):
+            last_order_at = row["last_order_at"]
+            last_order_day = timezone.localdate(last_order_at, reporting.BISHKEK) if last_order_at else None
+            days = (metadata["as_of"] - last_order_day).days if last_order_day else None
+            return row | {"days_since_order": days}
+
+        return metadata | listing(request, rows, display) | {
             "activity_filters": reporting.PARTNER_ACTIVITY_FILTERS.items(),
+            "max_inactive_days": reporting.MAX_INACTIVE_DAYS,
         }
 
     return register_page(request, "commerce/b2b_partner_activity.html", load_rows)
