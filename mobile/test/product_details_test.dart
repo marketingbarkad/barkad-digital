@@ -17,7 +17,17 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     const id = 'ed6f6c02-8f06-47c0-bd1d-ba9663fd97e4';
-    final product = {...item, 'id': id, 'name': 'Ашкабак мантысы'};
+    const photo = '/media/content/3c0a9a63-6507-4799-8cd5-fcf2ed5af628/';
+    final product = {
+      ...item,
+      'id': id,
+      'name': 'Ашкабак мантысы',
+      'image': {
+        'url': photo,
+        'alt': 'Фото',
+        'variants': {'catalog': '${photo}catalog/', 'detail': photo}
+      }
+    };
     var quantity = 1;
     var version = 2;
     final api = fakeApi((request) async {
@@ -71,6 +81,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ашкабак мантысы'));
     await tester.pumpAndSettle();
+    final detailPhoto = tester.widget<Image>(find.byType(Image).first);
+    expect((detailPhoto.image as NetworkImage).url, 'https://test.example$photo');
     expect(find.text('Курамы'), findsOneWidget);
     expect(find.text('Ашкабак жана камыр'), findsOneWidget);
     expect(find.text('При −18 °C'), findsOneWidget);
