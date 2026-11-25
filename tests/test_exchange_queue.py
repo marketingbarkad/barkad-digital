@@ -1,7 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from commerce.models import Order, Outbox, StaffProfile
+from commerce.models import Order, OrderLine, Outbox, Product, StaffProfile
 
 
 API = "/api/v1"
@@ -99,3 +100,54 @@ class ExchangeQueueTests(TestCase):
         self.assertContains(history, "Поставлен в очередь")
         self.assertNotContains(history, "Впервые выдан адаптеру")
         self.assertNotContains(history, "От первой выдачи до подтверждения")
+
+
+    def test_stock_history_keeps_applied_versions_and_released_reservations(self):
+        url = "/office/integrations/stock/"
+        product = Product.objects.create(
+            external_id="1C-MANTI", sku="MANTI", name="Манты", category="Заморозка",
+            unit="уп.", retail_price_minor=1200, available=10, stock_version=5,
+        )
+        other = Product.objects.create(
+            external_id="1C-LAGMAN", sku="LAGMAN", name="Лагман", category="Заморозка",
+            unit="уп.", retail_price_minor=1500,
+        )
+        Order.objects.filter(pk=self.order.pk).update(exchange_status="acknowledged")
+        line = OrderLine.objects.create(order=self.order, product=product, sku=product.sku,
+                                        name=product.name, unit=product.unit, unit_price_minor=1200, quantity=2)
+        snapshot = {"external_id": product.external_id, "available": 8, "version": 6,
+                    "reflected_order_ids": [str(self.order.pk)]}
+        first = self.integration("/stock", "post", snapshot)
+        self.assertEqual(first.json(), {"applied": True, "version": 6})
+        repeat = self.integration("/stock", "post", snapshot)
+        self.assertEqual(repeat.json(), {"applied": False, "version": 6})
+        for data, expected in (({"version": 5}, 200), ({"available": 7}, 409),
+                               ({"version": 7, "reflected_order_ids": ["invalid"]}, 404)):
+            response = self.integration("/stock", "post", {**snapshot, **data})
+            self.assertEqual(response.status_code, expected, response.content)
+        latest = {**snapshot, "available": 12, "version": 8}
+        self.assertEqual(self.integration("/stock", "post", latest).status_code, 200)
+        self.assertEqual(self.integration("/stock", "post", {
+            "external_id": other.external_id, "available": 3, "version": 1,
+        }).status_code, 200)
+        line.refresh_from_db()
+        self.assertFalse(line.held)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get("/office/integrations/"), f'href="{url}"')
+        history = self.client.get(url, {"q": "manti"})
+        self.assertContains(history, "1C-MANTI", count=2)
+        self.assertContains(history, str(product.pk), count=2)
+        self.assertNotContains(history, other.external_id)
+        rows = list(history.context["page"])
+        self.assertEqual([(row.version, row.previous_version, row.available, row.previous_available,
+                           row.released_lines) for row in rows], [(8, 6, 12, 8, 0), (6, 5, 8, 10, 1)])
+        self.assertContains(history, timezone.localtime(rows[0].applied_at).isoformat(timespec="seconds")[:19])
+        self.assertNotContains(history, self.order.address)
+
+    def test_stock_history_requires_exchange_operator_permission(self):
+        url = "/office/integrations/stock/"
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(url), "Обновлений остатков пока нет")
