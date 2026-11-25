@@ -239,3 +239,61 @@ class ContentMediaTests(TestCase):
         self.assertEqual(removed.status_code, 302)
         self.assertEqual(parse_qs(urlsplit(removed.url).query)["asset_usage"], ["unused"])
         self.assertFalse(ContentImage.objects.filter(pk=free.pk).exists())
+
+    def test_batch_upload_reports_each_file_and_preserves_valid_images(self):
+        from django.urls import reverse
+        from commerce.models import ContentImage, MediaFolder
+
+        office = reverse("content_office")
+        folder = MediaFolder.objects.create(name="Баннеры", name_key="баннеры")
+
+        def image(name, format, content_type):
+            buffer = BytesIO()
+            Image.new("RGB", (8, 4), "red").save(buffer, format=format)
+            return SimpleUploadedFile(name, buffer.getvalue(), content_type=content_type)
+
+        files = [image("Зима.png", "PNG", "image/png"),
+                 SimpleUploadedFile("broken.png", b"not an image", content_type="image/png"),
+                 image("Весна.jpg", "JPEG", "image/jpeg")]
+        response = self.client.post(office, {
+            "action": "upload_asset_batch", "files": files, "folder_id": folder.pk,
+        })
+        self.assertEqual(response.status_code, 302)
+        report = self.client.get(response.url)
+        self.assertContains(report, "Зима.png — загружен")
+        self.assertContains(report, "Весна.jpg — загружен")
+        self.assertContains(report, "broken.png — файл повреждён или параметры изображения не поддерживаются")
+        self.assertEqual(parse_qs(urlsplit(response.url).query)["asset_folder"], [str(folder.pk)])
+        assets = list(ContentImage.objects.filter(folder=folder).order_by("alt"))
+        self.assertEqual([asset.alt for asset in assets], ["Весна", "Зима"])
+        for asset in assets:
+            preview = self.client.get(reverse("content_preview_image", args=[asset.pk]))
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual(preview["Content-Type"], "image/png")
+            self.assertEqual(Image.open(BytesIO(preview.content)).size, (8, 4))
+            self.assertEqual(asset.uploaded_by, self.admin)
+        self.assertNotContains(self.client.get(response.url), "broken.png")
+        self.assertEqual(ContentImage.objects.count(), 2)
+
+    def test_batch_upload_validates_permission_folder_and_file_count(self):
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+        from commerce.models import ContentImage
+
+        office = reverse("content_office")
+        form = {"action": "upload_asset_batch"}
+        publisher = get_user_model().objects.create_user("batch-publisher")
+        publisher.user_permissions.add(Permission.objects.get(codename="publish_contentpage"))
+        self.client.force_login(publisher)
+        self.assertNotContains(self.client.get(office), "Массовая загрузка")
+        self.assertEqual(self.client.post(office, form).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(office), 'name="files" multiple')
+        self.assertEqual(self.client.post(office, form).status_code, 400)
+        test_file = SimpleUploadedFile("folder-test.png", b"invalid", content_type="image/png")
+        self.assertEqual(self.client.post(office, form | {
+            "folder_id": "5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb", "files": [test_file],
+        }).status_code, 404)
+        files = [SimpleUploadedFile(f"{index}.png", b"invalid", content_type="image/png") for index in range(11)]
+        self.assertContains(self.client.post(office, form | {"files": files}), "до 10 изображений", status_code=400)
+        self.assertFalse(ContentImage.objects.exists())
