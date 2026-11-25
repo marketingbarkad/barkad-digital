@@ -26,18 +26,21 @@
       <dt>Компаний, впервые одобренных за период</dt><dd>{{ metrics.new_partners }}</dd>
     </dl>
     <p>Одобрение подтверждается журналом заявок. Доставленные заказы отбираются по дате создания. Даты указаны по Бишкеку.</p>
+    <p>Претензии учитываются по дате подачи, возвраты — по дате приёмки на складе.</p>
     {% if items %}
     <div class="table-wrap"><table>
       <thead><tr>
         <th scope="col">Компания</th><th scope="col">Статус компании сейчас</th><th scope="col">Точек в реестре</th>
         <th scope="col">Первое одобрение</th><th scope="col">Заказов за период</th><th scope="col">Точек с заказами за период</th>
         <th scope="col">Последний заказ на конец периода</th>
+        <th scope="col">Подано претензий</th><th scope="col">Принято возвратов на склад</th>
       </tr></thead>
       <tbody>{% for row in items %}<tr>
         <th scope="row">{{ row.name }}</th><td>{{ row.active|yesno:"Активна,Отключена" }}</td><td>{{ row.sites }}</td>
         <td>{% if row.first_approved_at %}<time datetime="{{ row.first_approved_at|date:'c' }}">{{ row.first_approved_at|date:'d.m.Y' }}</time>{% else %}—{% endif %}</td>
         <td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
         <td>{% if row.last_order_at %}<time datetime="{{ row.last_order_at|date:'c' }}">{{ row.last_order_at|date:'d.m.Y' }}</time>{% else %}—{% endif %}</td>
+        <td>{{ row.claims_opened }}</td><td>{{ row.returns_received }}</td>
       </tr>{% endfor %}</tbody>
     </table></div>
     {% else %}

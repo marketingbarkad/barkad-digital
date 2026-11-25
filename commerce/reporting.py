@@ -6,14 +6,16 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
 
 from .access import staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
-from .models import Company, Delivery, Order, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site
+from .models import (
+    Claim, Company, Delivery, Order, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
+)
 
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
@@ -230,7 +232,15 @@ def b2b_partner_activity(user, params):
 
     delivered = Q(site__order__status="fulfilled", site__order__created_at__lt=end_at)
     in_period = delivered & Q(site__order__created_at__gte=start_at)
+    claims = Claim.objects.filter(
+        line__order__site__company_id=OuterRef("pk"), created_at__gte=start_at, created_at__lt=end_at,
+    ).order_by().values("line__order__site__company_id").annotate(total=Count("pk")).values("total")
+    returns = WarehouseReturn.objects.filter(
+        delivery__order__site__company_id=OuterRef("pk"), received_at__gte=start_at, received_at__lt=end_at,
+    ).order_by().values("delivery__order__site__company_id").annotate(total=Count("pk")).values("total")
     rows = companies.annotate(
+        claims_opened=Coalesce(Subquery(claims), 0),
+        returns_received=Coalesce(Subquery(returns), 0),
         sites=Count("site", distinct=True),
         orders=Count("site__order", distinct=True, filter=in_period),
         ordering_sites=Count("site", distinct=True, filter=in_period),
@@ -242,6 +252,7 @@ def b2b_partner_activity(user, params):
         rows = rows.filter(orders=0)
     rows = rows.order_by("-orders", "name", "pk").values(
         "id", "name", "active", "sites", "first_approved_at", "orders", "ordering_sites", "last_order_at",
+        "claims_opened", "returns_received",
     )
     return {"period": period.params(), "activity": activity, "metrics": metrics}, rows
 
