@@ -208,6 +208,7 @@ def b2b_purchases(request):
 
         return metadata | listing(request, rows, display) | {
             "statuses": [("all", "Все"), *reporting.STATUS_LABELS.items()],
+            "trends": [(value, label) for value, (label, _) in reporting.B2B_PURCHASE_TRENDS.items()],
         }
 
     return register_page(request, "commerce/b2b_purchases.html", load_rows)

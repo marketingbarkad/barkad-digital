@@ -146,10 +146,23 @@ def b2b_periods(params):
     return metadata, combined, datetime.combine(period.start, time.min, BISHKEK)
 
 
+B2B_PURCHASE_TRENDS = {
+    "all": ("Все компании", Q()),
+    "growth": ("Рост закупок", Q(orders__gt=0, previous_orders__gt=0, ordered_minor__gt=F("previous_ordered_minor"))),
+    "decline": ("Снижение закупок", Q(orders__gt=0, previous_orders__gt=0, ordered_minor__lt=F("previous_ordered_minor"))),
+    "stopped": ("Прекращение закупок", Q(orders=0, previous_orders__gt=0)),
+    "first": ("Первая закупка", Q(orders__gt=F("repeat_orders"))),
+}
+
+
 def b2b_purchases(user, params):
     require_role(user, "manager", "director")
     metadata, combined, start_at = b2b_periods(params)
     status = metadata["status"]
+    trend = params.get("trend", "all")
+    if trend not in B2B_PURCHASE_TRENDS:
+        raise bad_input("trend")
+    _, trend_filter = B2B_PURCHASE_TRENDS[trend]
     qualifying = Order.objects.filter(site__isnull=False)
     if status != "all":
         qualifying = qualifying.filter(status=status)
@@ -172,8 +185,8 @@ def b2b_purchases(user, params):
         previous_orders=Count("pk", filter=~current),
         previous_ordered_minor=Sum("total_minor", filter=~current, default=0),
         repeat_orders=Count("pk", filter=current & Q(Exists(earlier))),
-    ).order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
-    return metadata | {"period_days": (combined.end - start_at.date()).days + 1}, companies
+    ).filter(trend_filter).order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
+    return metadata | {"trend": trend, "period_days": (combined.end - start_at.date()).days + 1}, companies
 
 
 def b2b_category_trends(user, params):

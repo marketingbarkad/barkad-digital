@@ -16,12 +16,18 @@
           {% for value, label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
       </label>
+      <label>Динамика закупок
+        <select name="trend">
+          {% for value, label in trends %}<option value="{{ value }}"{% if trend == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
       <button>Показать</button>
     </form>
     <p><a href="{% url 'b2b_category_trends_office' %}?start={{ period.start }}&amp;end={{ period.end }}&amp;status={{ status }}">Динамика по категориям</a></p>
     <p>Источник — цифровые заказы Barkad Digital. Даты заказов указаны по Бишкеку.</p>
     <p>Предыдущий период с <time datetime="{{ previous_period.start }}">{{ previous_period.start }}</time> по
       <time datetime="{{ previous_period.end }}">{{ previous_period.end }}</time>.</p>
+    <p>Рост и снижение сравнивают сумму у компаний с заказами в обоих периодах. Прекращение означает, что заказы были только в предыдущем периоде. Первая закупка определяется по всей истории заказов с выбранным статусом.</p>
     <p>Заказ считается повторным, если у компании уже был заказ с выбранным статусом. При выборе всех статусов учитываются все заказы компании.</p>
     <p>Заказы в неделю рассчитаны по числу календарных дней выбранного периода. Среднее число товарных единиц рассчитано по количеству в строках заказов.</p>
     {% if items %}
@@ -46,7 +52,7 @@
       </tr>{% endfor %}</tbody>
     </table></div>
     {% else %}
-    <p>За выбранный период закупок нет.</p>
+    <p>{% if trend == 'all' %}За выбранный период закупок нет.{% else %}По выбранным фильтрам закупок нет.{% endif %}</p>
     {% endif %}
     {% if prev_query or next_query %}
     <nav aria-label="Страницы отчёта">
