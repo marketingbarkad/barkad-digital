@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Sum
+from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Cast
 from django.http import HttpResponse
 from django.utils import timezone
@@ -13,7 +13,7 @@ from django.utils import timezone
 from .access import staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
-from .models import Company, Delivery, Order, OrderLine, ReportPreset
+from .models import Company, Delivery, Order, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site
 
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
@@ -196,6 +196,50 @@ def b2b_category_trends(user, params):
         previous_line_value_minor=Sum(line_value, filter=~current, default=0),
     ).order_by("-line_value_minor", "-previous_line_value_minor", "category")
     return metadata | {"companies": companies, "company_id": company_id}, categories
+
+
+PARTNER_ACTIVITY_FILTERS = {"all": "Все компании", "with_orders": "С заказами", "no_orders": "Без заказов"}
+
+
+def b2b_partner_activity(user, params):
+    require_role(user, "manager", "director")
+    period = Period.read({"start": params.get("start"), "end": params.get("end"), "channel": "b2b"})
+    activity = params.get("activity", "all")
+    if activity not in PARTNER_ACTIVITY_FILTERS:
+        raise bad_input("activity")
+    start_at = datetime.combine(period.start, time.min, BISHKEK)
+    end_at = datetime.combine(period.end + timedelta(days=1), time.min, BISHKEK)
+    approvals = PartnerDecision.objects.filter(
+        application__site__company_id=OuterRef("pk"),
+        after=PartnerApplication.Status.APPROVED, created_at__lt=end_at,
+    ).order_by("created_at").values("created_at")
+    companies = Company.objects.annotate(first_approved_at=Subquery(approvals[:1]))
+    metrics = companies.aggregate(
+        registered_companies=Count("pk"),
+        approved_companies=Count("pk", filter=Q(first_approved_at__isnull=False)),
+        new_partners=Count("pk", filter=Q(first_approved_at__gte=start_at)),
+    )
+    metrics["submitted_applications"] = PartnerApplication.objects.filter(
+        created_at__gte=start_at, created_at__lt=end_at,
+    ).count()
+    metrics["active_sites"] = Site.objects.filter(active=True, company__active=True).count()
+
+    delivered = Q(site__order__status="fulfilled", site__order__created_at__lt=end_at)
+    in_period = delivered & Q(site__order__created_at__gte=start_at)
+    rows = companies.annotate(
+        sites=Count("site", distinct=True),
+        orders=Count("site__order", distinct=True, filter=in_period),
+        ordering_sites=Count("site", distinct=True, filter=in_period),
+        last_order_at=Max("site__order__created_at", filter=delivered),
+    )
+    if activity == "with_orders":
+        rows = rows.filter(orders__gt=0)
+    elif activity == "no_orders":
+        rows = rows.filter(orders=0)
+    rows = rows.order_by("-orders", "name", "pk").values(
+        "id", "name", "active", "sites", "first_approved_at", "orders", "ordering_sites", "last_order_at",
+    )
+    return {"period": period.params(), "activity": activity, "metrics": metrics}, rows
 
 
 def assortment(user, params):

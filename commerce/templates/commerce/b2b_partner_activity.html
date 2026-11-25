@@ -1,0 +1,54 @@
+{% extends "commerce/base.html" %}
+{% block title %}Регистрация и активность B2B-партнёров · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'report_office' %}">К отчётам</a></p>
+  <h1>Регистрация и активность B2B-партнёров</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <form method="get" class="work-item">
+      <label>С <input name="start" type="date" value="{{ period.start }}" required></label>
+      <label>По <input name="end" type="date" value="{{ period.end }}" required></label>
+      <label>Доставленные заказы за период
+        <select name="activity">
+          {% for value, label in activity_filters %}<option value="{{ value }}"{% if activity == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Показать</button>
+    </form>
+    <dl>
+      <dt>Компаний в реестре сейчас</dt><dd>{{ metrics.registered_companies }}</dd>
+      <dt>Активных точек действующих компаний сейчас</dt><dd>{{ metrics.active_sites }}</dd>
+      <dt>Заявок подано за период</dt><dd>{{ metrics.submitted_applications }}</dd>
+      <dt>Компаний с одобрением на конец периода</dt><dd>{{ metrics.approved_companies }}</dd>
+      <dt>Компаний, впервые одобренных за период</dt><dd>{{ metrics.new_partners }}</dd>
+    </dl>
+    <p>Одобрение подтверждается журналом заявок. Доставленные заказы отбираются по дате создания. Даты указаны по Бишкеку.</p>
+    {% if items %}
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th scope="col">Компания</th><th scope="col">Статус компании сейчас</th><th scope="col">Точек в реестре</th>
+        <th scope="col">Первое одобрение</th><th scope="col">Заказов за период</th><th scope="col">Точек с заказами за период</th>
+        <th scope="col">Последний заказ на конец периода</th>
+      </tr></thead>
+      <tbody>{% for row in items %}<tr>
+        <th scope="row">{{ row.name }}</th><td>{{ row.active|yesno:"Активна,Отключена" }}</td><td>{{ row.sites }}</td>
+        <td>{% if row.first_approved_at %}<time datetime="{{ row.first_approved_at|date:'c' }}">{{ row.first_approved_at|date:'d.m.Y' }}</time>{% else %}—{% endif %}</td>
+        <td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
+        <td>{% if row.last_order_at %}<time datetime="{{ row.last_order_at|date:'c' }}">{{ row.last_order_at|date:'d.m.Y' }}</time>{% else %}—{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}
+    <p>Компаний с выбранной активностью нет.</p>
+    {% endif %}
+    {% if prev_query or next_query %}
+    <nav aria-label="Страницы отчёта">
+      {% if prev_query %}<a href="?{{ prev_query }}">Предыдущая страница</a>{% endif %}
+      {% if next_query %}<a href="?{{ next_query }}">Следующая страница</a>{% endif %}
+    </nav>
+    {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

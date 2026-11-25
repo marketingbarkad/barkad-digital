@@ -35,6 +35,7 @@ urlpatterns = [
     path("office/reports/", registry_web.reports, name="report_office"),
     path("office/reports/b2b/", registry_web.b2b_purchases, name="b2b_purchases_office"),
     path("office/reports/b2b/categories/", registry_web.b2b_category_trends, name="b2b_category_trends_office"),
+    path("office/reports/b2b/partners/", registry_web.b2b_partner_activity, name="b2b_partner_activity_office"),
     path("office/reports/assortment/", registry_web.assortment, name="assortment_office"),
     path("office/settings/", registry_web.settings_page, name="settings_office"),
     path("office/settings/delivery-zones/", delivery_zone_web.office, name="delivery_zone_office"),

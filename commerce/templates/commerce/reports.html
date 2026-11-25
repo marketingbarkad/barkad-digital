@@ -8,6 +8,7 @@
   {% if period %}
   <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
   <p><a href="{% url 'b2b_purchases_office' %}">Закупки B2B по компаниям</a></p>
+  <p><a href="{% url 'b2b_partner_activity_office' %}">Регистрация и активность B2B-партнёров</a></p>
   <form method="post" class="work-item">
     {% csrf_token %}
     <h2>Сохранить фильтр</h2>

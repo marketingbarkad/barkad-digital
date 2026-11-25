@@ -238,6 +238,19 @@ def b2b_category_trends(request):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
+def b2b_partner_activity(request):
+    def load_rows():
+        metadata, rows = reporting.b2b_partner_activity(request.user, request.GET)
+        return metadata | listing(request, rows, lambda row: row) | {
+            "activity_filters": reporting.PARTNER_ACTIVITY_FILTERS.items(),
+        }
+
+    return register_page(request, "commerce/b2b_partner_activity.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
 def assortment(request):
     def load_rows():
         metadata, rows = reporting.assortment(request.user, request.GET)
