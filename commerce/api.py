@@ -904,7 +904,12 @@ def warehouse_quality(request, user, data, return_id):
 
 @api("POST", exchange=True)
 def stock(request, user, data):
-    return sales.apply_stock(data)
+    try:
+        return sales.apply_stock(data)
+    except Problem as problem:
+        # The stock transaction has rolled back before recording the rejection.
+        exchange.record_stock_rejection(data, problem)
+        raise
 
 
 @api("GET", exchange=True)

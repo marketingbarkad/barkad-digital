@@ -28,6 +28,7 @@ urlpatterns = [
     path("office/support/", operations_web.support, name="support_office"),
     path("office/integrations/", operations_web.exchange_queue, name="exchange_office"),
     path("office/integrations/stock/", operations_web.stock_exchange_history, name="stock_exchange_history"),
+    path("office/integrations/stock/rejections/", operations_web.stock_exchange_rejections, name="stock_exchange_rejections"),
     path("office/integrations/orders/<uuid:event_id>/", operations_web.exchange_history, name="exchange_history"),
     path("office/staff/", staff_web.office, name="staff_office"),
     path("office/clients/", registry_web.clients, name="crm_office"),

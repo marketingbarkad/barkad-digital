@@ -103,6 +103,24 @@ class StockUpdate(models.Model):
         constraints = [models.UniqueConstraint(fields=["product_id", "version"], name="unique_stock_update_version")]
 
 
+class StockRejection(models.Model):
+    class Reason(models.TextChoices):
+        CONFLICT = "version_conflict", "Конфликт версии остатка"
+        UNKNOWN_PRODUCT = "unknown_product", "Товар не найден"
+        INVALID_PRODUCT = "invalid_product", "Некорректный ID товара"
+        INVALID_QUANTITY = "invalid_quantity", "Некорректное количество"
+        INVALID_VERSION = "invalid_version", "Некорректная версия остатка"
+        INVALID_ORDER_LIST = "invalid_order_list", "Некорректный список заказов"
+        INVALID_ORDER_REFERENCE = "invalid_order_reference", "Некорректная ссылка на заказ"
+
+    reason = models.CharField(max_length=24, choices=Reason.choices)
+    external_id = models.CharField(max_length=160, blank=True)
+    sku = models.CharField(max_length=64, blank=True)
+    version = models.PositiveBigIntegerField(null=True)
+    available = models.PositiveIntegerField(null=True)
+    rejected_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
 class SitePrice(models.Model):
     site = models.ForeignKey(Site, on_delete=models.PROTECT)
     product = models.ForeignKey(Product, on_delete=models.PROTECT)

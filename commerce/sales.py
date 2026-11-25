@@ -396,6 +396,10 @@ def checkout(user, data, key):
     return result, 201
 
 
+class InvalidStockOrderReference(Problem):
+    pass
+
+
 @transaction.atomic
 def apply_stock(data):
     external_id = text_field(data, "external_id", 160)
@@ -411,7 +415,10 @@ def apply_stock(data):
     order_ids = data.get("reflected_order_ids", [])
     if not isinstance(order_ids, list) or len(order_ids) > 300:
         raise bad_input("reflected_order_ids")
-    ids = [identity(value) for value in order_ids]
+    try:
+        ids = [identity(value) for value in order_ids]
+    except Problem as error:
+        raise InvalidStockOrderReference(error.code, str(error), error.status) from None
     released_lines = OrderLine.objects.filter(
         product=product, order_id__in=ids, held=True, order__exchange_status="acknowledged",
     ).update(held=False)

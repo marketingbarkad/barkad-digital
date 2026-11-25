@@ -5,8 +5,8 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
-from .models import Audit, Order, Outbox, StockUpdate
-from .sales import audit
+from .models import Audit, Order, Outbox, Product, StockRejection, StockUpdate
+from .sales import InvalidStockOrderReference, audit
 
 
 ERROR_STATES = {"transport": "transport_error", "data": "data_error", "unknown": "unknown"}
@@ -38,12 +38,60 @@ def require_operator(user):
         raise forbidden()
 
 
+def search_stock_rows(rows, query):
+    if query:
+        return rows.filter(Q(sku__icontains=query) | Q(external_id__icontains=query))
+    return rows
+
+
 def stock_history(user, query):
     require_operator(user)
-    rows = StockUpdate.objects.order_by("-applied_at", "-pk")
-    if query:
-        rows = rows.filter(Q(sku__icontains=query) | Q(external_id__icontains=query))
-    return rows
+    return search_stock_rows(StockUpdate.objects.order_by("-applied_at", "-pk"), query)
+
+
+def stock_rejections(user, query):
+    require_operator(user)
+    return search_stock_rows(StockRejection.objects.order_by("-rejected_at", "-pk"), query)
+
+
+STOCK_INPUT_REASONS = {
+    "external_id": StockRejection.Reason.INVALID_PRODUCT,
+    "available": StockRejection.Reason.INVALID_QUANTITY,
+    "version": StockRejection.Reason.INVALID_VERSION,
+    "reflected_order_ids": StockRejection.Reason.INVALID_ORDER_LIST,
+}
+
+
+def submitted_number(data, field, maximum):
+    value = data.get(field)
+    return value if type(value) is int and 0 <= value <= maximum else None
+
+
+def record_stock_rejection(data, problem):
+    if isinstance(problem, InvalidStockOrderReference):
+        reason = StockRejection.Reason.INVALID_ORDER_REFERENCE
+    elif problem.code == "not_found":
+        reason = StockRejection.Reason.UNKNOWN_PRODUCT
+    elif problem.code == "external_version_conflict":
+        reason = StockRejection.Reason.CONFLICT
+    else:
+        invalid_field = next(iter(problem.details.get("field_errors", {})), None)
+        reason = STOCK_INPUT_REASONS.get(invalid_field)
+    if reason is None:
+        return
+
+    submitted_id = data.get("external_id")
+    external_id = submitted_id.strip() if isinstance(submitted_id, str) else ""
+    if len(external_id) > 160 or not external_id.isprintable():
+        external_id = ""
+    sku = ""
+    if external_id and reason != StockRejection.Reason.UNKNOWN_PRODUCT:
+        sku = Product.objects.filter(external_id=external_id).values_list("sku", flat=True).first() or ""
+    StockRejection.objects.create(
+        reason=reason, external_id=external_id, sku=sku,
+        version=submitted_number(data, "version", 9_223_372_036_854_775_807),
+        available=submitted_number(data, "available", 2_147_483_647),
+    )
 
 
 def operator_queue(user, state=None):

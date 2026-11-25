@@ -5,6 +5,7 @@
 <main class="bound office">
   <p><a href="{% url 'exchange_office' %}">К журналу обмена с 1С</a></p>
   <h1>История остатков из 1С</h1>
+  {% if not error %}<p><a href="{% url 'stock_exchange_rejections' %}">Отклонённые обновления</a></p>{% endif %}
   {% if error %}
     <p role="alert">{{ error }}</p>
   {% else %}

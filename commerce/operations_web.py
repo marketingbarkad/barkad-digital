@@ -127,3 +127,17 @@ def stock_exchange_history(request):
         return render(request, "commerce/stock_exchange_history.html", {"error": str(problem)}, status=problem.status)
     page = Paginator(rows, 50).get_page(request.GET.get("page"))
     return render(request, "commerce/stock_exchange_history.html", {"page": page, "query": query})
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def stock_exchange_rejections(request):
+    query = request.GET.get("q", "").strip()[:160]
+    template = "commerce/stock_exchange_rejections.html"
+    try:
+        rows = exchange.stock_rejections(request.user, query)
+    except Problem as problem:
+        return render(request, template, {"error": str(problem)}, status=problem.status)
+    page = Paginator(rows, 50).get_page(request.GET.get("page"))
+    return render(request, template, {"page": page, "query": query})
