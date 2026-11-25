@@ -5,9 +5,10 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 
-from commerce.models import Audit, Order
+from commerce.models import Audit, GoPayPayment, Order
 
 
 API = "/api/v1"
@@ -171,3 +172,70 @@ class GoPayTests(TestCase):
         with patch("commerce.provider_http.post", return_value=self.provider_result()):
             self.assertRedirects(self.client.post(path, {"flow": "payment_start"}), path)
         self.assertContains(self.client.get(path), f"https://pay.gopay.kg/p/{self.payment_id}/")
+
+
+    def finance_operator(self):
+        user = get_user_model().objects.create_user("finance-reader")
+        user.user_permissions.add(Permission.objects.get(content_type__app_label="commerce", codename="view_gopaypayment"))
+        self.client.force_login(user)
+
+    def test_payment_history_shows_verified_transitions_and_scoped_discrepancies(self):
+        self.prepare()
+        with patch("commerce.provider_http.post", return_value=self.provider_result()):
+            created = self.request(self.uri)
+        self.assertEqual(created.status_code, 201, created.content)
+        payment_id = created.json()["id"]
+        history_url = f"/office/finance/verification/{payment_id}/"
+        self.assertEqual(self.webhook("COMMITTED", signature=False).status_code, 401)
+        self.assertEqual(self.webhook("COMMITTED", testing_mode=False).status_code, 409)
+        for nonce in ("mismatch-one", "mismatch-two"):
+            self.assertEqual(self.webhook("COMMITTED", nonce=nonce, amount="121.22").status_code, 409)
+        self.assertEqual(self.webhook("COMMITTED", order_id="91" * 16).status_code, 404)
+        for nonce in ("commit-one", "commit-two"):
+            self.assertEqual(self.webhook("COMMITTED", nonce=nonce).status_code, 200)
+        self.assertEqual(self.webhook("FAILED", nonce="late-failure").status_code, 200)
+        self.assertEqual(self.client.get(history_url).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.get(history_url).status_code, 302)
+        self.finance_operator()
+        self.assertEqual(self.client.get("/office/finance/verification/00000000-0000-0000-0000-000000000000/").status_code, 404)
+        register = self.client.get("/office/finance/verification/")
+        self.assertContains(register, f'href="{history_url}"')
+        history = self.client.get(history_url)
+        labels = ["Создание платежа начато", "Платёж создан", "Сумма расходится", "Платёж подтверждён"]
+        for label in labels:
+            self.assertContains(history, label, count=1)
+        positions = [history.content.decode().index(label) for label in labels]
+        self.assertEqual(positions, sorted(positions))
+        for value in (payment_id, self.payment_id, str(self.order.pk), "12122", "12123", "Уведомление GoPay"):
+            self.assertContains(history, value)
+        for value in (self.order.contact, self.order.address, "webhook-demo", "91" * 16, "Платёж отклонён"):
+            self.assertNotContains(history, value)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "test_paid")
+
+    def test_payment_history_shows_timeout_and_status_query_result(self):
+        self.prepare()
+        with patch("commerce.provider_http.post", side_effect=TimeoutError):
+            created = self.request(self.uri)
+        self.assertEqual(created.status_code, 202)
+        payment_id = created.json()["id"]
+        with patch("commerce.provider_http.post", return_value=self.provider_result("FAILED")):
+            self.assertEqual(self.request(self.uri + "/refresh").status_code, 200)
+        self.finance_operator()
+        history = self.client.get(f"/office/finance/verification/{payment_id}/")
+        self.assertContains(history, "Результат создания неизвестен")
+        self.assertContains(history, "Платёж отклонён")
+        self.assertContains(history, "Запрос статуса GoPay")
+        self.assertNotContains(history, "Платёж подтверждён")
+
+    def test_payment_history_reuses_existing_confirmation_without_inventing_events(self):
+        payment = GoPayPayment.objects.create(order=self.order, amount_minor=self.order.total_minor,
+                                              status="committed", provider_id=self.payment_id)
+        self.order.audit.create(action="gopay_test_paid", previous="unpaid", current="test_paid")
+        self.finance_operator()
+        history = self.client.get(f"/office/finance/verification/{payment.pk}/")
+        self.assertContains(history, "Платёж подтверждён", count=1)
+        self.assertContains(history, "Аудит заказа")
+        self.assertNotContains(history, "Уведомление GoPay")
+        self.assertNotContains(history, "Платёж создан")
