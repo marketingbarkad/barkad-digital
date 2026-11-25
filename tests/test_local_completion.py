@@ -96,6 +96,46 @@ class LocalFeatureTests(TestCase):
         self.assertContains(self.client.get("/office/reports/assortment/", filters), "Ассортимент цифровых заказов")
         self.assertEqual(self.client.get(url, filters | {"ranking": "unsupported"}).status_code, 400)
 
+    def test_b2b_purchase_report_filters_partners_by_distinct_categories_in_current_period(self):
+        narrow = Company.objects.create(name="Одна категория")
+        wide = Company.objects.create(name="Две категории")
+        inactive = Company.objects.create(name="Только в прошлом периоде")
+        narrow_site = Site.objects.create(company=narrow, name="Первая точка")
+        second_site = Site.objects.create(company=narrow, name="Вторая точка")
+        wide_site = Site.objects.create(company=wide, name="Точка")
+        inactive_site = Site.objects.create(company=inactive, name="Точка")
+        current = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        previous = datetime(2026, 11, 17, 18, tzinfo=timezone.utc)
+        end = datetime(2026, 11, 19, 18, tzinfo=timezone.utc)
+        self.order("narrow-first", current, site=narrow_site)
+        self.order("narrow-second", current, site=second_site)
+        self.order("narrow-previous", previous, site=second_site, product=self.retired)
+        self.order("narrow-later", end, site=second_site, product=self.retired)
+        self.order("narrow-cancelled", current, site=second_site, product=self.retired, status="cancelled")
+        mixed = self.order("wide-mixed", current, site=wide_site, price=15000)
+        self.line(mixed, self.retired, 1, 1000)
+        self.order("inactive-category", previous, site=inactive_site)
+        manager = get_user_model().objects.create_user("b2b-category-breadth-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        self.client.force_login(manager)
+        url = "/office/reports/b2b/"
+        params = {"start": "2026-11-19", "end": "2026-11-19"}
+
+        def rows(**filters):
+            response = self.client.get(url, params | filters)
+            self.assertContains(response, "Категорий в закупках")
+            return {row["company_id"]: (row["category_count"], row["orders"], row["ordered_minor"])
+                    for row in response.context["items"]}
+
+        self.assertEqual(rows(), {narrow.pk: (1, 2, 30000), wide.pk: (2, 1, 15000), inactive.pk: (0, 0, 0)})
+        self.assertEqual(rows(max_categories=1), {narrow.pk: (1, 2, 30000)})
+        self.assertEqual(rows(max_categories=1, status="all"), {})
+        self.assertEqual(rows(max_categories=1, trend="growth"), {narrow.pk: (1, 2, 30000)})
+        page = self.client.get(url, params | {"max_categories": 2, "limit": 1})
+        self.assertIn("max_categories=2", page.context["next_query"])
+        self.assertContains(page, 'name="max_categories"')
+        self.assertEqual(self.client.get(url, params | {"max_categories": "0"}).status_code, 400)
+
     def test_b2b_purchase_trend_filter_distinguishes_first_purchase_and_stopped_orders(self):
         earlier = datetime(2026, 11, 16, 18, tzinfo=timezone.utc)
         previous = datetime(2026, 11, 17, 18, tzinfo=timezone.utc)
