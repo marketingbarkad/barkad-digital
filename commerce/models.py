@@ -594,7 +594,19 @@ class ContentRevision(Identified):
         constraints = [models.UniqueConstraint(fields=["page", "version"], name="unique_publication_version")]
 
 
+class MediaFolder(Identified):
+    name = models.CharField(max_length=80)
+    name_key = models.CharField(max_length=240, unique=True, editable=False)
+
+    class Meta:
+        ordering = ("name_key",)
+
+    def __str__(self):
+        return self.name
+
+
 class ContentImage(Identified):
+    folder = models.ForeignKey(MediaFolder, null=True, blank=True, on_delete=models.PROTECT)
     alt = models.CharField(max_length=160)
     body = models.BinaryField(editable=False)
     width = models.PositiveSmallIntegerField()

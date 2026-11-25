@@ -111,16 +111,46 @@
         <h2>Медиабиблиотека</h2>
         <label>Изображение <input type="file" name="file" accept="image/png,image/jpeg,image/webp" required></label>
         <label>Подпись <input name="alt" maxlength="160" required></label>
+        <label>Папка для загрузки <select name="folder_id">
+          <option value="">Без папки</option>
+          {% for folder in asset_folders %}<option value="{{ folder.pk }}"{% if folder.pk|stringformat:"s" == asset_folder %} selected{% endif %}>{{ folder.name }}</option>{% endfor %}
+        </select></label>
         <button>Загрузить</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}">{% endif %}
+        <label>Новая папка <input name="name" maxlength="80" required></label>
+        <button name="action" value="create_asset_folder">Создать папку</button>
       </form>
       <form class="search" method="get">
         {% if selected %}<input type="hidden" name="page" value="{{ selected.pk }}">{% endif %}
+        <label>Папка <select name="asset_folder">
+          <option value="">Все папки</option>
+          <option value="unfiled"{% if asset_folder == 'unfiled' %} selected{% endif %}>Без папки</option>
+          {% for folder in asset_folders %}<option value="{{ folder.pk }}"{% if folder.pk|stringformat:"s" == asset_folder %} selected{% endif %}>{{ folder.name }}</option>{% endfor %}
+        </select></label>
         <label>Поиск по подписи <input name="asset_q" value="{{ asset_query }}" maxlength="100"></label>
         <button>Найти</button>
       </form>
       <ul>
         {% for image in library %}
         <li><a href="{% url 'content_preview_image' image.pk %}">{{ image.alt }}</a> · {{ image.width }} × {{ image.height }}
+          · {{ image.folder.name|default:"Без папки" }}
+          {% if asset_folders %}
+          <details><summary>Переместить файл</summary>
+            <form method="post">
+              {% csrf_token %}
+              {% if selected %}<input type="hidden" name="id" value="{{ selected.pk }}">{% endif %}
+              <input type="hidden" name="asset_id" value="{{ image.pk }}">
+              <label>Папка назначения <select name="folder_id">
+                <option value="">Без папки</option>
+                {% for folder in asset_folders %}<option value="{{ folder.pk }}"{% if folder.pk == image.folder_id %} selected{% endif %}>{{ folder.name }}</option>{% endfor %}
+              </select></label>
+              <button name="action" value="move_asset">Переместить</button>
+            </form>
+          </details>
+          {% endif %}
           {% if can_remove_asset %}
           <details><summary>Удаление файла</summary>
             <form method="post">

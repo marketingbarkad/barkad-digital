@@ -74,10 +74,11 @@ class ContentMediaTests(TestCase):
         legacy = upload("Обложка старого рецепта").json()
         new_upload = upload("Обложка нового рецепта", folder_id=str(folder.pk))
         self.assertEqual(new_upload.status_code, 201)
-        self.assertEqual(upload("Неверная папка", folder_id="not-a-uuid").status_code, 400)
+        self.assertEqual(upload("Неверная папка", folder_id="not-a-uuid").status_code, 404)
         self.assertEqual(upload("Неизвестная папка", folder_id="5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb").status_code, 404)
         current = new_upload.json()
-        Product.objects.create(external_id="public-image", sku="IMAGE", name="Товар", image_id=legacy["id"])
+        Product.objects.create(external_id="public-image", sku="IMAGE", name="Товар",
+                               retail_price_minor=1200, image_id=legacy["id"])
         self.assertEqual(self.client.get(legacy["url"]).status_code, 200)
 
         def listed(**filters):

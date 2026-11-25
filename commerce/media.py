@@ -8,8 +8,8 @@ from django.http import HttpResponse
 from django.urls import reverse
 
 from .content import public_queryset, require_permission
-from .contracts import Problem, bad_input, forbidden, missing, text_field
-from .models import ContentImage, ContentPage, ContentRevision, Product
+from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
+from .models import ContentImage, ContentPage, ContentRevision, MediaFolder, Product
 
 
 MAX_INPUT = 3 * 1024 * 1024
@@ -17,12 +17,35 @@ MAX_PIXELS = 12_000_000
 FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
 
+def find_folder(value):
+    folder = MediaFolder.objects.filter(pk=identity(value)).first()
+    if folder is None:
+        raise missing()
+    return folder
+
+
+def create_folder(user, data):
+    require_permission(user, "change")
+    name = text_field(data, "name", 80)
+    _, created = MediaFolder.objects.get_or_create(name_key=name.casefold(), defaults={"name": name})
+    if not created:
+        raise Problem("folder_exists", "Папка с таким названием уже есть.", 409)
+
+
+def move_image(user, data):
+    require_permission(user, "change")
+    folder = find_folder(data["folder_id"]) if data.get("folder_id") else None
+    if not ContentImage.objects.filter(pk=identity(data.get("asset_id"))).update(folder=folder):
+        raise missing()
+
+
 def upload(user, data, file):
     require_permission(user, "change")
     alt = text_field(data, "alt", 160)
+    folder = find_folder(data["folder_id"]) if data.get("folder_id") else None
     body, width, height = normalize_image(file)
     row = ContentImage.objects.create(
-        alt=alt, body=body, width=width, height=height, uploaded_by=user,
+        alt=alt, body=body, width=width, height=height, uploaded_by=user, folder=folder,
     )
     return describe(row)
 

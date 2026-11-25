@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from . import account, catalog_browse, catalog_seo, catalog_translations, content, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, seo, shared_cart, word_campaign
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
-from .models import ContentImage, ContentPage, ContentRoute, Favorite, Product
+from .models import ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, Product
 from .sales import buy_again, catalog, product_detail, recommendations, repeat_order
 
 
@@ -443,21 +443,35 @@ def content_office(request):
     errors = ""
     dependencies = []
     asset_query = request.GET.get("asset_q", "").strip()[:100]
-    assets = ContentImage.objects.only("alt", "width", "height").order_by("-created_at", "pk")
+    asset_folder = request.GET.get("asset_folder", "")[:100]
+    assets = ContentImage.objects.select_related("folder").only(
+        "alt", "width", "height", "folder__name",
+    ).order_by("-created_at", "pk")
+    library = assets.filter(alt__icontains=asset_query)
     draft = None
     try:
         if page_id:
             selected = get_object_or_404(pages, pk=content.identity(page_id))
+        if can_edit and asset_folder:
+            folder = None if asset_folder == "unfiled" else media.find_folder(asset_folder)
+            library = library.filter(folder=folder)
         if request.method == "POST":
             data = request.POST.dict()
             action = data.get("action")
-            if action == "asset":
-                media.upload(request.user, request.POST, request.FILES.get("file"))
-                target = "?page=" + str(selected.pk) if selected else ""
-                return redirect(reverse("content_office") + target)
-            if action == "remove_asset":
-                media.remove(request.user, content.identity(data.get("asset_id")))
-                target = "?page=" + str(selected.pk) if selected else ""
+            if action in {"asset", "remove_asset", "create_asset_folder", "move_asset"}:
+                if action == "asset":
+                    media.upload(request.user, data, request.FILES.get("file"))
+                elif action == "remove_asset":
+                    media.remove(request.user, content.identity(data.get("asset_id")))
+                elif action == "create_asset_folder":
+                    media.create_folder(request.user, data)
+                else:
+                    media.move_image(request.user, data)
+                filters = {key: value for key, value in (
+                    ("page", selected.pk if selected else None),
+                    ("asset_q", asset_query), ("asset_folder", asset_folder),
+                ) if value}
+                target = "?" + urlencode(filters) if filters else ""
                 return redirect(reverse("content_office") + target)
             try:
                 data["version"] = int(data.get("version") or 0)
@@ -492,7 +506,8 @@ def content_office(request):
         "translation_sources": translation_sources.only("title", "kind", "language", "slug"),
         "history": selected.revisions.select_related("actor").order_by("-version")[:12] if selected else [],
         "assets": assets[:100] if can_edit else [],
-        "library": assets.filter(alt__icontains=asset_query)[:100] if can_edit else [],
+        "library": library[:100] if can_edit else [],
+        "asset_folders": list(MediaFolder.objects.all()) if can_edit else [], "asset_folder": asset_folder,
         "asset_query": asset_query, "dependencies": dependencies,
         "can_remove_asset": can_edit and request.user.has_perm("commerce.delete_contentimage"),
         "selected_image_id": str(selected.image_id) if selected and selected.image_id else "",
