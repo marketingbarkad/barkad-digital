@@ -1,42 +1,70 @@
 {% extends "commerce/base.html" %}
-{% load static %}
+{% load retail_text %}
 {% block title %}Финансы и документы · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office">
-  <h1>Финансы и документы</h1>
-  {% if error %}<p role="alert">{{ error }}</p>{% else %}
-  {% if can_order %}<p><a href="{% url 'partner_cabinet' %}">К закупкам</a></p>{% endif %}
-  <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
-  <form method="get" class="filters">
+<main class="bound office partner-workspace partner-finance" id="main-content" tabindex="-1">
+  <header class="partner-account-bar partner-welcome">
+    <div>
+      <h1>Финансы и документы</h1>
+      {% if site_name %}<p>{{ site_name }}</p>{% endif %}
+    </div>
+    <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  </header>
+  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'partner_finance' %}">Вернуться к финансам</a></p>{% else %}
+  <nav class="partner-workspace-nav" aria-label="Разделы финансов">
+    {% if can_order %}<a href="{% url 'partner_cabinet' %}">К закупкам</a>{% endif %}
+    <a href="#finance-balance">Взаиморасчёты</a>
+    <a href="#finance-documents">Документы</a>
+  </nav>
+  <form method="get" class="work-item filters partner-finance-site">
     <label>Торговая точка <select name="site">
       {% for link in memberships %}<option value="{{ link.site_id }}" {% if link.site_id|stringformat:'s' == site_id %}selected{% endif %}>{{ link.site }}</option>{% endfor %}
     </select></label>
+    {% if document_kind %}<input type="hidden" name="kind" value="{{ document_kind }}">{% endif %}
     <button>Показать</button>
   </form>
-  <section class="work-item">
-    <h2>Задолженность · {{ site_name }}</h2>
+  <section class="work-item" id="finance-balance" aria-labelledby="finance-balance-title">
+    <h2 id="finance-balance-title">Взаиморасчёты</h2>
     {% if balance %}
-    <p>Последний снимок 1С на {{ balance.as_of|date:"d.m.Y H:i" }}</p>
-    <dl>
-      <dt>Задолженность</dt><dd>{{ balance.debt_minor }} тыйын</dd>
-      <dt>Просрочено</dt><dd>{{ balance.overdue_minor }} тыйын</dd>
-      {% if balance.credit_limit_minor != None %}<dt>Кредитный лимит</dt><dd>{{ balance.credit_limit_minor }} тыйын</dd>{% endif %}
-      {% if balance.available_credit_minor != None %}<dt>Доступный кредит</dt><dd>{{ balance.available_credit_minor }} тыйын</dd>{% endif %}
+    <p class="finance-date">Последние данные 1С · <time datetime="{{ balance.as_of|date:'c' }}">{{ balance.as_of|date:"d.m.Y H:i" }}</time> (Бишкек)</p>
+    <dl class="finance-metrics">
+      <div><dt>Задолженность</dt><dd>{{ balance.debt_minor|som }}</dd></div>
+      <div><dt>Просрочено</dt><dd>{{ balance.overdue_minor|som }}</dd></div>
+      {% if balance.credit_limit_minor != None %}<div><dt>Кредитный лимит</dt><dd>{{ balance.credit_limit_minor|som }}</dd></div>{% endif %}
+      {% if balance.available_credit_minor != None %}<div><dt>Доступный кредит</dt><dd>{{ balance.available_credit_minor|som }}</dd></div>{% endif %}
     </dl>
     {% else %}<p>Данные о задолженности ещё не получены из 1С.</p>{% endif %}
   </section>
-  <section class="work-item">
-    <h2>Документы</h2>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Вид и номер</th><th>Дата</th><th>Версия</th><th>Статус</th></tr></thead>
-      <tbody>{% for row in documents %}<tr>
-        <td>{{ row.kind_label }} · {{ row.number }}</td><td>{{ row.issued_on|date:"d.m.Y"|default:"—" }}</td><td>{{ row.version }}</td>
-        <td>{% if row.download_path %}<a href="{{ row.download_path }}">Скачать PDF-копию</a>{% else %}{{ row.status_label }}{% endif %}</td>
-      </tr>{% empty %}<tr><td colspan="4">Документы ещё не получены.</td></tr>{% endfor %}</tbody>
-    </table></div>
-    {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
-    {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  <section class="work-item" id="finance-documents" aria-labelledby="finance-documents-title">
+    <h2 id="finance-documents-title">Документы</h2>
+    <nav class="partner-workspace-nav finance-filters" aria-label="Вид документа">
+      <a href="?site={{ site_id }}#finance-documents" {% if not document_kind %}aria-current="true"{% endif %}>Все документы</a>
+      {% for kind in document_kinds %}
+      <a href="?site={{ site_id }}&amp;kind={{ kind.value }}#finance-documents" {% if document_kind == kind.value %}aria-current="true"{% endif %}>{{ kind.label }}</a>
+      {% endfor %}
+    </nav>
+    {% if documents %}
+    <ul class="finance-documents">
+      {% for row in documents %}
+      <li>
+        <div>
+          <h3>{{ row.kind_label }} · {{ row.number }}</h3>
+          <p class="finance-date">{% if row.issued_on %}<time datetime="{{ row.issued_on|date:'Y-m-d' }}">{{ row.issued_on|date:"d.m.Y" }}</time> · {% endif %}Версия {{ row.version }}</p>
+        </div>
+        <span class="finance-state" data-state="{{ row.status }}">{{ row.status_label }}</span>
+        {% if row.download_path %}<a class="finance-download" href="{{ row.download_path }}" aria-label="Скачать PDF: {{ row.kind_label }} {{ row.number }}">Скачать PDF</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p>{% if document_kind %}Документов этого вида пока нет.{% else %}Документы ещё не получены.{% endif %}</p>{% endif %}
+    {% if prev_query or next_query %}
+    <nav class="partner-workspace-nav" aria-label="Страницы документов">
+      {% if prev_query %}<a href="?{{ prev_query }}#finance-documents">Предыдущая страница</a>{% endif %}
+      {% if next_query %}<a href="?{{ next_query }}#finance-documents">Следующая страница</a>{% endif %}
+    </nav>
+    {% endif %}
   </section>
   {% endif %}
 </main>

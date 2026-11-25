@@ -113,7 +113,8 @@ def finance_page(request):
             raise forbidden()
         selected = identity(request.GET.get("site") or memberships[0].site_id)
         offset, limit = paging(request)
-        context = partner_finance.overview(request.user, selected, offset, limit)
+        kind = request.GET.get("kind", "")
+        context = partner_finance.overview(request.user, selected, offset, limit, kind=kind)
     except Problem as problem:
         return render(request, "commerce/partner_finance.html", {"error": str(problem)}, status=problem.status)
     query = request.GET.copy()
@@ -125,7 +126,7 @@ def finance_page(request):
         query["offset"] = context["next_offset"]
         context["next_query"] = query.urlencode()
     return render(request, "commerce/partner_finance.html", {**context, "memberships": memberships,
-                  "can_order": sites_for(request.user).exists()})
+                  "can_order": sites_for(request.user).exists(), "document_kind": kind})
 
 
 @never_cache

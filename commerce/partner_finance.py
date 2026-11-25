@@ -47,15 +47,21 @@ def document_view(row):
     }
 
 
-def overview(user, site_id, offset, limit):
+def overview(user, site_id, offset, limit, *, kind=""):
     site = site_for(user, site_id)
+    if kind and kind not in DOCUMENT_KINDS:
+        raise bad_input("kind")
     balance = site.account_snapshots.order_by("-version").first()
-    revisions = list(latest_documents(site).defer("payload")[offset:offset + limit + 1])
+    latest = latest_documents(site)
+    if kind:
+        latest = latest.filter(kind=kind)
+    revisions = list(latest.defer("payload")[offset:offset + limit + 1])
     return {
         "site_id": str(site.pk), "site_name": site.name,
         "balance_status": "last_synced" if balance else "unavailable",
         "balance": balance_view(balance) if balance else None,
         "documents": [document_view(row) for row in revisions[:limit]],
+        "document_kinds": [{"value": value, "label": label} for value, label in DOCUMENT_KINDS.items()],
         "next_offset": offset + limit if len(revisions) > limit else None,
     }
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'order_details.dart' show orderEventTime, twoDigits;
 
 class PartnerFinance extends StatefulWidget {
   final BarkadApi api;
@@ -19,11 +20,16 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   late String site = widget.sites.first['id'] as String;
   late Future<Json> page = request(0);
   int offset = 0;
+  String documentKind = '';
   static const pageSize = 30;
 
   Future<Json> request(int offset) => widget.api.get(
         '/partner/sites/${Uri.encodeComponent(site)}/finance',
-        query: {'offset': '$offset', 'limit': '$pageSize'},
+        query: {
+          'offset': '$offset',
+          'limit': '$pageSize',
+          if (documentKind.isNotEmpty) 'kind': documentKind,
+        },
       );
 
   void load(int next) {
@@ -36,7 +42,10 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   Future<void> openWebCabinet() async {
     final url = widget.api.base
         .resolve('/business/account/finance/')
-        .replace(queryParameters: {'site': site});
+        .replace(queryParameters: {
+      'site': site,
+      if (documentKind.isNotEmpty) 'kind': documentKind,
+    }, fragment: 'finance-documents');
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
     } catch (_) {
@@ -62,7 +71,8 @@ class _PartnerFinanceState extends State<PartnerFinance> {
             for (final row in widget.sites)
               DropdownMenuItem(
                 value: row['id'] as String,
-                child: Text('${row['company']} · ${row['name']}'),
+                child: Text('${row['company']} · ${row['name']}',
+                    overflow: TextOverflow.ellipsis),
               ),
           ],
           onChanged: (value) {
@@ -96,39 +106,48 @@ class _PartnerFinanceState extends State<PartnerFinance> {
             final result = snapshot.data!;
             final balance = result['balance'] as Json?;
             final documents = (result['documents'] as List).cast<Json>();
+            final kinds =
+                (result['document_kinds'] as List? ?? []).cast<Json>();
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               children: [
-                const ListTile(title: Text('Задолженность')),
+                sectionTitle(context, 'Взаиморасчёты'),
                 if (balance == null)
                   const ListTile(
                       title: Text('Данные о задолженности ещё не получены.'))
                 else ...[
-                  for (final (key, label) in const [
-                    ('debt_minor', 'Задолженность'),
-                    ('overdue_minor', 'Просрочено'),
-                    ('credit_limit_minor', 'Кредитный лимит'),
-                    ('available_credit_minor', 'Доступный кредит'),
-                  ])
-                    if (balance[key] case final int amount)
-                      ListTile(
-                          title: Text(label),
-                          trailing: Text(formatSom(amount))),
                   if (balance['as_of'] case final String date)
-                    ListTile(
-                      title: const Text('Дата сведений из 1С'),
-                      subtitle: Text(date),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(spacing: 4, children: [
+                        const Text('Последние данные 1С ·'),
+                        Text(orderEventTime(date)),
+                        const Text('(Бишкек)'),
+                      ]),
                     ),
+                  balanceTiles(context, balance),
                 ],
-                const Divider(),
-                const ListTile(title: Text('Документы')),
-                if (documents.isEmpty)
-                  const ListTile(title: Text('Документы ещё не получены.')),
-                for (final row in documents)
-                  ListTile(
-                    title: Text('${row['kind_label']} · ${row['number']}'),
-                    subtitle: Text(row['status_label'] as String),
+                const SizedBox(height: 12),
+                sectionTitle(context, 'Документы'),
+                if (kinds.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      documentFilter('', 'Все документы'),
+                      for (final kind in kinds)
+                        documentFilter(
+                            kind['value'] as String, kind['label'] as String),
+                    ],
                   ),
+                if (documents.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(documentKind.isEmpty
+                        ? 'Документы ещё не получены.'
+                        : 'Документов этого вида пока нет.'),
+                  ),
+                for (final row in documents) documentCard(context, row),
                 if (documents.any((row) => row['download_path'] is String))
                   OutlinedButton(
                     onPressed: openWebCabinet,
@@ -154,5 +173,96 @@ class _PartnerFinanceState extends State<PartnerFinance> {
         ),
       ),
     ]);
+  }
+
+  Widget sectionTitle(BuildContext context, String title) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+      );
+
+  Widget balanceTiles(BuildContext context, Json balance) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(builder: (context, constraints) {
+      const gap = 8.0;
+      final width = constraints.maxWidth;
+      final tileWidth = width >= 320 ? (width - gap) / 2 : width;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final (key, label) in const [
+            ('debt_minor', 'Задолженность'),
+            ('overdue_minor', 'Просрочено'),
+            ('credit_limit_minor', 'Кредитный лимит'),
+            ('available_credit_minor', 'Доступный кредит'),
+          ])
+            if (balance[key] case final int amount)
+              SizedBox(
+                width: tileWidth,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label),
+                        Text(formatSom(amount),
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(color: theme.colorScheme.primary)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      );
+    });
+  }
+
+  Widget documentFilter(String value, String label) => ChoiceChip(
+        label: Text(label),
+        selected: documentKind == value,
+        onSelected: (_) {
+          if (documentKind == value) return;
+          documentKind = value;
+          load(0);
+        },
+      );
+
+  Widget documentCard(BuildContext context, Json row) {
+    final theme = Theme.of(context);
+    final issued = DateTime.tryParse(row['issued_on'] as String? ?? '');
+    final metadata = [
+      if (issued != null)
+        '${twoDigits(issued.day)}.${twoDigits(issued.month)}.${issued.year}',
+      if (row['version'] case final int version) 'Версия $version',
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.description_outlined, color: theme.colorScheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("${row['kind_label']} · ${row['number']}",
+                      style: theme.textTheme.titleSmall),
+                  if (metadata.isNotEmpty) Text(metadata.join(' · ')),
+                  Text(row['status_label'] as String,
+                      style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

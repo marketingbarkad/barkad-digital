@@ -490,7 +490,7 @@ def delivery_retry(request, user, data, delivery_id):
 
 @api("GET")
 def partner_financials(request, user, data, site_id):
-    return partner_finance.overview(user, site_id, *paging(request))
+    return partner_finance.overview(user, site_id, *paging(request), kind=request.GET.get("kind", ""))
 
 
 @api("GET")
