@@ -15,6 +15,11 @@ async function run() {
     await page.getByLabel('Пароль').fill(password);
     await page.getByRole('button', { name: 'Войти' }).click();
     await page.waitForURL('**/business/account/');
+    await page.getByRole('navigation', { name: 'Разделы кабинета' }).getByRole('link', { name: 'Оптовый каталог' }).click();
+    await page.getByText('Арт. TEST-MANTI', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const add = page.getByRole('button', { name: 'В корзину' }).first();
     const name = await add.getAttribute('data-name');
     const step = await add.getAttribute('data-step');

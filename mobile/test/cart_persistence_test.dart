@@ -124,6 +124,8 @@ void main() {
     }
 
     await restart();
+    await tester.tap(find.text('Каталог'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Добавить в корзину'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButton<String>));
@@ -135,6 +137,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await restart();
+    await tester.tap(find.text('Каталог'));
+    await tester.pumpAndSettle();
     expect(find.text('Корзина (1)'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     await tester.tap(find.byType(DropdownButton<String>));

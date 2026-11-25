@@ -76,6 +76,25 @@ class PartnersTests(TestCase):
         self.assertEqual(self.client.get("/business/account/", {"site": self.site_b.pk}).status_code, 404)
         self.assertEqual(self.client.get(API + "/partners/sites/" + str(self.site_b.pk)).status_code, 404)
 
+    def test_cabinet_shows_site_navigation_and_contract_price_without_scripts(self):
+        Membership.objects.create(user=self.client_a, site=self.site_b)
+        SitePrice.objects.create(site=self.site_b, product=self.product, amount_minor=21000, multiple=3)
+        self.client.force_login(self.client_a)
+        page = self.client.get('/business/account/', {'site': self.site_a.pk, 'q': 'S-1'})
+        self.assertContains(page, 'aria-label="Разделы кабинета"')
+        for section in ('partner-catalog', 'partner-cart', 'partner-orders'):
+            self.assertContains(page, f'href="#{section}"')
+        self.assertContains(page, '<span class="partner-sku">Арт. S-1</span>', html=True)
+        self.assertContains(page, '<strong class="partner-price">180,00 сом</strong>', html=True)
+        self.assertContains(page, 'data-step="2"')
+        self.assertContains(page, '<span class="retail-state" data-state="fulfilled">Выполнен</span>', html=True)
+        other_site = self.client.get('/business/account/', {'site': self.site_b.pk, 'q': 'S-1'})
+        self.assertContains(other_site, '210,00 сом')
+        self.assertContains(other_site, 'data-step="3"')
+        self.assertNotContains(other_site, str(self.order.pk))
+        empty = self.client.get('/business/account/', {'site': self.site_b.pk, 'q': 'нет совпадений'})
+        self.assertContains(empty, 'По запросу товары не найдены.')
+
     def test_partner_login_associates_validation_with_the_input_and_never_repeats_the_password(self):
         path = "/business/sign-in/"
         empty = self.client.post(path, {"username": "company-a", "password": ""})

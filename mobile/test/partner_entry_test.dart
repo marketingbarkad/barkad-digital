@@ -5,10 +5,73 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:barkad_digital/main.dart';
+import 'package:barkad_digital/workspace.dart';
 
 import 'journeys_test.dart' show MemorySession, fakeApi, respond;
 
 void main() {
+  testWidgets('partner home leads to scoped wholesale prices and the cart',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final sites = <String>[];
+    final api = fakeApi((request) async {
+      expect(request.url.path, '/api/v1/catalog/products');
+      final site = request.url.queryParameters['site_id']!;
+      sites.add(site);
+      return respond({
+        'items': [
+          {
+            'sku': 'B2B-01',
+            'name': 'Манты',
+            'category': 'Заморозка',
+            'unit': 'уп.',
+            'unit_price_minor': site == 'north' ? 18000 : 21000,
+            'multiple': site == 'north' ? 2 : 3,
+            'available': 12,
+          }
+        ]
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+        home: Workspace(
+      api: api,
+      profile: const {
+        'role': 'partner',
+        'sites': [
+          {'id': 'north', 'company': 'Оптовик', 'name': 'Север'},
+          {'id': 'south', 'company': 'Оптовик', 'name': 'Юг'},
+        ],
+      },
+      logout: () async {},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Кабинет партнёра'), findsOneWidget);
+    expect(find.text('Оптовик · Север'), findsOneWidget);
+    expect(sites, isEmpty);
+    await tester.tap(find.text('Открыть оптовый каталог'));
+    await tester.pumpAndSettle();
+    expect(find.text('Арт. B2B-01'), findsOneWidget);
+    expect(find.text('180,00 сом / уп.'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Оптовик · Юг').last);
+    await tester.pumpAndSettle();
+    expect(sites, ['north', 'south']);
+    expect(find.text('210,00 сом / уп.'), findsOneWidget);
+    expect(find.text('180,00 сом / уп.'), findsNothing);
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Корзина (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Манты'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'business entry can send an application without registering an account',
       (tester) async {
