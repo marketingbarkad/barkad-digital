@@ -4,7 +4,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 
-from commerce.models import Company, ContentImage, ContentPage, Order, OrderLine, Product, Site, StaffProfile
+from commerce.models import (
+    Company, ContentImage, ContentPage, Order, OrderLine, PartnerApplication, Product, Site, StaffProfile,
+)
 
 
 class LocalFeatureTests(TestCase):
@@ -91,6 +93,68 @@ class LocalFeatureTests(TestCase):
         self.assertNotContains(export, "Закрытый адрес")
         self.assertContains(self.client.get("/office/reports/assortment/", filters), "Ассортимент цифровых заказов")
         self.assertEqual(self.client.get(url, filters | {"ranking": "unsupported"}).status_code, 400)
+
+    def test_b2b_partner_activity_uses_first_approval_and_digital_purchases(self):
+        manager = get_user_model().objects.create_user("partner-activity-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        old = datetime(2026, 11, 17, 18, tzinfo=timezone.utc)
+        start = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        end = datetime(2026, 11, 19, 18, tzinfo=timezone.utc)
+        existing = Company.objects.create(name="Действующий партнёр")
+        new = Company.objects.create(name="Новый партнёр")
+        manual = Company.objects.create(name="Ручная карточка", active=False)
+        shop = Site.objects.create(company=existing, name="Основная точка")
+        second = Site.objects.create(company=existing, name="Вторая точка", active=False)
+        new_shop = Site.objects.create(company=new, name="Новая точка")
+        Site.objects.create(company=manual, name="Точка отключённого партнёра")
+
+        def application(key, created, site=None, approved=None):
+            app = PartnerApplication.objects.create(
+                company_name="Скрытый заявитель", phone="+996555000001", idempotency_key=key, site=site,
+                status="approved" if approved else "new",
+            )
+            PartnerApplication.objects.filter(pk=app.pk).update(created_at=created)
+            if approved:
+                decision = app.decisions.create(actor=manager, version=2, action="approve",
+                                                before="reviewing", after="approved")
+                app.decisions.filter(pk=decision.pk).update(created_at=approved)
+
+        application("first-approval", old, shop, old)
+        application("second-point-approval", start, second, start)
+        application("new-approval", old, new_shop, start)
+        application("pending-application", start)
+        application("after-period", end)
+        self.order("active-in-period", start, site=shop)
+        self.order("active-in-period-again", start, site=shop)
+        self.order("after-period-purchase", end, site=new_shop)
+        self.order("old-purchase", old, site=new_shop)
+        self.order("cancelled-purchase", start, site=new_shop, status="cancelled")
+        self.order("retail-purchase", start)
+        params = {"start": "2026-11-19", "end": "2026-11-19"}
+        url = "/office/reports/b2b/partners/"
+        self.client.force_login(manager)
+        response = self.client.get(url, params)
+        self.assertContains(response, "Регистрация и активность B2B-партнёров")
+        self.assertNotContains(response, "Скрытый заявитель")
+        self.assertEqual(response.context["metrics"], {
+            "registered_companies": 3, "submitted_applications": 2, "approved_companies": 2,
+            "new_partners": 1, "active_sites": 2,
+        })
+        rows = {row["id"]: row for row in response.context["items"]}
+        self.assertEqual((rows[existing.pk]["first_approved_at"], rows[existing.pk]["last_order_at"],
+                          rows[existing.pk]["orders"], rows[existing.pk]["ordering_sites"]), (old, start, 2, 1))
+        self.assertEqual((rows[new.pk]["first_approved_at"], rows[new.pk]["last_order_at"], rows[new.pk]["orders"]),
+                         (start, old, 0))
+        self.assertIsNone(rows[manual.pk]["first_approved_at"])
+        self.assertIsNone(rows[manual.pk]["last_order_at"])
+        inactivity = self.client.get(url, params | {"activity": "no_orders", "limit": 1})
+        self.assertContains(inactivity, "Следующая страница")
+        self.assertEqual(inactivity.context["next_offset"], 1)
+        self.assertEqual(inactivity.context["items"][0]["orders"], 0)
+        self.assertContains(self.client.get("/office/reports/"), f'href="{url}"')
+        self.assertEqual(self.client.get(url, params | {"activity": "invalid"}).status_code, 400)
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(url, params).status_code, 403)
 
     def test_b2b_category_trends_compare_order_lines_for_all_companies_or_one(self):
         first = Company.objects.create(name="Партнёр А")
