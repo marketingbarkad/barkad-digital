@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
+import 'brand_theme.dart';
 import 'partner_application.dart';
 import 'retail_strings.dart';
 import 'workspace.dart';
@@ -101,10 +102,7 @@ class _BarkadAppState extends State<BarkadApp> {
       // Keep the bundled delegates for the same SDK range as Material widgets.
       // ignore: deprecated_member_use
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff9e252a)),
-        scaffoldBackgroundColor: const Color(0xfffffbf6),
-      ),
+      theme: barkadTheme(),
       home: restoring
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : restoreError != null
@@ -194,20 +192,19 @@ class StartScreen extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('BARKAD',
-                      style:
-                          Theme.of(context).textTheme.displayMedium?.copyWith(
-                                fontWeight: FontWeight.w900,
-                                color: Theme.of(context).colorScheme.primary,
-                              )),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: BarkadLogo(width: 196),
+                  ),
+                  const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Semantics(
@@ -234,6 +231,7 @@ class StartScreen extends StatelessWidget {
                           context, context.tr('Вход покупателя'),
                           byPhone: true),
                       child: Text(context.tr('Войти или начать'))),
+                  const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
@@ -261,20 +259,25 @@ class BusinessScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const modes = {
-      'Магазины и HoReCa': 'Оптовые закупки',
-      'Курьер': 'Розничная доставка',
-      'Экспедитор': 'Оптовые поставки',
+      'Магазины и HoReCa': ('Оптовые закупки', Icons.storefront_outlined),
+      'Курьер': ('Розничная доставка', Icons.delivery_dining_outlined),
+      'Экспедитор': ('Оптовые поставки', Icons.local_shipping_outlined),
     };
     return Scaffold(
       appBar: AppBar(title: const Text('Для бизнеса')),
       body: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
           for (final mode in modes.entries)
-            ListTile(
-              title: Text(mode.key),
-              subtitle: Text(mode.value),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openLogin(context, mode.key),
+            Card(
+              child: ListTile(
+                leading: Icon(mode.value.$2,
+                    color: Theme.of(context).colorScheme.primary),
+                title: Text(mode.key),
+                subtitle: Text(mode.value.$1),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openLogin(context, mode.key),
+              ),
             ),
           ListTile(
             title: const Text('Стать партнёром'),

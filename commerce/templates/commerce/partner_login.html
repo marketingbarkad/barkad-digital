@@ -4,17 +4,23 @@
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">
-  <h1>Вход партнёра</h1>
-  <form method="post" class="checkout login-card" novalidate>
-    {% csrf_token %}
-    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-    {% if error %}<p id="partner-login-error" class="field-error"{% if not error_fields %} role="alert"{% endif %}>{{ error }}</p>{% endif %}
-    <label for="partner-username">Логин</label>
-    <input id="partner-username" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" maxlength="150" required{% if 'username' in error_fields %} aria-invalid="true" aria-describedby="partner-login-error"{% endif %}{% if focus_field == 'username' %} autofocus{% endif %}>
-    <label for="partner-password">Пароль</label>
-    <input id="partner-password" type="password" name="password" autocomplete="current-password" maxlength="300" required{% if 'password' in error_fields %} aria-invalid="true" aria-describedby="partner-login-error"{% endif %}{% if focus_field == 'password' %} autofocus{% endif %}>
-    <button>Войти</button>
-  </form>
-  <p><a href="{% url 'partner_apply' %}">Подать заявку на сотрудничество</a></p>
+  <div class="partner-signin">
+    <div class="partner-intro">
+      <h1>Оптовые закупки BARKAD</h1>
+      <p>Каталог по согласованным ценам, заказы, финансы и документы для партнёров.</p>
+      <a href="{% url 'partner_apply' %}">Подать заявку на сотрудничество</a>
+    </div>
+    <form method="post" class="checkout login-card" aria-labelledby="partner-form-heading" novalidate>
+      <h2 id="partner-form-heading">Вход партнёра</h2>
+      {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      {% if error %}<p id="partner-login-error" class="field-error"{% if not error_fields %} role="alert"{% endif %}>{{ error }}</p>{% endif %}
+      <label for="partner-username">Логин</label>
+      <input id="partner-username" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" maxlength="150" required{% if 'username' in error_fields %} aria-invalid="true" aria-describedby="partner-login-error"{% endif %}{% if focus_field == 'username' %} autofocus{% endif %}>
+      <label for="partner-password">Пароль</label>
+      <input id="partner-password" type="password" name="password" autocomplete="current-password" maxlength="300" required{% if 'password' in error_fields %} aria-invalid="true" aria-describedby="partner-login-error"{% endif %}{% if focus_field == 'password' %} autofocus{% endif %}>
+      <button>Войти</button>
+    </form>
+  </div>
 </main>
 {% endblock %}

@@ -1,3 +1,5 @@
+// Keep Flutter's bundled Material API for the supported SDK range.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:barkad_digital/api.dart';
 import 'package:barkad_digital/main.dart';
@@ -39,7 +41,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('BARKAD'), findsOneWidget);
-    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!.colorScheme.primary,
+    expect(
+        tester
+            .widget<MaterialApp>(find.byType(MaterialApp))
+            .theme!
+            .colorScheme
+            .primary,
         const Color(0xff971333));
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('Для бизнеса'));

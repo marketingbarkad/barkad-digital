@@ -1,0 +1,26 @@
+html[data-theme="light"], html:root {
+  --primary: #971333;
+  --secondary: #680e29;
+  --link-fg: #971333;
+  --link-hover-color: #720c29;
+  --button-bg: #971333;
+  --button-hover-bg: #720c29;
+  --default-button-bg: #680e29;
+  --default-button-hover-bg: #540b20;
+  --selected-bg: #f5e9ee;
+  --body-bg: #fcf9fa;
+  --body-fg: #2b2025;
+}
+html[data-theme="dark"] {
+  --link-fg: #ffb4c4;
+  --link-hover-color: #ffd9e2;
+  --body-bg: #191216;
+  --body-fg: #f7e9ee;
+  --selected-bg: #382230;
+}
+.admin-brand { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.admin-logo { display: inline-block; width: 7.5rem; height: 2.9rem; border-radius: .45rem; overflow: hidden; }
+.admin-logo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#header { color: #fff; background: #680e29; }
+#site-name a, #header a:link, #header a:visited { color: #fff; }
+#header :focus-visible { outline: 2px solid #fff; outline-offset: 4px; }

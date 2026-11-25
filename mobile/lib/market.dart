@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'address_book.dart';
 import 'api.dart';
+import 'brand_theme.dart';
 import 'retail_strings.dart';
 import 'buyer_home.dart';
 import 'cart_storage.dart';
@@ -493,8 +494,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     if (!buyer) return tab == 2 ? cartPane() : catalogPane();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('BARKAD',
-            style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.1)),
+        title: const BarkadLogo(width: 104),
         actions: [
           IconButton(
               tooltip: context.tr('Акции и бонусы'),

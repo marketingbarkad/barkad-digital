@@ -8,11 +8,15 @@
   {% block metadata %}{% endblock %}
   <link rel="stylesheet" href="{% static 'commerce/app.css' %}">
 </head>
-<body>
+<body class="{% if request.path_info|slice:':8' == '/office/' %}office-surface{% elif request.path_info|slice:':10' == '/business/' %}partner-surface{% else %}store-surface{% endif %}">
 {% block skip_link %}{% endblock %}
+{% if request.path_info|slice:':8' == '/office/' %}
+  {% include "commerce/office_rail.html" %}
+  <div class="office-body">
+{% else %}
 <header class="masthead">
   <div class="bound header-inner">
-    <a class="wordmark" href="{% url 'storefront' %}">BARKAD</a>
+    <a class="wordmark" href="{% url 'storefront' %}"><img src="{% static 'commerce/brand-logo.webp' %}" alt="BARKAD" width="500" height="375"></a>
     <button type="button" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu" hidden>{% retail 'Меню' %}</button>
     <div id="site-menu" class="site-menu">
       <nav aria-label="{% retail 'Основная навигация' %}">
@@ -45,6 +49,7 @@
     </div>
   </div>
 </header>
+{% endif %}
 {% block content %}{% endblock %}
 <footer class="bound footer">{{ site_options.display_name|default:"Barkad Digital" }} · Бишкек
   {% if site_options.support_email %} · <a href="mailto:{{ site_options.support_email }}">{{ site_options.support_email }}</a>{% endif %}
@@ -53,6 +58,7 @@
   {% retail 'Ссылки в подвале' as footer_label %}
   {% include "commerce/navigation_links.html" with items=website_menu.footer label=footer_label %}
 </footer>
+{% if request.path_info|slice:':8' == '/office/' %}</div>{% endif %}
 <script type="module" src="{% static 'commerce/site-menu.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>

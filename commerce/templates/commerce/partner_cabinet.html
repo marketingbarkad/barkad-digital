@@ -5,10 +5,14 @@
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">
-  <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
+  <div class="partner-account-bar">
+    <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
+    <div class="partner-account-actions">
+      {% if has_finance %}<a href="{% url 'partner_finance' %}">Финансы и документы</a>{% endif %}
+      <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+    </div>
+  </div>
   {% if error %}<p role="alert">{{ error }}</p><a href="{% url 'partner_cabinet' %}">Открыть кабинет</a>{% endif %}
-  <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
-  {% if has_finance %}<p><a href="{% url 'partner_finance' %}">Финансы и документы</a></p>{% endif %}
   {% if site %}
   <section class="work-item">
     <h2>Торговая точка</h2>

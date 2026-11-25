@@ -16,17 +16,24 @@
     </label>
     <button>Применить</button>
   </form>
-  <section class="work-item" aria-label="Показатели">
+  <section aria-label="Показатели">
+    <dl class="office-metrics">
     {% if overview.source == 'digital_orders' %}
-    <p>Заказов за период · <strong>{{ overview.metrics.orders }}</strong></p>
-    <p>Сумма заказов · <strong data-minor="{{ overview.metrics.ordered_total_minor }}">{{ overview.metrics.ordered_total_minor }} тыйын</strong></p>
-    <p>Учётная выручка недоступна.</p>
-    <p><a href="/api/v1/office/orders.csv?{{ export_query }}">Скачать CSV</a></p>
-    <p><a href="{% url 'report_office' %}?{{ export_query }}">Сохранённые отчёты</a></p>
+      <div><dt>Заказов за период</dt><dd>{{ overview.metrics.orders }}</dd></div>
+      <div><dt>Сумма заказов</dt><dd data-minor="{{ overview.metrics.ordered_total_minor }}">{{ overview.metrics.ordered_total_minor }} <small>тыйын</small></dd></div>
     {% elif overview.source == 'picking_tasks' %}
-    <p>Заданий по заказам периода · <strong>{{ overview.metrics.picking_tasks }}</strong></p>
+      <div><dt>Заданий по заказам периода</dt><dd>{{ overview.metrics.picking_tasks }}</dd></div>
     {% else %}
-    <p>Доставок по заказам периода · <strong>{{ overview.metrics.deliveries }}</strong></p>
+      <div><dt>Доставок по заказам периода</dt><dd>{{ overview.metrics.deliveries }}</dd></div>
+    {% endif %}
+    </dl>
+  </section>
+  <section class="work-item" aria-labelledby="office-states">
+    <h2 id="office-states">Статусы за период</h2>
+    {% if overview.source == 'digital_orders' %}
+    <p>Учётная выручка недоступна.</p>
+    <div class="office-export"><a href="/api/v1/office/orders.csv?{{ export_query }}">Скачать CSV</a>
+      <a href="{% url 'report_office' %}?{{ export_query }}">Сохранённые отчёты</a></div>
     {% endif %}
     <ul>
       {% for state, count in overview.states.items %}
@@ -37,21 +44,23 @@
     </ul>
     <small>Период определяется по дате создания заказа, время Бишкека.</small>
   </section>
-  {% if role == 'warehouse' or role == 'director' %}<p><a href="{% url 'stock_office' %}">Мониторинг остатков</a></p>{% endif %}
-  {% if role == 'logist' or role == 'director' %}<p><a href="{% url 'delivery_control' %}">Контроль доставок</a></p>{% endif %}
-  {% if perms.commerce.view_gopaypayment %}<p><a href="{% url 'finance_verification' %}">Тестовые платежи GoPay</a></p>{% endif %}
-  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}<p><a href="{% url 'refund_cases' %}">Согласование возвратов</a></p>{% endif %}
-  {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<p><a href="{% url 'content_office' %}">Контент и сайт</a></p>{% endif %}
-  {% if perms.commerce.manage_staffprofile %}<p><a href="{% url 'staff_office' %}">Сотрудники и доступы</a></p>{% endif %}
-  {% if perms.commerce.operate_exchange %}<p><a href="{% url 'exchange_office' %}">Журнал обмена</a></p>{% endif %}
-  {% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita or perms.commerce.manage_delivery_zones %}<p><a href="{% url 'settings_office' %}">Настройки системы</a></p>{% endif %}
-  {% if perms.commerce.manage_marketing_plans %}<p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>{% endif %}
+  <nav class="office-shortcuts" aria-label="Рабочие разделы">
+  {% if role == 'warehouse' or role == 'director' %}<a href="{% url 'stock_office' %}">Мониторинг остатков</a>{% endif %}
+  {% if role == 'logist' or role == 'director' %}<a href="{% url 'delivery_control' %}">Контроль доставок</a>{% endif %}
+  {% if perms.commerce.view_gopaypayment %}<a href="{% url 'finance_verification' %}">Тестовые платежи GoPay</a>{% endif %}
+  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}<a href="{% url 'refund_cases' %}">Согласование возвратов</a>{% endif %}
+  {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<a href="{% url 'content_office' %}">Контент и сайт</a>{% endif %}
+  {% if perms.commerce.manage_staffprofile %}<a href="{% url 'staff_office' %}">Сотрудники и доступы</a>{% endif %}
+  {% if perms.commerce.operate_exchange %}<a href="{% url 'exchange_office' %}">Журнал обмена</a>{% endif %}
+  {% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita or perms.commerce.manage_delivery_zones %}<a href="{% url 'settings_office' %}">Настройки системы</a>{% endif %}
+  {% if perms.commerce.manage_marketing_plans %}<a href="{% url 'marketing_office' %}">Маркетинг</a>{% endif %}
   {% if role == 'manager' %}
-  <p><a href="{% url 'partner_office' %}">Заявки партнёров</a> · <a href="{% url 'support_office' %}">Претензии и отмены</a></p>
-  <p><a href="{% url 'crm_office' %}">Клиенты и партнёры</a></p>
+  <a href="{% url 'partner_office' %}">Заявки партнёров</a> <a href="{% url 'support_office' %}">Претензии и отмены</a>
+  <a href="{% url 'crm_office' %}">Клиенты и партнёры</a>
   {% elif role == 'warehouse' %}
-  <p><a href="{% url 'picking_office' %}">Рабочее место комплектации</a> · <a href="{% url 'return_office' %}">Возвраты на склад</a></p>
-  {% elif role == 'logist' %}<p><a href="{% url 'delivery_plan_office' %}">Многоточечные маршруты</a></p>{% endif %}
+  <a href="{% url 'picking_office' %}">Рабочее место комплектации</a> <a href="{% url 'return_office' %}">Возвраты на склад</a>
+  {% elif role == 'logist' %}<a href="{% url 'delivery_plan_office' %}">Многоточечные маршруты</a>{% endif %}
+  </nav>
   <div id="office-filter" data-query="{{ export_query }}"></div>
   {% if role != 'director' %}
   <h2>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h2>
