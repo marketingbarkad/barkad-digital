@@ -156,18 +156,22 @@ def b2b_purchases(user, params):
         Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
     )
     current = Q(created_at__gte=start_at)
+    order_units = OrderLine.objects.filter(order_id=OuterRef("pk")).order_by().values("order_id").annotate(
+        units=Sum("quantity", output_field=BigIntegerField()),
+    ).values("units")
     companies = combined.filter(qualifying).values(
         company_id=F("site__company_id"), company_name=F("site__company__name"),
     ).annotate(
         orders=Count("pk", filter=current),
         ordering_sites=Count("site_id", distinct=True, filter=current),
         ordered_minor=Sum("total_minor", filter=current, default=0),
+        units=Sum(Subquery(order_units), filter=current, default=0),
         last_order_at=Max("created_at", filter=current),
         previous_orders=Count("pk", filter=~current),
         previous_ordered_minor=Sum("total_minor", filter=~current, default=0),
         repeat_orders=Count("pk", filter=current & Q(Exists(earlier))),
     ).order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
-    return metadata, companies
+    return metadata | {"period_days": (combined.end - start_at.date()).days + 1}, companies
 
 
 def b2b_category_trends(user, params):

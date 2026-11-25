@@ -202,6 +202,8 @@ def b2b_purchases(request):
                 "change_minor": change,
                 "change_som": Decimal(change) / 100,
                 "repeat_percent": Decimal(row["repeat_orders"] * 100) / count if count else None,
+                "weekly_orders": Decimal(count * 7) / metadata["period_days"],
+                "average_units": Decimal(row["units"]) / count if count else None,
             }
 
         return metadata | listing(request, rows, display) | {
