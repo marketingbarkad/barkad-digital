@@ -199,6 +199,22 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-account-bar { margin-bottom: 1.3rem; }
 .partner-account-bar h1, .partner-account-bar form { margin: 0; }
 .partner-account-bar h1 { font-size: clamp(1.75rem, 3.5vw, 2.8rem); }
+.partner-welcome { padding: clamp(1.2rem, 4vw, 2.5rem); color: white; background: linear-gradient(120deg, var(--rail), var(--red)); border-radius: var(--radius); }
+.partner-welcome p { margin-block: .45rem; }
+.partner-welcome button { background: white; color: var(--red-strong); }
+.partner-welcome :focus-visible { outline-color: white; }
+.partner-workspace-nav { flex-wrap: wrap; gap: .45rem .7rem; margin-bottom: 1.3rem; }
+.partner-workspace-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .35rem .8rem; border-radius: .65rem; background: var(--cream); font-weight: 650; text-underline-offset: .2em; }
+.partner-store-layout { gap: clamp(1rem, 2.8vw, 1.75rem); }
+.partner-catalog-tools { margin-bottom: 1rem; }
+.partner-catalog-tools .filters { margin-bottom: 0; }
+.partner-workspace .product { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
+.partner-workspace .product p, .partner-workspace .product h3 { margin: 0; }
+.partner-workspace .product-image { width: 100%; aspect-ratio: 4 / 3; border-radius: .65rem; }
+.partner-workspace .product button { margin-top: auto; width: 100%; }
+.partner-sku, .partner-stock { font-size: .9rem; color: var(--muted); }
+.partner-price { font-size: 1.2rem; color: var(--red-strong); }
+.partner-orders-list li > button { justify-self: start; }
 .table-wrap table { width: 100%; border-collapse: collapse; text-align: start; }
 .table-wrap :is(th, td) { padding: .62rem .75rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 .table-wrap thead { background: var(--cream); }

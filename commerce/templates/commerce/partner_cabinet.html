@@ -1,45 +1,53 @@
 {% extends "commerce/base.html" %}
-{% load static l10n %}
+{% load static l10n retail_text %}
 {% block title %}Кабинет партнёра · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office" id="main-content" tabindex="-1">
-  <div class="partner-account-bar">
-    <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
-    <div class="partner-account-actions">
-      {% if has_finance %}<a href="{% url 'partner_finance' %}">Финансы и документы</a>{% endif %}
-      <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+<main class="bound office partner-workspace" id="main-content" tabindex="-1">
+  <header class="partner-account-bar partner-welcome">
+    <div>
+      {% if site %}<p>Кабинет партнёра</p>{% endif %}
+      <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
+      {% if site %}<p>{{ site.name }}{% if site.address %} · {{ site.address }}{% endif %}</p>{% endif %}
     </div>
-  </div>
+    <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  </header>
   {% if error %}<p role="alert">{{ error }}</p><a href="{% url 'partner_cabinet' %}">Открыть кабинет</a>{% endif %}
   {% if site %}
-  <section class="work-item">
-    <h2>Торговая точка</h2>
-    {% if site.company.tax_id %}<p>ИНН {{ site.company.tax_id }}{% if site.company.legal_address %} · {{ site.company.legal_address }}{% endif %}</p>{% endif %}
-    {% if site.address %}<p>{{ site.address }}</p>{% endif %}
-    <form method="get" class="filters">
-      <label>Точка <select name="site">{% for link in memberships %}
-        <option value="{{ link.site_id }}" {% if link.site_id == site.pk %}selected{% endif %}>{{ link.site.company.name }} · {{ link.site.name }}</option>
-      {% endfor %}</select></label>
-      <label>Название или артикул <input name="q" maxlength="100" value="{{ q }}"></label>
-      <button>Применить</button>
-    </form>
-  </section>
-  <div class="store-layout">
-    <section>
-      <h2>Оптовый каталог</h2>
+  <nav class="partner-workspace-nav" aria-label="Разделы кабинета">
+    <a href="#partner-catalog">Оптовый каталог</a>
+    <a href="#partner-cart">Корзина</a>
+    <a href="#partner-orders">Заказы</a>
+    {% if has_finance %}<a href="{% url 'partner_finance' %}">Финансы и документы</a>{% endif %}
+    <a href="#partner-claims">Претензии</a>
+  </nav>
+  <div class="store-layout partner-store-layout">
+    <section id="partner-catalog" aria-labelledby="partner-catalog-title">
+      <div class="work-item partner-catalog-tools">
+        <h2 id="partner-catalog-title">Оптовый каталог</h2>
+        {% if site.company.tax_id %}<p>ИНН {{ site.company.tax_id }}{% if site.company.legal_address %} · {{ site.company.legal_address }}{% endif %}</p>{% endif %}
+        <form method="get" action="{% url 'partner_cabinet' %}#partner-catalog" class="filters">
+          <label>Торговая точка <select name="site">{% for link in memberships %}
+            <option value="{{ link.site_id }}" {% if link.site_id == site.pk %}selected{% endif %}>{{ link.site.company.name }} · {{ link.site.name }}</option>
+          {% endfor %}</select></label>
+          <label>Название или артикул <input type="search" name="q" maxlength="100" value="{{ q }}"></label>
+          <button>Применить</button>
+        </form>
+      </div>
       <div class="products">
         {% for item in products %}
           <article class="product">
             {% if item.image %}<img class="product-image" src="{{ item.image.variants.catalog|default:item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy">{% endif %}
-            <p class="category">{{ item.category }}</p><h3>{{ item.name }}</h3>
-            <p><strong data-minor="{{ item.unit_price_minor }}"></strong> / {{ item.unit }}</p>
-            <p>Доступно {{ item.available }} · кратность {{ item.multiple }}</p>
+            {% if item.category %}<p class="category">{{ item.category }}</p>{% endif %}
+            <h3>{{ item.name }}</h3>
+            <span class="partner-sku">Арт. {{ item.sku }}</span>
+            <p><strong class="partner-price">{{ item.unit_price_minor|som }}</strong> / {{ item.unit }}</p>
+            <p class="partner-stock">Доступно {{ item.available }} · кратность {{ item.multiple }}</p>
             <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" data-step="{{ item.multiple }}"
               {% if item.available < item.multiple %}disabled{% endif %}>В корзину</button>
           </article>
-        {% empty %}<p>Для точки не найдено товаров с согласованными ценами.</p>{% endfor %}
+        {% empty %}<p class="work-item">{% if q %}По запросу товары не найдены.{% else %}Для точки не найдено товаров с согласованными ценами.{% endif %}</p>{% endfor %}
       </div>
     </section>
     <aside class="checkout" id="partner-cart" aria-labelledby="basket-title" data-site="{{ site.pk }}" data-cart-account="{{ request.user.pk|unlocalize }}">
@@ -71,18 +79,24 @@
       <ul id="repeat-items" aria-label="Изменения в повторном заказе"></ul>
     </aside>
   </div>
-  <section class="work-item">
-    <h2>Последние заказы</h2>
-    {% for row in orders %}
-      <article>
-        <h3><a href="{% url 'partner_order' row.pk %}">{{ row.pk }}</a></h3>
-        <p>{{ row.created_at|date:"d.m.Y H:i" }} · <strong data-minor="{{ row.total_minor }}"></strong></p>
+  <section class="work-item" id="partner-orders" aria-labelledby="partner-orders-title">
+    <h2 id="partner-orders-title">Последние заказы</h2>
+    <ul class="retail-history partner-orders-list">
+      {% for row in orders %}
+      <li>
+        <div class="retail-order-overview">
+          <strong>{{ row.total_minor|som }}</strong>
+          {% with retail_ui=True language="ru" %}<span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>{% endwith %}
+        </div>
+        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
+        <a href="{% url 'partner_order' row.pk %}">{{ row.pk }}</a>
         <button type="button" data-repeat="{{ row.pk }}">Заменить корзину этим заказом</button>
-      </article>
-    {% empty %}<p>Заказов пока нет.</p>{% endfor %}
+      </li>
+      {% empty %}<li>Заказов пока нет.</li>{% endfor %}
+    </ul>
   </section>
-  <section class="work-item">
-    <h2>Претензии</h2>
+  <section class="work-item" id="partner-claims" aria-labelledby="partner-claims-title">
+    <h2 id="partner-claims-title">Претензии</h2>
     <ol>{% for row in claims %}<li>{{ row.line.name }} · {{ row.quantity }} · {{ row.reason }} · {{ row.get_status_display|default:row.status }}</li>
     {% empty %}<li>Претензий пока нет.</li>{% endfor %}</ol>
   </section>

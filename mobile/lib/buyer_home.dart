@@ -42,6 +42,7 @@ class CatalogProductCard extends StatelessWidget {
     this.onOpen,
     this.compact = false,
     this.updatingCart = false,
+    this.wholesale = false,
   });
 
   final BarkadApi api;
@@ -52,6 +53,7 @@ class CatalogProductCard extends StatelessWidget {
   final VoidCallback? onOpen;
   final bool compact;
   final bool updatingCart;
+  final bool wholesale;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +94,8 @@ class CatalogProductCard extends StatelessWidget {
                 ),
                 child: Text(product['name'] as String),
               ),
+            if (wholesale)
+              Text("Арт. ${product['sku']}", style: theme.textTheme.bodySmall),
             if (!compact && description.isNotEmpty) Text(description),
             Text('${formatSom(price)} / ${product['unit']}',
                 style: theme.textTheme.titleSmall),
@@ -106,7 +110,10 @@ class CatalogProductCard extends StatelessWidget {
                         .tr('В наличии · {0} {1}', [stock, product['unit']])
                     : context.tr('Временно нет'),
                 style: theme.textTheme.bodySmall),
-            Row(
+            if (wholesale)
+              Text('Кратность заказа: $step', style: theme.textTheme.bodySmall),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 IconButton(
                   tooltip: context.tr('Уменьшить количество'),

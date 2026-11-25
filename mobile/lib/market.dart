@@ -211,6 +211,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   }
 
   bool get buyer => widget.buyerLogout != null;
+  bool get partner => widget.profile['role'] == 'partner';
 
   Future<Json> loadHome() => widget.api.get('/content/home',
       query: {'channel': 'mobile', 'language': homeLanguage});
@@ -307,6 +308,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
           if (checkPrice && !added && mounted) await refreshHome();
         },
         updatingCart: updatingCart,
+        wholesale: partner,
         onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
         onOpen: buyer && row['id'] is String
             ? () => openProduct(row['id'] as String, row['sku'] as String)
@@ -491,6 +493,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (partner) return partnerWorkspace();
     if (!buyer) return tab == 2 ? cartPane() : catalogPane();
     return Scaffold(
       appBar: AppBar(
@@ -559,6 +562,98 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     );
   }
 
+  Widget partnerWorkspace() => Scaffold(
+        body: switch (tab) {
+          1 => catalogPane(),
+          2 => cartPane(),
+          _ => partnerHome(),
+        },
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (index) => setState(() => tab = index),
+          destinations: [
+            const NavigationDestination(
+                icon: Icon(Icons.home_outlined), label: 'Главная'),
+            const NavigationDestination(
+                icon: Icon(Icons.grid_view_outlined), label: 'Каталог'),
+            NavigationDestination(
+                icon: const Icon(Icons.shopping_basket_outlined),
+                label: 'Корзина (${cart.length})'),
+          ],
+        ),
+      );
+
+  Widget partnerHome() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: colors.primary,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.storefront_outlined, color: colors.onPrimary),
+                const SizedBox(height: 12),
+                Semantics(
+                  header: true,
+                  child: Text('Кабинет партнёра',
+                      style: theme.textTheme.headlineSmall
+                          ?.copyWith(color: colors.onPrimary)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Торговая точка', style: theme.textTheme.titleSmall),
+              sitePicker(),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                  onPressed: () => setState(() => tab = 1),
+                  icon: const Icon(Icons.grid_view_outlined),
+                  label: const Text('Открыть оптовый каталог')),
+              OutlinedButton.icon(
+                  onPressed: history,
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('Заказы')),
+              OutlinedButton.icon(
+                  onPressed: inbox,
+                  icon: const Icon(Icons.notifications_outlined),
+                  label: const Text('Уведомления')),
+              OutlinedButton.icon(
+                  onPressed: openPublications,
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('Новости и рецепты')),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget sitePicker() => DropdownButton<String>(
+        value: site,
+        isExpanded: true,
+        onChanged: switchSite,
+        items: [
+          for (final outlet in sites)
+            DropdownMenuItem(
+              value: outlet['id'] as String,
+              child: Text('${outlet['company']} · ${outlet['name']}',
+                  overflow: TextOverflow.ellipsis),
+            ),
+        ],
+      );
+
   Widget cartPane() {
     final theme = Theme.of(context);
     return ListView(
@@ -573,7 +668,10 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
               label: Text(context.tr('К оптовому каталогу')),
             ),
           ),
-        Text(context.tr('Корзина ({0})', [cart.length]),
+        Text(
+            partner
+                ? 'Ваш оптовый заказ'
+                : context.tr('Корзина ({0})', [cart.length]),
             style: theme.textTheme.headlineSmall),
         const SizedBox(height: 10),
         if (updatingCart) const LinearProgressIndicator(),
@@ -679,20 +777,16 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                     child: InputChip(
                         label: Text(categoryLabel ?? selected),
                         onDeleted: () => openCatalog(null))),
-              if (sites.isNotEmpty)
-                DropdownButton<String>(
-                  value: site,
-                  isExpanded: true,
-                  onChanged: switchSite,
-                  items: [
-                    for (final outlet in sites)
-                      DropdownMenuItem(
-                        value: outlet['id'] as String,
-                        child: Text('${outlet['company']} · ${outlet['name']}',
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
+              if (partner)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Semantics(
+                    header: true,
+                    child: Text('Оптовый каталог',
+                        style: Theme.of(context).textTheme.titleLarge),
+                  ),
                 ),
+              if (sites.isNotEmpty) sitePicker(),
               Row(
                 children: [
                   Expanded(
@@ -773,7 +867,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             },
           ),
         ),
-        if (!buyer)
+        if (!buyer && !partner)
           SafeArea(
             top: false,
             minimum: const EdgeInsets.all(12),
