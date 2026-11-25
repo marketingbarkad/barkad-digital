@@ -51,3 +51,61 @@ class ContentMediaTests(TestCase):
         self.assertRedirects(self.client.get("/pages/ru/company/"), "/pages/ru/about/", status_code=301)
         self.assertContains(self.client.get("/sitemap.xml"), "/pages/ru/about/")
         self.assertNotContains(self.client.get("/sitemap.xml"), "/pages/ru/company/")
+
+    def test_editors_can_organize_images_without_changing_public_links(self):
+        from django.urls import reverse
+        from commerce.models import ContentImage, Product
+
+        office = reverse("content_office")
+        self.assertEqual(self.client.post(office, {"action": "create_asset_folder", "name": "Рецепты"}).status_code, 302)
+        library = self.client.get(office)
+        folder = library.context["asset_folders"][0]
+        self.assertContains(library, "Рецепты")
+        for name in ("Рецепты", "рецепты"):
+            self.assertEqual(self.client.post(office, {"action": "create_asset_folder", "name": name}).status_code, 409)
+
+        buffer = BytesIO()
+        Image.new("RGB", (4, 4), "red").save(buffer, format="PNG")
+        def upload(alt, **fields):
+            return self.client.post(API + "/content/assets", {
+                "file": SimpleUploadedFile("image.png", buffer.getvalue(), content_type="image/png"),
+                "alt": alt, **fields,
+            })
+        legacy = upload("Обложка старого рецепта").json()
+        new_upload = upload("Обложка нового рецепта", folder_id=str(folder.pk))
+        self.assertEqual(new_upload.status_code, 201)
+        self.assertEqual(upload("Неверная папка", folder_id="not-a-uuid").status_code, 400)
+        self.assertEqual(upload("Неизвестная папка", folder_id="5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb").status_code, 404)
+        current = new_upload.json()
+        Product.objects.create(external_id="public-image", sku="IMAGE", name="Товар", image_id=legacy["id"])
+        self.assertEqual(self.client.get(legacy["url"]).status_code, 200)
+
+        def listed(**filters):
+            return [str(image.pk) for image in self.client.get(office, filters).context["library"]]
+
+        self.assertEqual(listed(asset_folder=str(folder.pk), asset_q="нового"), [current["id"]])
+        self.assertEqual(listed(asset_folder=str(folder.pk), asset_q="старого"), [])
+        self.assertEqual(listed(asset_folder="unfiled"), [legacy["id"]])
+        move = {"action": "move_asset", "asset_id": legacy["id"], "folder_id": str(folder.pk)}
+        self.assertEqual(self.client.post(office, move).status_code, 302)
+        self.assertEqual(set(listed(asset_folder=str(folder.pk))), {legacy["id"], current["id"]})
+        self.assertEqual(listed(asset_folder="unfiled"), [])
+        self.assertEqual(self.client.get(legacy["url"]).status_code, 200)
+        self.assertEqual(self.client.get(current["url"]).status_code, 404)
+        self.assertEqual(self.client.post(office, {"action": "remove_asset", "asset_id": legacy["id"]}).status_code, 409)
+        self.assertEqual(self.client.post(office, move | {"folder_id": ""}).status_code, 302)
+        self.assertIsNone(ContentImage.objects.get(pk=legacy["id"]).folder_id)
+
+    def test_publisher_without_edit_permission_cannot_manage_folders(self):
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+
+        publisher = get_user_model().objects.create_user("media-publisher")
+        publisher.user_permissions.add(Permission.objects.get(codename="publish_contentpage"))
+        self.client.force_login(publisher)
+        office = reverse("content_office")
+        self.assertNotContains(self.client.get(office), "Новая папка")
+        self.assertEqual(self.client.post(office, {"action": "create_asset_folder", "name": "Реклама"}).status_code, 403)
+        self.assertEqual(self.client.post(office, {
+            "action": "move_asset", "asset_id": "5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb", "folder_id": "",
+        }).status_code, 403)
