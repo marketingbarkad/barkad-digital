@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -93,6 +94,37 @@ class LocalFeatureTests(TestCase):
         self.assertNotContains(export, "Закрытый адрес")
         self.assertContains(self.client.get("/office/reports/assortment/", filters), "Ассортимент цифровых заказов")
         self.assertEqual(self.client.get(url, filters | {"ranking": "unsupported"}).status_code, 400)
+
+    def test_b2b_purchase_report_measures_frequency_and_order_size_without_counting_line_duplicates(self):
+        company = Company.objects.create(name="Партнёр с закупками")
+        site = Site.objects.create(company=company, name="Точка 1")
+        other_site = Site.objects.create(company=company, name="Точка 2")
+        former = Company.objects.create(name="Партнёр без закупок")
+        former_site = Site.objects.create(company=former, name="Точка 3")
+        start = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        self.order("prior-size", datetime(2026, 11, 17, 18, tzinfo=timezone.utc), site=former_site, count=12)
+        first = self.order("first-size", start, site=site, count=2, price=14000)
+        self.line(first, self.retired, 3, 1000)
+        self.order("second-size", datetime(2026, 11, 20, 12, tzinfo=timezone.utc), site=other_site, count=4, price=1000)
+        self.order("cancelled-size", start, site=site, count=100, status="cancelled")
+        self.order("retail-size", start, count=200)
+        self.order("after-size", datetime(2026, 11, 20, 18, tzinfo=timezone.utc), site=site, count=300)
+        director = get_user_model().objects.create_user("b2b-size-director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+        url = "/office/reports/b2b/"
+        params = {"start": "2026-11-19", "end": "2026-11-20"}
+        response = self.client.get(url, params)
+        self.assertContains(response, "Заказов в неделю")
+        self.assertContains(response, "Товарных единиц в заказе")
+        rows = {row["company_id"]: row for row in response.context["items"]}
+        row = rows[company.pk]
+        self.assertEqual((row["orders"], row["ordering_sites"], row["ordered_minor"]), (2, 2, 32000))
+        self.assertEqual((row["weekly_orders"], row["average_units"]), (Decimal("7"), Decimal("4.5")))
+        row = rows[former.pk]
+        self.assertEqual((row["weekly_orders"], row["average_units"]), (Decimal("0"), None))
+        cancelled = self.client.get(url, params | {"status": "cancelled"}).context["items"][0]
+        self.assertEqual((cancelled["weekly_orders"], cancelled["average_units"]), (Decimal("3.5"), Decimal("100")))
 
     def test_b2b_partner_activity_uses_first_approval_and_digital_purchases(self):
         manager = get_user_model().objects.create_user("partner-activity-manager")
