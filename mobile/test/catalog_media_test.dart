@@ -34,7 +34,8 @@ void main() {
     expect((image.image as NetworkImage).url, 'https://test.example$path');
   });
 
-  testWidgets('catalog selects the catalog rendition and ignores external variants',
+  testWidgets(
+      'catalog selects the catalog rendition and ignores external variants',
       (tester) async {
     const base = '/media/content/3c0a9a63-6507-4799-8cd5-fcf2ed5af628/';
     final api = fakeApi((request) async => respond({

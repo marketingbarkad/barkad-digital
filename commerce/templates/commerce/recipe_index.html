@@ -15,7 +15,7 @@
     {% for row in recipes %}
       <article class="product">
         {% if row.image_id %}
-          <img class="product-image" src="{% url 'content_image' row.image_id %}" alt="{{ row.image.alt }}" width="{{ row.image.width }}" height="{{ row.image.height }}" loading="lazy">
+          <img class="product-image" src="{% url 'content_image_rendition' row.image_id 'thumbnail' %}" alt="{{ row.image.alt }}" width="{{ row.image.width }}" height="{{ row.image.height }}" loading="lazy">
         {% endif %}
         <h2><a href="{% url 'company_page' row.page.language row.page.slug %}">{{ row.title }}</a></h2>
         <p>{{ row.body|truncatechars:160 }}</p>

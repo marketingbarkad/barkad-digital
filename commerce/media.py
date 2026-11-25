@@ -9,16 +9,18 @@ from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Length
 from django.http import HttpResponse
 from django.urls import reverse
+from django.utils.http import content_disposition_header
 
 from .content import public_queryset, require_permission
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
-from .models import ContentImage, ContentPage, ContentRevision, MediaFolder, MediaTag, Product
+from .models import ContentImage, ContentImageFile, ContentPage, ContentRevision, MediaFolder, MediaTag, Product
 
 
 MAX_BATCH_FILES = 10
 MAX_INPUT_MIB = 3
 MAX_INPUT = MAX_INPUT_MIB * 1024 * 1024
 MAX_PIXELS = 12_000_000
+RENDITION_SIZES = {ContentImageFile.Kind.THUMBNAIL: 320, ContentImageFile.Kind.CATALOG: 640}
 FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
 
@@ -103,14 +105,30 @@ def upload_batch(user, data, files):
     return folder, results
 
 
+@transaction.atomic
 def store_image(user, folder, alt, file):
-    body, width, height = normalize_image(file)
-    return ContentImage.objects.create(
-        alt=alt, body=body, width=width, height=height, uploaded_by=user, folder=folder,
+    prepared = prepare_image(file)
+    image = ContentImage.objects.create(
+        alt=alt, body=encode_png(prepared), width=prepared.width, height=prepared.height,
+        uploaded_by=user, folder=folder,
     )
+    file.seek(0)
+    files = [ContentImageFile(image=image, kind=ContentImageFile.Kind.ORIGINAL, filename=file.name, body=file.read())]
+    for kind, maximum in RENDITION_SIZES.items():
+        if max(prepared.size) > maximum:
+            rendition = prepared.copy()
+            rendition.thumbnail((maximum, maximum), Image.Resampling.LANCZOS)
+            files.append(ContentImageFile(image=image, kind=kind, body=encode_png(rendition)))
+    ContentImageFile.objects.bulk_create(files)
+    return image
 
 
 def normalize_image(file, *, allow_octet_stream=False):
+    prepared = prepare_image(file, allow_octet_stream=allow_octet_stream)
+    return encode_png(prepared), prepared.width, prepared.height
+
+
+def prepare_image(file, *, allow_octet_stream=False):
     if file is None or not 0 < file.size <= MAX_INPUT:
         raise bad_input("file")
     generic = allow_octet_stream and file.content_type == "application/octet-stream"
@@ -129,14 +147,18 @@ def normalize_image(file, *, allow_octet_stream=False):
             resized = prepared.convert(mode)
             clean = Image.new(mode, resized.size)
             clean.paste(resized)
-            output = BytesIO()
-            clean.save(output, format="PNG")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise bad_input("file") from None
+    return clean
+
+
+def encode_png(image):
+    output = BytesIO()
+    image.save(output, format="PNG")
     body = output.getvalue()
     if len(body) > MAX_INPUT:
         raise Problem("image_too_large", "Уменьшите размер изображения.", 413)
-    return body, clean.width, clean.height
+    return body
 
 
 def usage_labels(references):
@@ -165,7 +187,10 @@ def library_rows(images, usage):
         images = images.filter(linked if usage == "used" else ~linked)
     images = images.select_related("uploaded_by").only(
         "alt", "width", "height", "folder__name", "created_at", "uploaded_by__username",
-    ).annotate(byte_size=Length("body")).prefetch_related(
+    ).annotate(
+        byte_size=Length("body"),
+        has_original=Exists(ContentImageFile.objects.filter(image_id=OuterRef("pk"), kind=ContentImageFile.Kind.ORIGINAL)),
+    ).prefetch_related(
         Prefetch("product_set", products.order_by("name", "pk")[:limit + 1], to_attr="linked_products"),
         Prefetch("contentpage_set", drafts.order_by("title", "pk")[:limit + 1], to_attr="linked_drafts"),
         Prefetch("contentrevision_set", revisions.order_by("-created_at", "pk")[:limit + 1], to_attr="linked_revisions"),
@@ -196,20 +221,43 @@ def remove(user, image_id):
 
 
 def describe(row):
-    return {"id": str(row.pk), "alt": row.alt, "url": reverse("content_image", args=(row.pk,)),
-            "width": row.width, "height": row.height}
+    url = reverse("content_image", args=(row.pk,))
+    variants = {kind.value: reverse("content_image_rendition", args=(row.pk, kind)) for kind in RENDITION_SIZES}
+    variants["detail"] = url
+    return {"id": str(row.pk), "alt": row.alt, "url": url, "width": row.width, "height": row.height,
+            "variants": variants}
 
 
-def image_response(image_id, *, preview_user=None):
+def file_response(body, content_type):
+    response = HttpResponse(bytes(body), content_type=content_type)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def image_response(image_id, *, preview_user=None, size=None):
+    if size is not None and size not in RENDITION_SIZES:
+        raise missing()
     if preview_user is not None:
         require_permission(preview_user, "change")
     elif not (Product.objects.filter(image_id=image_id, active=True).exists()
               or any(public_queryset(channel).filter(image_id=image_id).exists() for channel in ("web", "mobile"))):
         raise missing()
+    if size is not None:
+        body = ContentImageFile.objects.filter(image_id=image_id, kind=size).values_list("body", flat=True).first()
+        if body is not None:
+            return file_response(body, "image/png")
     row = ContentImage.objects.filter(pk=image_id).only("body").first()
     if row is None:
         raise missing()
-    response = HttpResponse(bytes(row.body), content_type="image/png")
-    response["X-Content-Type-Options"] = "nosniff"
-    response["Cache-Control"] = "no-store"
+    return file_response(row.body, "image/png")
+
+
+def original_response(user, image_id):
+    require_permission(user, "change")
+    original = ContentImageFile.objects.filter(image_id=image_id, kind=ContentImageFile.Kind.ORIGINAL).first()
+    if original is None:
+        raise missing()
+    response = file_response(original.body, "application/octet-stream")
+    response["Content-Disposition"] = content_disposition_header(True, original.filename)
     return response

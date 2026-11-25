@@ -28,7 +28,7 @@
       <div class="products">
         {% for item in products %}
           <article class="product">
-            {% if item.image %}<img class="product-image" src="{{ item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy">{% endif %}
+            {% if item.image %}<img class="product-image" src="{{ item.image.variants.catalog|default:item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy">{% endif %}
             <p class="category">{{ item.category }}</p><h3>{{ item.name }}</h3>
             <p><strong data-minor="{{ item.unit_price_minor }}"></strong> / {{ item.unit }}</p>
             <p>Доступно {{ item.available }} · кратность {{ item.multiple }}</p>

@@ -10,11 +10,17 @@ final _mediaPath = RegExp(
 );
 
 Widget? catalogImage(BarkadApi api, Object? image,
-    {required double height, BoxFit fit = BoxFit.contain}) {
+    {required double height,
+    BoxFit fit = BoxFit.contain,
+    String size = 'detail'}) {
   if (image case {'url': final String path, 'alt': final String alt}
       when _mediaPath.hasMatch(path)) {
+    final variants = (image as Map)['variants'];
+    final candidate = variants is Map ? variants[size] : null;
+    final expected = size == 'detail' ? path : '$path$size/';
+    final source = candidate == expected ? expected : path;
     return Image.network(
-      api.base.resolve(path).toString(),
+      api.base.resolve(source).toString(),
       height: height,
       width: double.infinity,
       fit: fit,
@@ -55,8 +61,8 @@ class CatalogProductCard extends StatelessWidget {
     final price = product['unit_price_minor'] as int;
     final previousPrice = product['previous_unit_price_minor'] as int?;
     final description = product['description'] as String? ?? '';
-    final photo =
-        catalogImage(api, product['image'], height: compact ? 104 : 144);
+    final photo = catalogImage(api, product['image'],
+        height: compact ? 104 : 144, size: compact ? 'thumbnail' : 'catalog');
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,

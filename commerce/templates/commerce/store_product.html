@@ -2,7 +2,7 @@
 <article class="product">
   {% url 'product_page' item.id as product_url %}
   {% if item.image %}
-  <a class="product-photo" href="{{ item.web_path|default:product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}" tabindex="-1"><img class="product-image" src="{{ item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy"></a>
+  <a class="product-photo" href="{{ item.web_path|default:product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}" tabindex="-1"><img class="product-image" src="{{ item.image.variants.catalog|default:item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy"></a>
   {% endif %}
   <p class="category">{{ item.category_label|default:item.category }}</p>
   <h3><a href="{{ item.web_path|default:product_url }}{% if catalog_query %}?{{ catalog_query }}{% endif %}">{{ item.name }}</a></h3>

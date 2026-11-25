@@ -630,6 +630,21 @@ class ContentImage(Identified):
         return self.alt
 
 
+class ContentImageFile(models.Model):
+    class Kind(models.TextChoices):
+        ORIGINAL = "original", "Оригинал"
+        THUMBNAIL = "thumbnail", "Миниатюра"
+        CATALOG = "catalog", "Каталог"
+
+    image = models.ForeignKey(ContentImage, on_delete=models.CASCADE, related_name="files")
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    filename = models.CharField(max_length=255, blank=True)
+    body = models.BinaryField(editable=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["image", "kind"], name="unique_content_image_file_kind")]
+
+
 class ContentRoute(models.Model):
     page = models.ForeignKey(ContentPage, on_delete=models.PROTECT)
     language = models.CharField(max_length=2)

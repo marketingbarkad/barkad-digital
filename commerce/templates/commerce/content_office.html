@@ -179,6 +179,7 @@
               <li>Размеры изображения: {{ image.width }} × {{ image.height }} пикселей</li>
               <li>Дата загрузки: {{ image.created_at|date:"d.m.Y H:i" }}</li>
               <li>Автор: {{ image.uploaded_by.get_username }}</li>
+              {% if image.has_original %}<li><a href="{% url 'content_original_image' image.pk %}">Скачать оригинал</a></li>{% endif %}
             </ul>
           </details>
           <details><summary>Где используется</summary>

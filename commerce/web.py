@@ -415,9 +415,9 @@ def content_asset_upload(request):
     return JsonResponse(result, status=201)
 
 
-def content_image(request, image_id):
+def content_image(request, image_id, size=None):
     try:
-        return media.image_response(image_id)
+        return media.image_response(image_id, size=size)
     except Problem as error:
         raise Http404 from error
 
@@ -426,6 +426,14 @@ def content_image(request, image_id):
 def content_preview_image(request, image_id):
     try:
         return media.image_response(image_id, preview_user=request.user)
+    except Problem as error:
+        raise Http404 from error
+
+
+@login_required
+def content_original_image(request, image_id):
+    try:
+        return media.original_response(request.user, image_id)
     except Problem as error:
         raise Http404 from error
 

@@ -82,7 +82,8 @@ void main() {
     await tester.tap(find.text('Ашкабак мантысы'));
     await tester.pumpAndSettle();
     final detailPhoto = tester.widget<Image>(find.byType(Image).first);
-    expect((detailPhoto.image as NetworkImage).url, 'https://test.example$photo');
+    expect(
+        (detailPhoto.image as NetworkImage).url, 'https://test.example$photo');
     expect(find.text('Курамы'), findsOneWidget);
     expect(find.text('Ашкабак жана камыр'), findsOneWidget);
     expect(find.text('При −18 °C'), findsOneWidget);
