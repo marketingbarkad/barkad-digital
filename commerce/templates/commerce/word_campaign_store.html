@@ -1,35 +1,38 @@
 {% extends "commerce/base.html" %}
-{% load static %}
-{% block title %}Акция БАРКАД{% endblock %}
+{% load retail_text %}
+{% block title %}{% retail 'Акция БАРКАД' %}{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office">
+<main class="bound office" id="main-content" tabindex="-1">
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if campaign %}
-  <h1>{{ campaign.title }}</h1>
-  <p>Одна буква за доставленный и оплаченный онлайн-заказ B2C от <strong data-minor="{{ campaign.minimum_minor }}">{{ campaign.minimum_minor }} тыйын</strong> по товарам после скидок.</p>
-  <p>{{ campaign.starts_at|date:"d.m.Y H:i" }} — {{ campaign.ends_at|date:"d.m.Y H:i" }}, время Бишкека.</p>
-  <p>«{{ campaign.rare_letter }}» выдаётся на каждую {{ campaign.rare_every }}-ю подходящую покупку, «{{ campaign.rarest_letter }}» — на каждую {{ campaign.rarest_every }}-ю. Если обе подошли на одну покупку, сначала выдаётся более редкая буква. Остальные буквы выбираются случайно.</p>
-  {% if not campaign.accepting_orders %}<p>Начисление по этому раунду сейчас закрыто.</p>{% endif %}
-  <section class="work-item">
-    <h2>Приз · {{ campaign.prize.name }}</h2>
-    {% if campaign.prize.details %}<p>{{ campaign.prize.details }}</p>{% endif %}
-    {% if campaign.prize.limit %}<p>Количество корзин · {{ campaign.prize.limit }}</p>{% endif %}
-    <details><summary>Состав призовой корзины</summary><ul>{% for item in campaign.prize.items %}<li>{{ item.name }} × {{ item.quantity }}</li>{% endfor %}</ul></details>
-  </section>
+  <header class="retail-reward-hero">
+    <h1>{{ campaign.title }}</h1>
+    <p>{% retail_format 'Одна буква за доставленный и оплаченный онлайн-заказ от {0} по товарам после скидок.' campaign.minimum_minor|som %}</p>
+    <p>{{ campaign.starts_at|date:"d.m.Y H:i" }} — {{ campaign.ends_at|date:"d.m.Y H:i" }} · {% retail 'Время Бишкека' %}</p>
+    {% if not campaign.accepting_orders %}<p>{% retail 'Начисление по этому раунду закрыто.' %}</p>{% endif %}
+  </header>
   {% if slots %}
-  <section class="work-item">
-    <h2>Моё слово</h2>
-    <ul class="letter-slots" aria-label="Буквы слова">
-      {% for slot in slots %}<li {% if slot.collected %}class="collected"{% endif %}><span>{{ slot.letter }}</span> · {% if slot.collected %}есть{% else %}ожидается{% endif %}</li>{% endfor %}
+  <section class="work-item" aria-labelledby="word-title">
+    <h2 id="word-title">{% retail 'Моё слово' %}</h2>
+    <p>{% retail_format 'Собрано букв: {0} / {1}' collected slots|length %}</p>
+    <ul class="letter-slots" aria-label="{% retail 'Буквы слова' %}">
+      {% for slot in slots %}<li{% if slot.collected %} class="collected"{% endif %}><span>{{ slot.letter }}</span> {% if slot.collected %}{% retail 'есть' %}{% else %}{% retail 'ожидается' %}{% endif %}</li>{% endfor %}
     </ul>
-    {% if prize %}<p role="status">{% if prize.status == 'handed_over' %}Приз вручён{% else %}Вы собрали слово и выиграли приз. Свяжитесь с BARKAD для получения корзины.{% endif %}</p>{% endif %}
-    <h3>Последние буквы</h3>
-    <ul>{% for row in awards %}<li>{{ row.letter }} · <a href="{% url 'buyer_order' row.order_id %}">заказ {{ row.order_id }}</a></li>{% empty %}<li>Букв пока нет.</li>{% endfor %}</ul>
-    {% if past_rounds %}<h3>Другие раунды</h3><ul>{% for row in past_rounds %}<li><a href="?campaign={{ row.id }}">{{ row.title }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if prize %}<p role="status">{% if prize.status == 'handed_over' %}{% retail 'Приз вручён' %}{% else %}{% retail 'Вы собрали слово. Свяжитесь с BARKAD для получения приза.' %}{% endif %}</p>{% endif %}
+    <h3>{% retail 'Последние буквы' %}</h3>
+    <ul>{% for row in awards %}<li>{{ row.letter }} · <a href="{% url 'buyer_order' row.order_id %}">{% retail 'Заказ' %} {{ row.order_id }}</a></li>{% empty %}<li>{% retail 'Букв пока нет.' %}</li>{% endfor %}</ul>
+    {% if past_rounds %}<h3>{% retail 'Другие раунды' %}</h3><ul>{% for row in past_rounds %}<li><a href="?campaign={{ row.id }}">{{ row.title }}</a></li>{% endfor %}</ul>{% endif %}
   </section>
-  {% else %}<p>Войдите по телефону на витрине, чтобы увидеть свои буквы. Прогресс доступен для того же аккаунта во Flutter.</p>{% endif %}
-  <p><a class="button" href="{% url 'storefront' %}#catalog">Перейти к покупкам</a></p>
-  {% else %}{% if not error %}<h1>Акция БАРКАД</h1><p>Об открытии нового раунда сообщим на витрине.</p>{% endif %}{% endif %}
+  {% else %}<p>{% retail 'Войдите по телефону, чтобы увидеть свои буквы.' %}</p>{% endif %}
+  <section class="work-item">
+    <h2>{% retail 'Приз' %} · {{ campaign.prize.name }}</h2>
+    {% if campaign.prize.details %}<p>{{ campaign.prize.details }}</p>{% endif %}
+    {% if campaign.prize.limit %}<p>{% retail 'Количество корзин' %} · {{ campaign.prize.limit }}</p>{% endif %}
+    <details><summary>{% retail 'Состав призовой корзины' %}</summary><ul>{% for item in campaign.prize.items %}<li>{{ item.name }} × {{ item.quantity }}</li>{% endfor %}</ul></details>
+    <p>{% retail_format '«{0}» за каждую {1}-ю покупку, «{2}» за каждую {3}-ю. При совпадении первой выдаётся самая редкая буква.' campaign.rare_letter campaign.rare_every campaign.rarest_letter campaign.rarest_every %} {% retail 'Остальные буквы выбираются случайно.' %}</p>
+  </section>
+  <p><a class="button" href="{% url 'storefront' %}#catalog">{% retail 'Перейти к покупкам' %}</a></p>
+  {% else %}{% if not error %}<h1>{% retail 'Акция БАРКАД' %}</h1><p>{% retail 'Об открытии нового раунда сообщим на витрине.' %}</p>{% endif %}{% endif %}
 </main>
 {% endblock %}
-{% block scripts %}<script type="module" src="{% static 'commerce/word_campaign.js' %}"></script>{% endblock %}

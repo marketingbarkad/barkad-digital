@@ -6,15 +6,24 @@
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">
   <h1>{% retail 'Кабинет покупателя' %}</h1>
-  <p><a href="{% url 'word_campaign_store' %}">{% retail 'Акция «Собери слово БАРКАД»' %}</a></p>
-  <p><a href="{% url 'referral_web_account' %}">{% retail 'Пригласить друга и мои бонусы' %}</a></p>
+  <div class="retail-reward-links">
+    <a href="{% url 'word_campaign_store' %}">{% retail 'Акция «Собери слово БАРКАД»' %}</a>
+    <a href="{% url 'referral_web_account' %}">{% retail 'Пригласить друга и мои бонусы' %}</a>
+  </div>
   <p>{{ profile.phone }}</p>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="{% url 'buyer_logout' %}">{% csrf_token %}<button>{% retail 'Выйти' %}</button></form>
-  <section class="work-item">
-    <h2>{% retail 'Мои заказы' %}</h2>
-    <ul>{% for row in orders %}
-      <li><a href="{% url 'buyer_order' row.pk %}">{{ row.pk }}</a> · {% retail_state row.status %} · {{ row.created_at|date:"d.m.Y H:i" }}</li>
+  <section class="work-item" aria-labelledby="orders-title">
+    <h2 id="orders-title">{% retail 'Мои заказы' %}</h2>
+    <ul class="retail-history">{% for row in orders %}
+      <li>
+        <div class="retail-order-overview">
+          <strong>{{ row.total_minor|som }}</strong>
+          <span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>
+        </div>
+        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
+        <a href="{% url 'buyer_order' row.pk %}">{{ row.pk }}</a>
+      </li>
     {% empty %}<li>{% retail 'Заказов пока нет.' %}</li>{% endfor %}</ul>
   </section>
   <section class="work-item" id="notifications">

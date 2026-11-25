@@ -76,24 +76,77 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       );
 
   List<Widget> trackingWidgets(BuildContext context, Json tracking) {
-    final theme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final window = tracking['delivery_window'] as Json?;
     final events = (tracking['events'] as List).cast<Json>();
+    final (icon, background, foreground) = switch (tracking['stage']) {
+      'delivered' => (
+          Icons.check_circle_outline,
+          colors.secondaryContainer,
+          colors.onSecondaryContainer
+        ),
+      'failed' => (
+          Icons.error_outline,
+          colors.errorContainer,
+          colors.onErrorContainer
+        ),
+      _ => (
+          Icons.local_shipping_outlined,
+          colors.primaryContainer,
+          colors.onPrimaryContainer
+        ),
+    };
     return [
       const SizedBox(height: 16),
-      Text(context.tr(tracking['label'] as String), style: theme.titleLarge),
-      if (tracking['payment_label'] case final String label)
-        Text(context.tr(label)),
-      Text(context.tr('Интервал доставки'), style: theme.titleSmall),
-      Text(window == null
-          ? context.tr('Интервал не указан')
-          : '${window['name']} · ${localInterval(window)}'),
-      const SizedBox(height: 12),
-      Text(context.tr('История заказа'), style: theme.titleMedium),
+      Semantics(
+        header: true,
+        child: Text(context.tr('Отслеживание заказа'),
+            style: theme.textTheme.titleMedium),
+      ),
+      Card(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        color: background,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(icon, color: foreground),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(context.tr(tracking['label'] as String),
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(color: foreground))),
+              ]),
+              const SizedBox(height: 8),
+              if (tracking['payment_label'] case final String label)
+                Text(context.tr(label)),
+              Text(context.tr('Интервал доставки'),
+                  style: theme.textTheme.titleSmall),
+              Text(window == null
+                  ? context.tr('Интервал не указан')
+                  : '${window['name']} · ${localInterval(window)}'),
+            ],
+          ),
+        ),
+      ),
+      Semantics(
+        header: true,
+        child: Text(context.tr('История заказа'),
+            style: theme.textTheme.titleMedium),
+      ),
       if (events.isEmpty) Text(context.tr('Событий пока нет.')),
-      for (final event in events)
+      for (final (index, event) in events.indexed)
         ListTile(
           contentPadding: EdgeInsets.zero,
+          leading: Icon(
+              index == events.length - 1
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              color: colors.primary,
+              size: 18),
           title: Text(context.tr(event['label'] as String)),
           subtitle: Text(orderEventTime(event['created_at'] as String)),
         ),

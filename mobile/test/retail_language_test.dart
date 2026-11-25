@@ -36,7 +36,9 @@ void main() {
           return respond({
             'items': [
               {
-                'id': 'order-ky', 'status': 'accepted', 'total_minor': 12990,
+                'id': 'order-ky',
+                'status': 'accepted',
+                'total_minor': 12990,
                 'created_at': '2026-11-21T08:00:00Z',
               }
             ]
@@ -106,11 +108,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Буйрутманын чоо-жайы'), findsOneWidget);
     expect(find.text('Бишкек, Чүй 10'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Акциялар жана бонустар'));
+    await tester.tap(find.byTooltip('Акциялар жана бонустар'));
     await tester.pumpAndSettle();
     expect(find.text('Раунд азырынча ачыла элек.'), findsOneWidget);
     await tester.tap(find.text('Чакыруу бонустары'));

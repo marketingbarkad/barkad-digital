@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import referrals, retail_rewards
+from . import referrals, retail_rewards, retail_ui
 from .access import buyer_browser
 from .contracts import Problem, bad_input, identity
 
@@ -63,10 +63,12 @@ def invitation(request, code):
 @login_required
 @require_GET
 def account(request):
-    if not buyer_browser(request.user):
-        return render(request, "commerce/referral_account.html", {"error": "Войдите как розничный покупатель."},
+    buyer = buyer_browser(request.user)
+    context = {"language": retail_ui.browser_language(request, buyer=buyer), "retail_ui": True}
+    if not buyer:
+        return render(request, "commerce/referral_account.html", context | {"error": "Войдите как розничный покупатель."},
                       status=403)
     result = referrals.details(request.user)
     if result["code"]:
         result["invite_url"] = request.build_absolute_uri(reverse("referral_invite", args=(result["code"],)))
-    return render(request, "commerce/referral_account.html", result)
+    return render(request, "commerce/referral_account.html", context | result)

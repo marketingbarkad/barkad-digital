@@ -43,11 +43,6 @@ def canonical_redirect(request, path):
     return redirect(path + ("?" + params.urlencode() if params else ""), permanent=True)
 
 
-def retail_price(minor):
-    whole, fraction = divmod(minor, 100)
-    return f"{whole},{fraction:02} сом"
-
-
 @never_cache
 @ensure_csrf_cookie
 def storefront(request, category_landing=None):
@@ -230,7 +225,7 @@ def company_page(request, language, slug):
     return render(request, "commerce/company_page.html", {
         "page": page, "navigation": navigation[:12], "language": language,
         "recipe": recipe, "retail_ui": recipe,
-        "recipe_products": [item | {"price": retail_price(item["unit_price_minor"]),
+        "recipe_products": [item | {"price": retail_ui.som(item["unit_price_minor"]),
                                     "web_path": paths.get(item["id"])} for item in products],
         "seo": seo.metadata(
             request, seo.page_path(page), title=f"{page.title} · Barkad Digital",
@@ -338,7 +333,7 @@ def product_page(request, product_id=None, language=None, slug=None):
     return render(request, "commerce/product_page.html", {
         "language": language, "retail_ui": True, "text": detail,
         "can_favorite": buyer, "favorite": buyer and Favorite.objects.filter(user=request.user, product=product).exists(),
-        "product": product, "price": retail_price(detail["unit_price_minor"]),
+        "product": product, "price": retail_ui.som(detail["unit_price_minor"]),
         "image": detail["image"], "available": detail["available"],
         "characteristics": [(label, detail["characteristics"][key]) for key, label in
                             catalog_translations.CHARACTERISTIC_FIELDS.items() if key in detail["characteristics"]],

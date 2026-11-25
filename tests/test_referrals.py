@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 
 from commerce.models import Delivery, Order, Outbox, Product, StaffProfile
 
@@ -103,7 +104,6 @@ class ReferralTests(TestCase):
         self.assertEqual(self.configure().status_code, 302)
         self.wallet()
         self.client.post("/account/", {"flow": "language", "language": "ky"})
-        from django.urls import reverse
         page = self.client.get(reverse("referral_web_account"))
         self.assertContains(page, 'lang="ky"')
         self.assertContains(page, "Бонустарым")

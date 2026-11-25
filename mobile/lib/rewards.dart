@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'order_details.dart' show orderEventTime;
+import 'retail_strings.dart';
 
 class RewardsScreen extends StatefulWidget {
   final BarkadApi api;
@@ -22,7 +24,8 @@ class _RewardsScreenState extends State<RewardsScreen> {
     await Clipboard.setData(ClipboardData(text: value));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Пригласительная ссылка скопирована.')),
+      SnackBar(
+          content: Text(context.tr('Пригласительная ссылка скопирована.'))),
     );
   }
 
@@ -32,10 +35,14 @@ class _RewardsScreenState extends State<RewardsScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Акции и бонусы'),
-          bottom: const TabBar(tabs: [
-            Tab(text: 'Собери слово'),
-            Tab(text: 'Реферальные бонусы'),
+          title: Text(context.tr('Акции и бонусы')),
+          bottom: TabBar(tabs: [
+            Tab(
+                child: Text(context.tr('Собери слово'),
+                    textAlign: TextAlign.center)),
+            Tab(
+                child: Text(context.tr('Реферальные бонусы'),
+                    textAlign: TextAlign.center)),
           ]),
         ),
         body: TabBarView(
@@ -68,10 +75,11 @@ class _RewardsScreenState extends State<RewardsScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (snapshot.hasError)
-              Text(errorMessage(snapshot.error!))
+              Text(context.retailError(snapshot.error!))
             else
               ...contents(snapshot.data!),
-            OutlinedButton(onPressed: refresh, child: const Text('Обновить')),
+            OutlinedButton(
+                onPressed: refresh, child: Text(context.tr('Обновить'))),
           ],
         );
       },
@@ -80,18 +88,21 @@ class _RewardsScreenState extends State<RewardsScreen> {
 
   List<Widget> wordContents(Json data) {
     final campaign = data['campaign'] as Json?;
-    if (campaign == null) return [const Text('Раунд ещё не открыт.')];
+    if (campaign == null) return [Text(context.tr('Раунд ещё не открыт.'))];
     final slots = (data['slots'] as List).cast<Json>();
     final prize = campaign['prize'] as Json;
     return [
-      Text(campaign['title'] as String,
-          style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      Text(
-        'Одна буква за доставленный и оплаченный онлайн-заказ от '
-        '${formatSom(campaign['minimum_minor'] as int)} по товарам после скидок.',
+      rewardHeader(
+        campaign['title'] as String,
+        context.tr(
+            'Одна буква за доставленный и оплаченный онлайн-заказ от {0} по товарам после скидок.',
+            [formatSom(campaign['minimum_minor'] as int)]),
       ),
       const SizedBox(height: 12),
+      Text(context.tr('Собрано букв: {0} / {1}', [
+        slots.where((slot) => slot['collected'] == true).length,
+        slots.length
+      ])),
       Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -99,7 +110,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
           for (final slot in slots)
             Semantics(
               label:
-                  '${slot['letter']}, ${slot['collected'] == true ? 'есть' : 'ожидается'}',
+                  "${slot['letter']}, ${context.tr(slot['collected'] == true ? 'есть' : 'ожидается')}",
               excludeSemantics: true,
               child: Chip(
                 backgroundColor: slot['collected'] == true
@@ -115,17 +126,21 @@ class _RewardsScreenState extends State<RewardsScreen> {
           style: Theme.of(context).textTheme.titleMedium),
       if ((prize['details'] as String? ?? '').isNotEmpty)
         Text(prize['details'] as String),
-      Text(
-        '«${campaign['rare_letter']}» за каждую ${campaign['rare_every']}-ю покупку, '
-        '«${campaign['rarest_letter']}» за каждую ${campaign['rarest_every']}-ю. '
-        'При совпадении первой выдаётся самая редкая буква.',
-      ),
+      Text(context.tr(
+        '«{0}» за каждую {1}-ю покупку, «{2}» за каждую {3}-ю. При совпадении первой выдаётся самая редкая буква.',
+        [
+          campaign['rare_letter'],
+          campaign['rare_every'],
+          campaign['rarest_letter'],
+          campaign['rarest_every']
+        ],
+      )),
       if (campaign['accepting_orders'] != true)
-        const Text('Начисление по этому раунду закрыто.'),
+        Text(context.tr('Начисление по этому раунду закрыто.')),
       if (data['prize'] case final Json won)
-        Text(won['status'] == 'handed_over'
+        Text(context.tr(won['status'] == 'handed_over'
             ? 'Приз вручён'
-            : 'Вы собрали слово. Свяжитесь с BARKAD для получения приза.'),
+            : 'Вы собрали слово. Свяжитесь с BARKAD для получения приза.')),
       for (final round in (data['past_rounds'] as List).cast<Json>())
         TextButton(
           onPressed: () => setState(() => word = widget.api.get(
@@ -137,27 +152,70 @@ class _RewardsScreenState extends State<RewardsScreen> {
     ];
   }
 
+  Widget rewardHeader(String title, [String? description]) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onPrimaryContainer;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+                header: true,
+                child: Text(title,
+                    style: theme.textTheme.headlineSmall
+                        ?.copyWith(color: foreground))),
+            if (description != null) ...[
+              const SizedBox(height: 8),
+              Text(description, style: TextStyle(color: foreground)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> referralContents(Json data) {
+    final entries = (data['entries'] as List).cast<Json>();
     return [
-      Text('Баланс: ${formatSom(data['balance_minor'] as int)}',
-          style: Theme.of(context).textTheme.headlineSmall),
+      rewardHeader(
+          context.tr('Баланс: {0}', [formatSom(data['balance_minor'] as int)]),
+          data['spend_enabled'] == true
+              ? context
+                  .tr('Бонусами можно оплатить часть или весь онлайн-заказ.')
+              : null),
+      const SizedBox(height: 12),
       if (data['invite_url'] case final String link) ...[
-        Text('За первую подходящую покупку друга: '
-            '${formatSom(data['reward_minor'] as int)}'),
-        Text('Приглашённых с начислением: ${data['rewarded_count']}'),
+        Text(context.tr('За первую подходящую покупку друга: {0}',
+            [formatSom(data['reward_minor'] as int)])),
+        Text(context
+            .tr('Приглашённых с начислением: {0}', [data['rewarded_count']])),
         SelectableText(link),
         TextButton(
             onPressed: () => copy(link),
-            child: const Text('Скопировать ссылку')),
+            child: Text(context.tr('Скопировать ссылку'))),
       ] else
-        const Text('Новые приглашения пока недоступны.'),
-      for (final entry in (data['entries'] as List).cast<Json>())
+        Text(context.tr('Новые приглашения пока недоступны.')),
+      const SizedBox(height: 12),
+      Semantics(
+          header: true,
+          child: Text(context.tr('История операций'),
+              style: Theme.of(context).textTheme.titleMedium)),
+      if (entries.isEmpty) Text(context.tr('Операций пока нет.')),
+      for (final entry in entries)
         ListTile(
-          title: Text(switch (entry['kind']) {
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.tr(switch (entry['kind']) {
             'reward' => 'Бонус за покупку друга',
             'spend' => 'Оплата заказа',
             _ => 'Возврат бонусов',
-          }),
+          })),
+          subtitle: entry['created_at'] is String
+              ? Text(orderEventTime(entry['created_at'] as String))
+              : null,
           trailing: Text(formatSom(entry['delta_minor'] as int)),
         ),
     ];

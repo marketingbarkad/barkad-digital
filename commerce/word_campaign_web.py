@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import retail_rewards, word_campaign
+from . import retail_rewards, retail_ui, word_campaign
 from .access import buyer_browser
 from .contracts import Problem, bad_input, identity, missing
 from .models import WordCampaign
@@ -84,12 +84,18 @@ def office(request):
 @never_cache
 @require_GET
 def storefront(request):
-    row = word_campaign.published()
-    context = {"campaign": word_campaign.round_view(row) if row else None}
-    if buyer_browser(request.user):
-        try:
-            pk = request.GET.get("campaign")
-            context = word_campaign.progress(request.user, identity(pk) if pk else None)
-        except Problem as problem:
-            return render(request, "commerce/word_campaign_store.html", {"error": str(problem)}, status=problem.status)
-    return render(request, "commerce/word_campaign_store.html", context)
+    buyer = buyer_browser(request.user)
+    language = retail_ui.browser_language(request, buyer=buyer)
+    context = {"language": language, "retail_ui": True}
+    if not buyer:
+        row = word_campaign.published()
+        return render(request, "commerce/word_campaign_store.html",
+                      context | {"campaign": word_campaign.round_view(row) if row else None})
+    try:
+        pk = request.GET.get("campaign")
+        progress = word_campaign.progress(request.user, identity(pk) if pk else None)
+    except Problem as problem:
+        return render(request, "commerce/word_campaign_store.html",
+                      context | {"error": retail_ui.error_text(language, str(problem))}, status=problem.status)
+    collected = sum(slot["collected"] for slot in progress["slots"])
+    return render(request, "commerce/word_campaign_store.html", context | progress | {"collected": collected})

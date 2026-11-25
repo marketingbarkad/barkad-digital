@@ -1307,17 +1307,46 @@ class _OrderHistoryState extends State<OrderHistory> {
           final items = jsonItems(snapshot.data!);
           if (items.isEmpty)
             return Center(child: Text(context.tr('Заказов пока нет.')));
-          return ListView(
-            children: [
-              for (final row in items)
-                ListTile(
-                  title: Text(context
-                      .tr(labels[row['status']] ?? 'Статус обновляется')),
-                  subtitle: Text(row['id'] as String),
-                  trailing: Text(formatSom(row['total_minor'] as int)),
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final row = items[index];
+              final theme = Theme.of(context);
+              return Card(
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
                   onTap: () => showDetails(row),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                                context.tr(labels[row['status']] ??
+                                    'Статус обновляется'),
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                    color: theme.colorScheme.primary)),
+                            Text(formatSom(row['total_minor'] as int),
+                                style: theme.textTheme.titleSmall),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        if (row['created_at'] case final String timestamp)
+                          Text(orderEventTime(timestamp),
+                              style: theme.textTheme.bodySmall),
+                        Text(row['id'] as String,
+                            style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ),
                 ),
-            ],
+              );
+            },
           );
         },
       ),

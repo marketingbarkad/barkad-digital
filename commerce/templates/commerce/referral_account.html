@@ -1,29 +1,38 @@
 {% extends "commerce/base.html" %}
-{% load static %}
-{% block title %}Мои бонусы · BARKAD{% endblock %}
+{% load retail_text l10n %}
+{% block title %}{% retail 'Мои бонусы' %} · BARKAD{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office">
-  <p><a href="{% url 'buyer_account' %}">Кабинет покупателя</a></p>
-  <h1>Мои бонусы</h1>
-  {% if error %}<p role="alert">{{ error }}</p>{% else %}
-  <section class="work-item">
-    <p>Баланс · <strong data-minor="{{ balance_minor }}">{{ balance_minor }} тыйын</strong></p>
-    {% if spend_enabled %}<p>Бонусами можно оплатить часть или весь онлайн-заказ.</p>{% endif %}
-    {% if invite_url %}
-    <h2>Пригласить друга</h2>
-    <label>Персональная ссылка <input value="{{ invite_url }}" readonly></label>
-    <p>Бонус за первую подходящую покупку друга · <strong data-minor="{{ reward_minor }}">{{ reward_minor }} тыйын</strong></p>
-    <p>Приглашённых с начислением · {{ rewarded_count }}</p>
-    {% else %}<p>Новые приглашения пока недоступны.</p>{% endif %}
+<main class="bound office" id="main-content" tabindex="-1">
+  <p><a href="{% url 'buyer_account' %}">{% retail 'Кабинет покупателя' %}</a></p>
+  <h1>{% retail 'Мои бонусы' %}</h1>
+  {% if error %}<p role="alert">{% retail error %}</p>{% else %}
+  <section class="retail-reward-hero" aria-labelledby="balance-title">
+    <h2 id="balance-title">{% retail 'Баланс' %}</h2>
+    <strong class="retail-balance" data-minor="{{ balance_minor|unlocalize }}">{{ balance_minor|som }}</strong>
+    {% if spend_enabled %}<p>{% retail 'Бонусами можно оплатить часть или весь онлайн-заказ.' %}</p>{% endif %}
   </section>
-  <section class="work-item">
-    <h2>История операций</h2>
-    <ul>{% for entry in entries %}
-      <li>{{ entry.created_at|date:"d.m.Y H:i" }} · {% if entry.kind == 'reward' %}Начисление за друга{% elif entry.kind == 'spend' %}Оплата заказа{% else %}Возврат бонусов{% endif %} · <span data-minor="{{ entry.delta_minor }}">{{ entry.delta_minor }} тыйын</span></li>
-      {% empty %}<li>Операций пока нет.</li>{% endfor %}</ul>
+  <section class="work-item" aria-labelledby="invite-title">
+    <h2 id="invite-title">{% retail 'Пригласить друга' %}</h2>
+    {% if invite_url %}
+    <label>{% retail 'Персональная ссылка' %} <input value="{{ invite_url }}" readonly></label>
+    <p>{% retail 'Бонус за первую подходящую покупку друга' %} · <strong data-minor="{{ reward_minor|unlocalize }}">{{ reward_minor|som }}</strong></p>
+    <p>{% retail 'Приглашённых с начислением' %} · {{ rewarded_count }}</p>
+    {% else %}<p>{% retail 'Новые приглашения пока недоступны.' %}</p>{% endif %}
+  </section>
+  <section class="work-item" aria-labelledby="wallet-history-title">
+    <h2 id="wallet-history-title">{% retail 'История операций' %}</h2>
+    <ul class="retail-history">{% for entry in entries %}
+      <li>
+        <div class="retail-order-overview">
+          <span>{% if entry.kind == 'reward' %}{% retail 'Начисление за друга' %}{% elif entry.kind == 'spend' %}{% retail 'Оплата заказа' %}{% else %}{% retail 'Возврат бонусов' %}{% endif %}</span>
+          <strong data-minor="{{ entry.delta_minor|unlocalize }}">{{ entry.delta_minor|som }}</strong>
+        </div>
+        <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"d.m.Y H:i" }}</time>
+      </li>
+    {% empty %}<li>{% retail 'Операций пока нет.' %}</li>{% endfor %}</ul>
   </section>
   {% endif %}
 </main>
 {% endblock %}
-{% block scripts %}<script type="module" src="{% static 'commerce/word_campaign.js' %}"></script>{% endblock %}

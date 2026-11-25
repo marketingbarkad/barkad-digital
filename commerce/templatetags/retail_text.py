@@ -13,6 +13,14 @@ def retail(context, text):
     return retail_ui.translate(context.get("language"), text)
 
 
+register.filter("som", retail_ui.som)
+
+
+@register.simple_tag(takes_context=True)
+def retail_format(context, text, *values):
+    return retail(context, text).format(*values)
+
+
 @register.simple_tag(takes_context=True)
 def retail_state(context, state, kind="order"):
     if not context.get("retail_ui"):
