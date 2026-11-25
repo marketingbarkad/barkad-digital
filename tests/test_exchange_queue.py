@@ -58,3 +58,44 @@ class ExchangeQueueTests(TestCase):
         self.assertEqual(late.status_code, 409)
         self.order.refresh_from_db()
         self.assertEqual(self.order.exchange_status, "acknowledged")
+
+
+    def test_back_office_shows_order_exchange_history_after_successful_retry(self):
+        path = f"/orders/{self.event.pk}"
+        history_url = f"/office/integrations/orders/{self.event.pk}/"
+        self.assertEqual(self.integration("/orders").status_code, 200)
+        failure = {"version": 1, "kind": "transport", "error_code": "TIMEOUT"}
+        self.assertEqual(self.integration(path + "/failure", "post", failure).status_code, 200)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.retry(2).status_code, 200)
+        self.assertEqual(self.integration("/orders").status_code, 200)
+        for _ in range(2):
+            self.assertEqual(self.integration(path + "/ack", "post", {"external_id": "1C-000587"}).status_code, 200)
+        self.order.audit.create(action="unrelated", reason="Внутренняя заметка заказа")
+
+        queue = self.client.get("/office/integrations/", {"state": "acknowledged"})
+        self.assertContains(queue, f'href="{history_url}"')
+        history = self.client.get(history_url)
+        expected = ["Поставлен в очередь", "Впервые выдан адаптеру", "Ошибка передачи", "Повтор запущен", "Подтверждён в 1С"]
+        for label in expected:
+            self.assertContains(history, label, count=1)
+        body = history.content.decode()
+        positions = [body.index(label) for label in expected]
+        self.assertEqual(positions, sorted(positions))
+        for value in (self.order.pk, self.event.pk, "1C-000587", "TIMEOUT", "Восстановили связь", self.admin.username,
+                      "От первой выдачи до подтверждения"):
+            self.assertContains(history, str(value))
+        for value in (self.order.address, self.order.contact, "Внутренняя заметка заказа"):
+            self.assertNotContains(history, value)
+
+    def test_exchange_history_requires_operator_permission_and_valid_event(self):
+        history_url = f"/office/integrations/orders/{self.event.pk}/"
+        self.assertEqual(self.client.get(history_url).status_code, 302)
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.get(history_url).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get("/office/integrations/orders/00000000-0000-0000-0000-000000000000/").status_code, 404)
+        history = self.client.get(history_url)
+        self.assertContains(history, "Поставлен в очередь")
+        self.assertNotContains(history, "Впервые выдан адаптеру")
+        self.assertNotContains(history, "От первой выдачи до подтверждения")
