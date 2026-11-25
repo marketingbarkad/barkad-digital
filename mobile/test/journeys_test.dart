@@ -271,6 +271,10 @@ void main() {
         .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
     await tester.pumpAndSettle();
     expect(find.text('Экспедитор'), findsOneWidget);
+    expect(find.byKey(const ValueKey('delivery-state-in_transit')),
+        findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Частичная приёмка'),
+        findsOneWidget);
     await tester.tap(find.text('Частичная приёмка'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '3');
@@ -334,6 +338,8 @@ void main() {
         .pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
     await tester.pumpAndSettle();
     expect(find.text('Наличными по заказу 86,00 сом'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Подтвердить доставку'),
+        findsOneWidget);
     await tester.tap(find.text('Подтвердить доставку'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Принято покупателем');
