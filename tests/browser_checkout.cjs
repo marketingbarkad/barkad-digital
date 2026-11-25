@@ -53,7 +53,15 @@ async function run() {
     assert.equal(updated.lines[0].quantity, 1);
     await page.getByLabel('Адрес доставки').fill('Бишкек, учебный адрес');
     await page.getByRole('button', { name: 'Рассчитать' }).click();
-    await status.filter({ hasText: /К оплате/ }).waitFor();
+    const summary = page.getByRole('region', { name: 'Ваш заказ' });
+    await summary.getByText('Товары', { exact: true }).waitFor();
+    await summary.getByText('К оплате', { exact: true }).waitFor();
+    await page.getByLabel('Промокод').fill('EDIT');
+    await summary.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: 'Подтвердить заказ' }).isDisabled(), true);
+    await page.getByLabel('Промокод').fill('');
+    await page.getByRole('button', { name: 'Рассчитать' }).click();
+    await summary.waitFor();
     await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
     await status.filter({ hasText: /Заказ принят/ }).waitFor();
     const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];

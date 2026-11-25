@@ -14,7 +14,7 @@ async function run() {
     await page.getByRole('button', { name: 'В корзину' }).first().click();
     await page.getByLabel('Телефон').fill(phone);
     await page.getByRole('button', { name: 'Запросить код' }).click();
-    const status = page.getByRole('status');
+    const status = page.locator('#status');
     await status.filter({ hasText: /Тестовый код:/ }).waitFor();
     await page.getByLabel('Код подтверждения').fill((await status.textContent()).match(/\d{6}/)[0]);
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
@@ -30,7 +30,9 @@ async function run() {
     const response = await quoted;
     assert.equal(response.status(), 200);
     assert.equal((await response.json()).bonus_minor, 100);
-    await status.filter({ hasText: 'Оплата бонусами' }).waitFor();
+    const summary = page.getByRole('region', { name: 'Ваш заказ' });
+    await summary.getByText('Оплата бонусами', { exact: true }).waitFor();
+    await summary.getByText('К оплате', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
     await status.filter({ hasText: 'Заказ принят' }).waitFor();
     await page.getByRole('link', { name: 'Кабинет покупателя' }).click();

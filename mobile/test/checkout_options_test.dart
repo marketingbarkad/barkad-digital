@@ -63,5 +63,15 @@ void main() {
     expect(find.text('Скидка 5,00 сом'), findsOneWidget);
     expect(find.text('Доставка 10,00 сом'), findsOneWidget);
     expect(find.text('К оплате 134,90 сом'), findsOneWidget);
+    expect(find.text('Ваш заказ'), findsOneWidget);
+    expect(find.text('Товары 129,90 сом'), findsOneWidget);
+    final address = find.widgetWithText(TextField, 'Адрес доставки');
+    await tester.ensureVisible(address);
+    await tester.enterText(address, 'Бишкек, Чуй 12');
+    await tester.pumpAndSettle();
+    expect(find.text('К оплате 134,90 сом'), findsNothing);
+    final confirm = find.widgetWithText(FilledButton, 'Подтвердить заказ');
+    await tester.ensureVisible(confirm);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
   });
 }

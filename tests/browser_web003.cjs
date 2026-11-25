@@ -126,13 +126,14 @@ async function storefront(page, options) {
   assert.notEqual(await promo.getAttribute('aria-invalid'), 'true');
   assert.equal(await warnsBeforeLeaving(page), false);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
-  await status.filter({ hasText: 'К оплате' }).waitFor();
+  const summary = page.getByRole('region', { name: 'Ваш заказ' });
+  await summary.getByText('К оплате', { exact: true }).waitFor();
   await address.fill('   ');
   await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
   await fieldError(address, 'Введите адрес доставки.');
   await address.fill(typedAddress);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
-  await status.filter({ hasText: 'К оплате' }).waitFor();
+  await summary.getByText('К оплате', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
   await status.filter({ hasText: 'Заказ принят' }).waitFor();
   await page.reload();
