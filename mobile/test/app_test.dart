@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:barkad_digital/api.dart';
 import 'package:barkad_digital/main.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,27 @@ void main() {
     expect(find.text('Магазины и HoReCa'), findsOneWidget);
     expect(find.text('Курьер'), findsOneWidget);
     expect(find.text('Экспедитор'), findsOneWidget);
+  });
+
+  testWidgets('brand theme and sign-in fit a short window with large text',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final api = BarkadApi(Uri.parse('https://example.test/api/v1'));
+    addTearDown(api.close);
+    await tester.pumpWidget(MediaQuery(
+      data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+      child: BarkadApp(api: api, store: EmptySession()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('BARKAD'), findsOneWidget);
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!.colorScheme.primary,
+        const Color(0xff971333));
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Для бизнеса'));
+    await tester.tap(find.text('Для бизнеса'));
+    await tester.pumpAndSettle();
+    expect(find.text('Магазины и HoReCa'), findsOneWidget);
   });
 
   test('checkout amounts use exact minor units', () {
