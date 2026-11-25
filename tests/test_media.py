@@ -1,4 +1,5 @@
 from io import BytesIO
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from PIL import Image
 
@@ -110,3 +111,68 @@ class ContentMediaTests(TestCase):
         self.assertEqual(self.client.post(office, {
             "action": "move_asset", "asset_id": "5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb", "folder_id": "",
         }).status_code, 403)
+
+    def test_image_tags_combine_with_folder_and_caption_filters(self):
+        from django.urls import reverse
+        from commerce.models import ContentImage, MediaFolder, Product
+
+        office = reverse("content_office")
+        folder = MediaFolder.objects.create(name="Баннеры", name_key="баннеры")
+
+        def create(alt, folder=None):
+            return ContentImage.objects.create(alt=alt, folder=folder, uploaded_by=self.admin,
+                                               body=b"image bytes", width=4, height=4)
+
+        def edit(image, alt, tags, url=office):
+            return self.client.post(url, {"action": "edit_asset", "asset_id": image.pk, "alt": alt, "tags": tags})
+
+        image = create("Старая подпись", folder)
+        create("Каталог без тегов", folder)
+        other = create("Каталог вне папки")
+        Product.objects.create(external_id="tagged-image", sku="TAGGED", name="Товар",
+                               retail_price_minor=1200, image=image)
+        public_url = reverse("content_image", args=[image.pk])
+        self.assertEqual(edit(image, "Каталог зимы", " Зима, акции, зима ").status_code, 302)
+        self.assertEqual(edit(other, "Каталог вне папки", "ЗИМА").status_code, 302)
+        self.assertEqual(self.client.get(public_url).content, b"image bytes")
+        library = self.client.get(office)
+        self.assertEqual([tag.name for tag in library.context["asset_tags"]], ["акции", "Зима"])
+        self.assertContains(library, "Изменить подпись и теги")
+        winter = library.context["asset_tags"][1]
+        query = {"asset_q": "Каталог", "asset_folder": str(folder.pk), "asset_tag": str(winter.pk)}
+        filters = f"{office}?{urlencode(query)}"
+        filtered = self.client.get(filters)
+        self.assertEqual([row.pk for row in filtered.context["library"]], [image.pk])
+        self.assertContains(filtered, "Каталог зимы")
+        self.assertEqual(list(image.tags.values_list("name", flat=True)), ["акции", "Зима"])
+        location = urlsplit(edit(image, "Каталог зимы", "", filters).url)
+        self.assertEqual(location.path, office)
+        self.assertEqual(parse_qs(location.query), {key: [value] for key, value in query.items()})
+        self.assertEqual(list(self.client.get(filters).context["library"]), [])
+        self.assertEqual([tag.name for tag in self.client.get(office).context["asset_tags"]], ["Зима"])
+
+    def test_image_metadata_permissions_and_validation(self):
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+        from commerce.models import ContentImage
+
+        image = ContentImage.objects.create(alt="Старая подпись", uploaded_by=self.admin,
+                                            body=b"image bytes", width=4, height=4)
+        office = reverse("content_office")
+        publisher = get_user_model().objects.create_user("tag-publisher")
+        publisher.user_permissions.add(Permission.objects.get(codename="publish_contentpage"))
+        self.client.force_login(publisher)
+        payload = {"action": "edit_asset", "asset_id": image.pk, "alt": "Новая подпись", "tags": "Новости"}
+        self.assertNotContains(self.client.get(office), "Изменить подпись и теги")
+        self.assertEqual(self.client.post(office, payload).status_code, 403)
+        editor = get_user_model().objects.create_user("tag-editor")
+        editor.user_permissions.add(Permission.objects.get(codename="change_contentpage"))
+        self.client.force_login(editor)
+        self.assertEqual(self.client.post(office, payload).status_code, 302)
+        for invalid in ({"alt": "  "}, {"tags": "x" * 41}, {"tags": ",".join(map(str, range(11)))}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.client.post(office, payload | {"alt": "Другая подпись"} | invalid).status_code, 400)
+        image.refresh_from_db()
+        self.assertEqual(image.alt, "Новая подпись")
+        self.assertEqual(list(image.tags.values_list("name", flat=True)), ["Новости"])
+        self.assertEqual(self.client.post(office, payload | {"asset_id": "5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb"}).status_code, 404)
