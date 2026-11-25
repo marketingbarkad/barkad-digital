@@ -76,7 +76,10 @@ class WebsiteNavigationTests(TestCase):
         self.assertContains(ru, 'href="https://example.com/app?channel=web&amp;lang=ru"')
         self.assertLess(ru.content.index(b"https://example.org/support"), ru.content.index(b"https://example.com/app"))
         self.assertNotContains(ru, kyrgyz["title"])
-        ky = visitor.get("/?language=ky")
+        session = visitor.session
+        session["retail_language"] = "ky"
+        session.save()
+        ky = visitor.get("/")
         self.assertContains(ky, 'class="managed-nav managed-nav-mobile"')
         self.assertContains(ky, kyrgyz["title"])
         self.assertNotContains(ky, russian["title"])
@@ -85,6 +88,8 @@ class WebsiteNavigationTests(TestCase):
         item = settings.context["items"][1]
         fields = russian | {"item_id": str(item.pk), "version": item.version, "enabled": ""}
         self.assertEqual(self.client.post(office, fields).status_code, 302)
+        session["retail_language"] = "ru"
+        session.save()
         self.assertNotContains(visitor.get("/"), russian["title"])
         settings = self.client.get(office)
         self.assertNotContains(settings, 'href="https://example.com/app?channel=web&amp;lang=ru"')
@@ -110,5 +115,5 @@ class WebsiteNavigationTests(TestCase):
             with self.subTest(url=url):
                 response = self.client.post(office, base | {"external_url": url})
                 self.assertEqual(response.status_code, 400)
-                self.assertContains(response, "https://", status_code=400)
+                self.assertContains(response, "Введите полный адрес ссылки", status_code=400)
                 self.assertEqual(response.context["items"], [])

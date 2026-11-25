@@ -8,10 +8,14 @@
     {% for value, label in areas %}<option value="{{ value }}"{% if item.area == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select></label>
   <label>Порядок <input name="rank" type="number" min="0" max="9999" value="{% if item %}{{ item.rank|unlocalize }}{% else %}10{% endif %}" required></label>
-  <label>Ссылка <select name="target" required>
+  <label>Куда ведёт пункт <select name="target" required>
     {% for value, route in destinations %}<option value="{{ value }}"{% if item.route == value %} selected{% endif %}>{{ route.0 }}</option>{% endfor %}
     {% for page in pages %}<option value="page:{{ page.pk }}"{% if item.page_id == page.pk %} selected{% endif %}>{{ page.title }}</option>{% endfor %}
+    <option value="external"{% if item.external_url %} selected{% endif %}>Внешняя ссылка</option>
   </select></label>
+  <label>Адрес внешней ссылки
+    <input type="url" name="external_url" value="{{ item.external_url }}" maxlength="2048" placeholder="https://">
+  </label>
   <label>Вложить в пункт <select name="parent"><option value="">Верхний уровень</option>
     {% for parent in parents %}{% if parent.pk != item.pk %}
     <option value="{{ parent.pk }}"{% if item.parent_id == parent.pk %} selected{% endif %}>{{ parent.get_area_display }} · {{ parent.title }}</option>

@@ -457,6 +457,7 @@ class WebsiteMenuItem(Identified):
     parent = models.ForeignKey("self", null=True, blank=True, related_name="children", on_delete=models.PROTECT)
     page = models.ForeignKey(ContentPage, null=True, blank=True, on_delete=models.PROTECT)
     route = models.CharField(max_length=20, blank=True)
+    external_url = models.URLField(max_length=2048, blank=True)
     version = models.PositiveIntegerField(default=1)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     updated_at = models.DateTimeField(auto_now=True)
@@ -464,8 +465,9 @@ class WebsiteMenuItem(Identified):
     class Meta:
         indexes = [models.Index(fields=["language", "area", "rank"])]
         constraints = [models.CheckConstraint(
-            condition=(models.Q(page__isnull=False, route="") |
-                       (models.Q(page__isnull=True) & ~models.Q(route=""))),
+            condition=(models.Q(page__isnull=False, route="", external_url="") |
+                       (models.Q(page__isnull=True, external_url="") & ~models.Q(route="")) |
+                       (models.Q(page__isnull=True, route="") & ~models.Q(external_url=""))),
             name="website_menu_one_destination",
         )]
 

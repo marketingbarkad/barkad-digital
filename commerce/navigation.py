@@ -1,6 +1,9 @@
 from collections import defaultdict
+from urllib.parse import urlsplit
 
 from django.contrib.auth.decorators import login_required, permission_required
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -11,6 +14,9 @@ from django.views.decorators.http import require_http_methods
 from . import content
 from .contracts import Problem, bad_input, check_version, identity, missing, natural, text_field
 from .models import ContentPage, WebsiteMenuItem
+
+
+HTTPS_URL = URLValidator(schemes=["https"])
 
 
 DESTINATIONS = {
@@ -35,6 +41,8 @@ def visible_links(language):
             continue
         if row.page_id:
             url = reverse("company_page", args=(row.page.language, row.page.slug))
+        elif row.external_url:
+            url = row.external_url
         else:
             _, name, suffix = DESTINATIONS[row.route]
             url = reverse(name) + suffix
@@ -70,6 +78,19 @@ def form_number(data, name, default=""):
         raise bad_input(name) from None
 
 
+def external_destination(data):
+    try:
+        url = text_field(data, "external_url", 2048)
+        HTTPS_URL(url)
+        parts = urlsplit(url)
+        if parts.username is not None or "\\" in url or any(char.isspace() or ord(char) < 32 for char in url):
+            raise ValueError
+    except (Problem, ValidationError, ValueError):
+        raise Problem("invalid_input", "Введите полный адрес ссылки, начиная с https://.",
+                      field_errors={"external_url": "invalid"}) from None
+    return url
+
+
 @transaction.atomic
 def save(user, data):
     content.require_permission(user, "publish")
@@ -78,6 +99,7 @@ def save(user, data):
     title = text_field(data, "title", 80)
     rank = natural({"rank": form_number(data, "rank")}, "rank", minimum=0, maximum=9999)
     target = text_field(data, "target", 42)
+    external_url = external_destination(data) if target == "external" else ""
     parent_id = identity(data["parent"]) if data.get("parent") else None
     item_id = identity(data["item_id"]) if data.get("item_id") else None
 
@@ -106,11 +128,12 @@ def save(user, data):
             raise bad_input("target")
     elif target in DESTINATIONS:
         route = target
-    else:
+    elif target != "external":
         raise bad_input("target")
 
     row.title, row.language, row.area, row.rank = title, language, area, rank
     row.parent_id, row.page, row.route = parent_id, page, route
+    row.external_url = external_url
     row.enabled, row.updated_by = data.get("enabled") == "on", user
     row.save()
 
