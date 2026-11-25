@@ -88,6 +88,21 @@ class Product(Identified):
         return f"{self.sku} · {self.name}"
 
 
+class StockUpdate(models.Model):
+    product_id = models.UUIDField()
+    external_id = models.CharField(max_length=160)
+    sku = models.CharField(max_length=64)
+    previous_version = models.PositiveBigIntegerField()
+    version = models.PositiveBigIntegerField()
+    previous_available = models.PositiveIntegerField()
+    available = models.PositiveIntegerField()
+    released_lines = models.PositiveIntegerField()
+    applied_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["product_id", "version"], name="unique_stock_update_version")]
+
+
 class SitePrice(models.Model):
     site = models.ForeignKey(Site, on_delete=models.PROTECT)
     product = models.ForeignKey(Product, on_delete=models.PROTECT)

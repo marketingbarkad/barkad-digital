@@ -11,7 +11,7 @@ from django.utils import timezone
 from .access import has_partner_access, sites_for, staff_role
 from . import catalog_browse, catalog_translations, media, pricing, referrals, shared_cart
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
-from .models import Audit, Favorite, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice
+from .models import Audit, Favorite, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice, StockUpdate
 
 
 QUOTE_SALT = "barkad.quote.v1"
@@ -412,11 +412,19 @@ def apply_stock(data):
     if not isinstance(order_ids, list) or len(order_ids) > 300:
         raise bad_input("reflected_order_ids")
     ids = [identity(value) for value in order_ids]
-    OrderLine.objects.filter(product=product, order_id__in=ids, held=True,
-                             order__exchange_status="acknowledged").update(held=False)
+    released_lines = OrderLine.objects.filter(
+        product=product, order_id__in=ids, held=True, order__exchange_status="acknowledged",
+    ).update(held=False)
+    applied_at = timezone.now()
+    StockUpdate.objects.create(
+        product_id=product.pk, external_id=external_id, sku=product.sku,
+        previous_version=product.stock_version, version=version,
+        previous_available=product.available, available=available,
+        released_lines=released_lines, applied_at=applied_at,
+    )
     product.available = available
     product.stock_version = version
-    product.stock_at = timezone.now()
+    product.stock_at = applied_at
     product.save(update_fields=("available", "stock_version", "stock_at"))
     return {"applied": True, "version": version}
 

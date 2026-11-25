@@ -1,4 +1,5 @@
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -113,3 +114,16 @@ def exchange_history(request, event_id):
     except Problem as problem:
         return render(request, "commerce/exchange_history.html", {"error": str(problem)}, status=problem.status)
     return render(request, "commerce/exchange_history.html", context)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def stock_exchange_history(request):
+    query = request.GET.get("q", "").strip()[:160]
+    try:
+        rows = exchange.stock_history(request.user, query)
+    except Problem as problem:
+        return render(request, "commerce/stock_exchange_history.html", {"error": str(problem)}, status=problem.status)
+    page = Paginator(rows, 50).get_page(request.GET.get("page"))
+    return render(request, "commerce/stock_exchange_history.html", {"page": page, "query": query})

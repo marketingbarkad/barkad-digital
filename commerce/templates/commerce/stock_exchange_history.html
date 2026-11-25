@@ -1,0 +1,46 @@
+{% extends "commerce/base.html" %}
+{% block title %}История остатков · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'exchange_office' %}">К журналу обмена с 1С</a></p>
+  <h1>История остатков из 1С</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <form method="get" class="work-item">
+      <label>Артикул или ID товара в 1С <input name="q" value="{{ query }}" maxlength="160"></label>
+      <button>Найти</button>
+    </form>
+    {% if page.object_list %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th scope="col">Применено</th><th scope="col">Артикул</th><th scope="col">ID товара</th>
+          <th scope="col">ID в 1С</th><th scope="col">Версия</th><th scope="col">Остаток</th>
+          <th scope="col">Строк резерва снято</th>
+        </tr></thead>
+        <tbody>
+          {% for row in page %}
+          <tr>
+            <td><time datetime="{{ row.applied_at|date:'c' }}">{{ row.applied_at|date:'d.m.Y H:i:s' }}</time></td>
+            <td>{{ row.sku }}</td><td>{{ row.product_id }}</td><td>{{ row.external_id }}</td>
+            <td>{{ row.previous_version }} → {{ row.version }}</td>
+            <td>{{ row.previous_available }} → {{ row.available }}</td><td>{{ row.released_lines }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif query %}<p>По этому запросу обновлений нет.</p>
+    {% else %}<p>Обновлений остатков пока нет.</p>{% endif %}
+    {% if page.has_other_pages %}
+    <nav aria-label="Страницы истории остатков">
+      {% if page.has_previous %}<a href="?q={{ query|urlencode }}&amp;page={{ page.previous_page_number }}">Назад</a>{% endif %}
+      <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?q={{ query|urlencode }}&amp;page={{ page.next_page_number }}">Дальше</a>{% endif %}
+    </nav>
+    {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

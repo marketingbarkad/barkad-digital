@@ -4,6 +4,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Журнал обмена с 1С</h1>
+  {% if not error %}<p><a href="{% url 'stock_exchange_history' %}">История остатков</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   <form method="get" class="work-item">
     <label>Состояние <select name="state"><option value="">Все</option>{% for code in states %}<option value="{{ code }}" {% if code == state %}selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>

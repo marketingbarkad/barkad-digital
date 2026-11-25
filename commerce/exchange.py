@@ -1,10 +1,11 @@
 import re
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
-from .models import Audit, Order, Outbox
+from .models import Audit, Order, Outbox, StockUpdate
 from .sales import audit
 
 
@@ -32,9 +33,21 @@ def exported_page(offset, limit):
             "next_offset": offset + limit if len(rows) > limit else None}
 
 
-def operator_queue(user, state=None):
+def require_operator(user):
     if not user or not user.has_perm("commerce.operate_exchange"):
         raise forbidden()
+
+
+def stock_history(user, query):
+    require_operator(user)
+    rows = StockUpdate.objects.order_by("-applied_at", "-pk")
+    if query:
+        rows = rows.filter(Q(sku__icontains=query) | Q(external_id__icontains=query))
+    return rows
+
+
+def operator_queue(user, state=None):
+    require_operator(user)
     rows = Outbox.objects.order_by("-created_at", "pk")
     if state:
         if state not in QUEUE_STATES:
