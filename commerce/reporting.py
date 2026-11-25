@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from django.db.models import BigIntegerField, Count, F, Max, Sum
+from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Sum
 from django.db.models.functions import Cast
 from django.http import HttpResponse
 from django.utils import timezone
@@ -134,14 +134,32 @@ def b2b_purchases(user, params):
     status = params.get("status", "fulfilled")
     if status not in WORKFLOW_STATES | {"all"}:
         raise bad_input("status")
-    orders = period.filter(Order.objects.all())
+    day = timedelta(days=1)
+    span = period.end - period.start + day
+    if period.start.toordinal() <= span.days or period.end == date.max:
+        raise bad_input("start/end")
+    previous = Period(period.start - span, period.start - day, "b2b")
+    combined = Period(previous.start, period.end, "b2b")
+    qualifying = Order.objects.filter(site__isnull=False)
     if status != "all":
-        orders = orders.filter(status=status)
-    companies = orders.values(company_id=F("site__company_id"), company_name=F("site__company__name")).annotate(
-        orders=Count("pk"), ordering_sites=Count("site_id", distinct=True),
-        ordered_minor=Sum("total_minor"), last_order_at=Max("created_at"),
-    ).order_by("-ordered_minor", "company_name", "company_id")
-    return {"period": period.params(), "status": status}, companies
+        qualifying = qualifying.filter(status=status)
+    earlier = qualifying.filter(site__company_id=OuterRef("site__company_id")).filter(
+        Q(created_at__lt=OuterRef("created_at")) |
+        Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
+    )
+    current = Q(created_at__gte=datetime.combine(period.start, time.min, BISHKEK))
+    companies = combined.filter(qualifying).values(
+        company_id=F("site__company_id"), company_name=F("site__company__name"),
+    ).annotate(
+        orders=Count("pk", filter=current),
+        ordering_sites=Count("site_id", distinct=True, filter=current),
+        ordered_minor=Sum("total_minor", filter=current, default=0),
+        last_order_at=Max("created_at", filter=current),
+        previous_orders=Count("pk", filter=~current),
+        previous_ordered_minor=Sum("total_minor", filter=~current, default=0),
+        repeat_orders=Count("pk", filter=current & Q(Exists(earlier))),
+    ).order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
+    return {"period": period.params(), "previous_period": previous.params(), "status": status}, companies
 
 
 def assortment(user, params):

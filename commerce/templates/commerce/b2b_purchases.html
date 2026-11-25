@@ -19,16 +19,25 @@
       <button>Показать</button>
     </form>
     <p>Источник — цифровые заказы Barkad Digital. Даты заказов указаны по Бишкеку.</p>
+    <p>Предыдущий период с <time datetime="{{ previous_period.start }}">{{ previous_period.start }}</time> по
+      <time datetime="{{ previous_period.end }}">{{ previous_period.end }}</time>.</p>
+    <p>Заказ считается повторным, если у компании уже был заказ с выбранным статусом. При выборе всех статусов учитываются все заказы компании.</p>
     {% if items %}
     <div class="table-wrap"><table>
       <thead><tr>
         <th scope="col">Компания</th><th scope="col">Заказов</th><th scope="col">Точек с заказами</th>
         <th scope="col">Сумма заказов, сом</th><th scope="col">Средний заказ, сом</th><th scope="col">Последний заказ</th>
+        <th scope="col">Заказов ранее</th><th scope="col">Сумма ранее, сом</th><th scope="col">Изменение суммы, сом</th>
+        <th scope="col">Доля повторных заказов</th>
       </tr></thead>
       <tbody>{% for row in items %}<tr>
         <th scope="row">{{ row.company_name }}</th><td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
-        <td>{{ row.ordered_som|floatformat:2 }}</td><td>{{ row.average_som|floatformat:2 }}</td>
-        <td><time datetime="{{ row.last_order_at|date:'c' }}">{{ row.last_order_at|date:'d.m.Y H:i' }}</time></td>
+        <td>{{ row.ordered_som|floatformat:2 }}</td>
+        <td>{% if row.orders %}{{ row.average_som|floatformat:2 }}{% else %}—{% endif %}</td>
+        <td>{% if row.last_order_at %}<time datetime="{{ row.last_order_at|date:'c' }}">{{ row.last_order_at|date:'d.m.Y H:i' }}</time>{% else %}—{% endif %}</td>
+        <td>{{ row.previous_orders }}</td><td>{{ row.previous_ordered_som|floatformat:2 }}</td>
+        <td>{{ row.change_som|floatformat:2 }}</td>
+        <td>{% if row.orders %}{{ row.repeat_percent|floatformat:1 }}% ({{ row.repeat_orders }} из {{ row.orders }}){% else %}—{% endif %}</td>
       </tr>{% endfor %}</tbody>
     </table></div>
     {% else %}

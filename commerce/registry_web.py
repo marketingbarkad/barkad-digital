@@ -191,9 +191,18 @@ def b2b_purchases(request):
 
         def display(row):
             total, count = row["ordered_minor"], row["orders"]
-            average = (total + count // 2) // count
-            return row | {"average_minor": average, "average_som": Decimal(average) / 100,
-                          "ordered_som": Decimal(total) / 100}
+            average = (total + count // 2) // count if count else None
+            previous_total = row["previous_ordered_minor"]
+            change = total - previous_total
+            return row | {
+                "average_minor": average,
+                "average_som": Decimal(average) / 100 if average is not None else None,
+                "ordered_som": Decimal(total) / 100,
+                "previous_ordered_som": Decimal(previous_total) / 100,
+                "change_minor": change,
+                "change_som": Decimal(change) / 100,
+                "repeat_percent": Decimal(row["repeat_orders"] * 100) / count if count else None,
+            }
 
         return metadata | listing(request, rows, display) | {
             "statuses": [("all", "Все"), *reporting.STATUS_LABELS.items()],
