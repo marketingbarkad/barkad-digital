@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
-from .models import Order, Outbox
+from .models import Audit, Order, Outbox
 from .sales import audit
 
 
@@ -51,6 +51,38 @@ def queue_view(event):
         "state": "acknowledged" if event.acknowledged_at else event.state, "version": event.version,
         "failures": event.failures, "error_code": event.error_code, "created_at": event.created_at.isoformat(),
         "updated_at": event.updated_at.isoformat() if event.updated_at else None,
+    }
+
+
+HISTORY_ACTIONS = {
+    "1c_failure": "Ошибка передачи",
+    "1c_retry": "Повтор запущен",
+    "order_cancel_local": "Отменён до передачи",
+}
+
+
+def order_history(user, event_id):
+    event = operator_queue(user).defer("payload").filter(pk=event_id).first()
+    if event is None:
+        raise missing()
+
+    timeline = [{"at": event.created_at, "label": "Поставлен в очередь"}]
+    if event.first_exposed_at:
+        timeline.append({"at": event.first_exposed_at, "label": "Впервые выдан адаптеру"})
+    changes = (Audit.objects.filter(order_id=event.order_id, action__in=HISTORY_ACTIONS)
+               .select_related("actor").order_by("happened_at", "pk"))
+    timeline.extend({
+        "at": change.happened_at, "label": HISTORY_ACTIONS[change.action],
+        "reason": change.reason, "actor": change.actor.get_username() if change.actor_id else "",
+    } for change in changes)
+    elapsed_seconds = None
+    if event.acknowledged_at:
+        timeline.append({"at": event.acknowledged_at, "label": "Подтверждён в 1С"})
+        if event.first_exposed_at and event.first_exposed_at <= event.acknowledged_at:
+            elapsed_seconds = int((event.acknowledged_at - event.first_exposed_at).total_seconds())
+    return {
+        "event": event, "timeline": sorted(timeline, key=lambda entry: entry["at"]),
+        "elapsed_seconds": elapsed_seconds,
     }
 
 

@@ -13,6 +13,7 @@
     <article class="work-item">
       <h2>{{ row.id }}</h2>
       <p>Заказ {{ row.order_id }}</p>
+      <p><a href="{% url 'exchange_history' row.id %}">История обмена</a></p>
       <p>{{ row.state }} · попыток с ошибкой {{ row.failures }}{% if row.error_code %} · {{ row.error_code }}{% endif %}</p>
       {% if row.state == 'transport_error' or row.state == 'data_error' %}
       <form method="post">

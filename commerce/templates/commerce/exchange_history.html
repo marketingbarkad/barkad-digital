@@ -1,0 +1,31 @@
+{% extends "commerce/base.html" %}
+{% block title %}История обмена заказом · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'exchange_office' %}">К журналу обмена с 1С</a></p>
+  <h1>История обмена заказом</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <dl class="work-item">
+      <dt>ID заказа</dt><dd>{{ event.order_id }}</dd>
+      <dt>ID сообщения</dt><dd>{{ event.pk }}</dd>
+      {% if event.external_id %}<dt>ID документа 1С</dt><dd>{{ event.external_id }}</dd>{% endif %}
+      {% if elapsed_seconds is not None %}
+        <dt>От первой выдачи до подтверждения</dt><dd>{{ elapsed_seconds }} с</dd>
+      {% endif %}
+    </dl>
+    <ol class="work-item">
+      {% for entry in timeline %}
+        <li>
+          <time datetime="{{ entry.at|date:'c' }}">{{ entry.at|date:'d.m.Y H:i:s' }}</time>
+          · <strong>{{ entry.label }}</strong>
+          {% if entry.actor %} · {{ entry.actor }}{% endif %}
+          {% if entry.reason %} · {{ entry.reason }}{% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% endif %}
+</main>
+{% endblock %}

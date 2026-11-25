@@ -102,3 +102,14 @@ def exchange_queue(request):
     return render(request, "commerce/exchange_queue.html", {
         "rows": rows, "error": error, "state": state, "states": sorted(exchange.QUEUE_STATES),
     }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def exchange_history(request, event_id):
+    try:
+        context = exchange.order_history(request.user, event_id)
+    except Problem as problem:
+        return render(request, "commerce/exchange_history.html", {"error": str(problem)}, status=problem.status)
+    return render(request, "commerce/exchange_history.html", context)
