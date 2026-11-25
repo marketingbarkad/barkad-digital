@@ -1,0 +1,45 @@
+{% extends "commerce/base.html" %}
+{% block title %}Закупки B2B · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'report_office' %}">К отчётам</a></p>
+  <h1>Закупки B2B по компаниям</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <form method="get" class="work-item">
+      <label>С <input name="start" type="date" value="{{ period.start }}" required></label>
+      <label>По <input name="end" type="date" value="{{ period.end }}" required></label>
+      <label>Статус заказа
+        <select name="status">
+          {% for value, label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Показать</button>
+    </form>
+    <p>Источник — цифровые заказы Barkad Digital. Даты заказов указаны по Бишкеку.</p>
+    {% if items %}
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th scope="col">Компания</th><th scope="col">Заказов</th><th scope="col">Точек с заказами</th>
+        <th scope="col">Сумма заказов, сом</th><th scope="col">Средний заказ, сом</th><th scope="col">Последний заказ</th>
+      </tr></thead>
+      <tbody>{% for row in items %}<tr>
+        <th scope="row">{{ row.company_name }}</th><td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
+        <td>{{ row.ordered_som|floatformat:2 }}</td><td>{{ row.average_som|floatformat:2 }}</td>
+        <td><time datetime="{{ row.last_order_at|date:'c' }}">{{ row.last_order_at|date:'d.m.Y H:i' }}</time></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}
+    <p>За выбранный период закупок нет.</p>
+    {% endif %}
+    {% if prev_query or next_query %}
+    <nav aria-label="Страницы отчёта">
+      {% if prev_query %}<a href="?{{ prev_query }}">Предыдущая страница</a>{% endif %}
+      {% if next_query %}<a href="?{{ next_query }}">Следующая страница</a>{% endif %}
+    </nav>
+    {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

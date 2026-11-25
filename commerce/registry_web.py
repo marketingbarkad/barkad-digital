@@ -185,6 +185,26 @@ def reports(request):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
+def b2b_purchases(request):
+    def load_rows():
+        metadata, rows = reporting.b2b_purchases(request.user, request.GET)
+
+        def display(row):
+            total, count = row["ordered_minor"], row["orders"]
+            average = (total + count // 2) // count
+            return row | {"average_minor": average, "average_som": Decimal(average) / 100,
+                          "ordered_som": Decimal(total) / 100}
+
+        return metadata | listing(request, rows, display) | {
+            "statuses": [("all", "Все"), *reporting.STATUS_LABELS.items()],
+        }
+
+    return register_page(request, "commerce/b2b_purchases.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
 def assortment(request):
     def load_rows():
         metadata, rows = reporting.assortment(request.user, request.GET)

@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from django.db.models import BigIntegerField, Count, F, Sum
+from django.db.models import BigIntegerField, Count, F, Max, Sum
 from django.db.models.functions import Cast
 from django.http import HttpResponse
 from django.utils import timezone
@@ -126,6 +126,22 @@ def export_orders(user, params):
         writer.writerow([order_id, created_at.astimezone(BISHKEK).isoformat(), "b2b" if site_id else "b2c",
                          status if status in WORKFLOW_STATES else "unknown", total, "KGS"])
     return response
+
+
+def b2b_purchases(user, params):
+    require_role(user, "manager", "director")
+    period = Period.read({"start": params.get("start"), "end": params.get("end"), "channel": "b2b"})
+    status = params.get("status", "fulfilled")
+    if status not in WORKFLOW_STATES | {"all"}:
+        raise bad_input("status")
+    orders = period.filter(Order.objects.all())
+    if status != "all":
+        orders = orders.filter(status=status)
+    companies = orders.values(company_id=F("site__company_id"), company_name=F("site__company__name")).annotate(
+        orders=Count("pk"), ordering_sites=Count("site_id", distinct=True),
+        ordered_minor=Sum("total_minor"), last_order_at=Max("created_at"),
+    ).order_by("-ordered_minor", "company_name", "company_id")
+    return {"period": period.params(), "status": status}, companies
 
 
 def assortment(user, params):
