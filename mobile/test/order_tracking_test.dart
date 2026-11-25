@@ -81,6 +81,7 @@ void main() {
       expect(find.text('Карточка заказа'), findsOneWidget);
       expect(find.text('Оплата при получении'), findsOneWidget);
       expect(find.textContaining('21.11 14:00'), findsOneWidget);
+      expect(find.text('Отслеживание заказа'), findsOneWidget);
       expect(find.text('История заказа'), findsOneWidget);
       expect(find.text('20.11.2026 14:00'), findsOneWidget);
       completed = true;

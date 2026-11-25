@@ -91,6 +91,13 @@ class WordCampaignTests(TestCase):
         self.assertEqual(campaign["prize"]["items"], [{"sku": "MANTI", "name": "Манты", "quantity": 1}])
         self.assertEqual([slot["letter"] for slot in self.progress()["slots"]], list("БАРКАД"))
         self.assertContains(self.client.get("/promotions/barkad/"), "Корзина продукции БАРКАД")
+        self.client.force_login(self.buyer)
+        self.client.post("/account/", {"flow": "language", "language": "ky"})
+        page = self.client.get("/promotions/barkad/")
+        self.assertContains(page, 'lang="ky"')
+        self.assertContains(page, "Менин сөзүм")
+        self.assertContains(page, "0 / 6")
+        self.assertContains(page, "Корзина продукции БАРКАД")
 
     def test_only_confirmed_fulfilled_online_retail_orders_earn_a_letter(self):
         self.activate_round()

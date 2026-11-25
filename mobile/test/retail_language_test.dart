@@ -35,9 +35,16 @@ void main() {
           if (request.method == 'POST') return respond({'id': 'order-ky'}, 201);
           return respond({
             'items': [
-              {'id': 'order-ky', 'status': 'accepted', 'total_minor': 12990}
+              {
+                'id': 'order-ky', 'status': 'accepted', 'total_minor': 12990,
+                'created_at': '2026-11-21T08:00:00Z',
+              }
             ]
           });
+        case '/api/v1/me/word-campaign':
+          return respond({'campaign': null});
+        case '/api/v1/me/referrals':
+          return respond({'balance_minor': 0, 'entries': []});
         case '/api/v1/orders/order-ky':
           return respond({
             'address': 'Бишкек, Чүй 10',
@@ -94,9 +101,21 @@ void main() {
     await tester.tap(find.text('Буйрутмалар'));
     await tester.pumpAndSettle();
     expect(find.text('Кабыл алынды'), findsOneWidget);
+    expect(find.text('21.11.2026 14:00'), findsOneWidget);
     await tester.tap(find.text('order-ky'));
     await tester.pumpAndSettle();
     expect(find.text('Буйрутманын чоо-жайы'), findsOneWidget);
     expect(find.text('Бишкек, Чүй 10'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Акциялар жана бонустар'));
+    await tester.pumpAndSettle();
+    expect(find.text('Раунд азырынча ачыла элек.'), findsOneWidget);
+    await tester.tap(find.text('Чакыруу бонустары'));
+    await tester.pumpAndSettle();
+    expect(find.text('Баланс: 0,00 сом'), findsOneWidget);
+    expect(find.text('Операциялардын тарыхы'), findsOneWidget);
   });
 }

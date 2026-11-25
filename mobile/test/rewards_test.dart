@@ -65,6 +65,7 @@ void main() {
     expect(find.text('Собери БАРКАД'), findsOneWidget);
     expect(find.text('Корзина БАРКАД'), findsOneWidget);
     expect(find.text('А'), findsNWidgets(2));
+    expect(find.text('Собрано букв: 1 / 2'), findsOneWidget);
     await tester.tap(find.text('Реферальные бонусы'));
     await tester.pumpAndSettle();
     expect(find.text('Баланс: 50,00 сом'), findsOneWidget);

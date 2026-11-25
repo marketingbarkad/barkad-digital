@@ -99,6 +99,18 @@ class ReferralTests(TestCase):
         self.assertNotIn(str(first.username), str(latest))
         self.assertEqual(self.wallet(self.other)["balance_minor"], 0)
 
+    def test_wallet_uses_the_buyers_language_and_formats_som_without_javascript(self):
+        self.assertEqual(self.configure().status_code, 302)
+        self.wallet()
+        self.client.post("/account/", {"flow": "language", "language": "ky"})
+        from django.urls import reverse
+        page = self.client.get(reverse("referral_web_account"))
+        self.assertContains(page, 'lang="ky"')
+        self.assertContains(page, "Бонустарым")
+        self.assertContains(page, "0,00 сом")
+        self.assertContains(page, "50,00 сом")
+        self.assertContains(page, "Операциялардын тарыхы")
+
     def test_existing_user_and_self_referral_do_not_earn(self):
         self.assertEqual(self.configure().status_code, 302)
         code = self.wallet()["code"]
