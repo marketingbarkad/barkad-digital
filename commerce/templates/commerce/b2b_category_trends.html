@@ -1,0 +1,54 @@
+{% extends "commerce/base.html" %}
+{% block title %}Динамика закупок B2B по категориям · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'b2b_purchases_office' %}{% if period %}?start={{ period.start }}&amp;end={{ period.end }}&amp;status={{ status }}{% endif %}">К закупкам по компаниям</a></p>
+  <h1>Динамика закупок B2B по категориям</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <form method="get" class="work-item">
+      <label>С <input name="start" type="date" value="{{ period.start }}" required></label>
+      <label>По <input name="end" type="date" value="{{ period.end }}" required></label>
+      <label>Статус заказа
+        <select name="status">
+          {% for value, label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Компания
+        <select name="company">
+          <option value="">Все компании</option>
+          {% for company in companies %}<option value="{{ company.id }}"{% if company.id == company_id %} selected{% endif %}>{{ company.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Показать</button>
+    </form>
+    <p>Предыдущий период с <time datetime="{{ previous_period.start }}">{{ previous_period.start }}</time> по
+      <time datetime="{{ previous_period.end }}">{{ previous_period.end }}</time>. Даты заказов указаны по Бишкеку.</p>
+    <p>Суммы рассчитаны по сохранённым ценам и количеству в строках заказов. Категории берутся из текущего каталога.</p>
+    {% if items %}
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th scope="col">Категория</th><th scope="col">Заказов сейчас</th><th scope="col">Заказов ранее</th>
+        <th scope="col">Сумма строк сейчас, сом</th><th scope="col">Сумма строк ранее, сом</th><th scope="col">Изменение суммы, сом</th>
+      </tr></thead>
+      <tbody>{% for row in items %}<tr>
+        <th scope="row">{{ row.category|default:"Без категории" }}</th>
+        <td>{{ row.orders }}</td><td>{{ row.previous_orders }}</td>
+        <td>{{ row.line_value_som|floatformat:2 }}</td><td>{{ row.previous_line_value_som|floatformat:2 }}</td>
+        <td>{{ row.change_som|floatformat:2 }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}
+    <p>За эти два периода закупок нет.</p>
+    {% endif %}
+    {% if prev_query or next_query %}
+    <nav aria-label="Страницы отчёта">
+      {% if prev_query %}<a href="?{{ prev_query }}">Предыдущая страница</a>{% endif %}
+      {% if next_query %}<a href="?{{ next_query }}">Следующая страница</a>{% endif %}
+    </nav>
+    {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

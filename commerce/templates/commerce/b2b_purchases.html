@@ -18,6 +18,7 @@
       </label>
       <button>Показать</button>
     </form>
+    <p><a href="{% url 'b2b_category_trends_office' %}?start={{ period.start }}&amp;end={{ period.end }}&amp;status={{ status }}">Динамика по категориям</a></p>
     <p>Источник — цифровые заказы Barkad Digital. Даты заказов указаны по Бишкеку.</p>
     <p>Предыдущий период с <time datetime="{{ previous_period.start }}">{{ previous_period.start }}</time> по
       <time datetime="{{ previous_period.end }}">{{ previous_period.end }}</time>.</p>
@@ -31,7 +32,7 @@
         <th scope="col">Доля повторных заказов</th>
       </tr></thead>
       <tbody>{% for row in items %}<tr>
-        <th scope="row">{{ row.company_name }}</th><td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
+        <th scope="row"><a href="{% url 'b2b_category_trends_office' %}?start={{ period.start }}&amp;end={{ period.end }}&amp;status={{ status }}&amp;company={{ row.company_id }}">{{ row.company_name }}</a></th><td>{{ row.orders }}</td><td>{{ row.ordering_sites }}</td>
         <td>{{ row.ordered_som|floatformat:2 }}</td>
         <td>{% if row.orders %}{{ row.average_som|floatformat:2 }}{% else %}—{% endif %}</td>
         <td>{% if row.last_order_at %}<time datetime="{{ row.last_order_at|date:'c' }}">{{ row.last_order_at|date:'d.m.Y H:i' }}</time>{% else %}—{% endif %}</td>

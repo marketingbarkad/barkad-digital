@@ -214,6 +214,30 @@ def b2b_purchases(request):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
+def b2b_category_trends(request):
+    def load_rows():
+        metadata, rows = reporting.b2b_category_trends(request.user, request.GET)
+
+        def display(row):
+            current = row["line_value_minor"]
+            previous = row["previous_line_value_minor"]
+            return row | {
+                "line_value_som": Decimal(current) / 100,
+                "previous_line_value_som": Decimal(previous) / 100,
+                "change_minor": current - previous,
+                "change_som": Decimal(current - previous) / 100,
+            }
+
+        return metadata | listing(request, rows, display) | {
+            "statuses": [("all", "Все"), *reporting.STATUS_LABELS.items()],
+        }
+
+    return register_page(request, "commerce/b2b_category_trends.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
 def assortment(request):
     def load_rows():
         metadata, rows = reporting.assortment(request.user, request.GET)

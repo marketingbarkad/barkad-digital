@@ -2,6 +2,7 @@ import csv
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Sum
@@ -12,7 +13,7 @@ from django.utils import timezone
 from .access import staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
-from .models import Delivery, Order, OrderLine, ReportPreset
+from .models import Company, Delivery, Order, OrderLine, ReportPreset
 
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
@@ -128,8 +129,7 @@ def export_orders(user, params):
     return response
 
 
-def b2b_purchases(user, params):
-    require_role(user, "manager", "director")
+def b2b_periods(params):
     period = Period.read({"start": params.get("start"), "end": params.get("end"), "channel": "b2b"})
     status = params.get("status", "fulfilled")
     if status not in WORKFLOW_STATES | {"all"}:
@@ -140,6 +140,14 @@ def b2b_purchases(user, params):
         raise bad_input("start/end")
     previous = Period(period.start - span, period.start - day, "b2b")
     combined = Period(previous.start, period.end, "b2b")
+    metadata = {"period": period.params(), "previous_period": previous.params(), "status": status}
+    return metadata, combined, datetime.combine(period.start, time.min, BISHKEK)
+
+
+def b2b_purchases(user, params):
+    require_role(user, "manager", "director")
+    metadata, combined, start_at = b2b_periods(params)
+    status = metadata["status"]
     qualifying = Order.objects.filter(site__isnull=False)
     if status != "all":
         qualifying = qualifying.filter(status=status)
@@ -147,7 +155,7 @@ def b2b_purchases(user, params):
         Q(created_at__lt=OuterRef("created_at")) |
         Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
     )
-    current = Q(created_at__gte=datetime.combine(period.start, time.min, BISHKEK))
+    current = Q(created_at__gte=start_at)
     companies = combined.filter(qualifying).values(
         company_id=F("site__company_id"), company_name=F("site__company__name"),
     ).annotate(
@@ -159,7 +167,35 @@ def b2b_purchases(user, params):
         previous_ordered_minor=Sum("total_minor", filter=~current, default=0),
         repeat_orders=Count("pk", filter=current & Q(Exists(earlier))),
     ).order_by("-ordered_minor", "-previous_ordered_minor", "company_name", "company_id")
-    return {"period": period.params(), "previous_period": previous.params(), "status": status}, companies
+    return metadata, companies
+
+
+def b2b_category_trends(user, params):
+    require_role(user, "manager", "director")
+    metadata, combined, start_at = b2b_periods(params)
+    status = metadata["status"]
+    company_id = None
+    companies = Company.objects.order_by("name", "pk").values("id", "name")
+    lines = combined.filter(OrderLine.objects.all(), "order__")
+    if params.get("company"):
+        try:
+            company_id = UUID(params["company"])
+        except ValueError:
+            raise bad_input("company") from None
+        if not companies.filter(pk=company_id).exists():
+            raise missing()
+        lines = lines.filter(order__site__company_id=company_id)
+    if status != "all":
+        lines = lines.filter(order__status=status)
+    current = Q(order__created_at__gte=start_at)
+    line_value = Cast("unit_price_minor", BigIntegerField()) * F("quantity")
+    categories = lines.values(category=F("product__category")).annotate(
+        orders=Count("order_id", distinct=True, filter=current),
+        previous_orders=Count("order_id", distinct=True, filter=~current),
+        line_value_minor=Sum(line_value, filter=current, default=0),
+        previous_line_value_minor=Sum(line_value, filter=~current, default=0),
+    ).order_by("-line_value_minor", "-previous_line_value_minor", "category")
+    return metadata | {"companies": companies, "company_id": company_id}, categories
 
 
 def assortment(user, params):
