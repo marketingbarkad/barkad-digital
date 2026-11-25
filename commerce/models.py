@@ -392,9 +392,17 @@ class GoPayPayment(Identified):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class GoPayStatusChange(models.Model):
+    payment = models.ForeignKey(GoPayPayment, related_name="status_changes", on_delete=models.CASCADE)
+    previous = models.CharField(max_length=16)
+    current = models.CharField(max_length=16)
+    source = models.CharField(max_length=16)
+    happened_at = models.DateTimeField()
+
+
 class GoPayDiscrepancy(models.Model):
     fingerprint = models.CharField(max_length=64, unique=True)
-    order_ref = models.CharField(max_length=32)
+    order_ref = models.CharField(max_length=32, db_index=True)
     provider_id = models.CharField(max_length=32, blank=True)
     event = models.CharField(max_length=32)
     reason = models.CharField(max_length=24)

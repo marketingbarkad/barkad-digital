@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from . import provider_http
 from .contracts import Problem, forbidden, missing
-from .models import GoPayDiscrepancy, GoPayPayment, Order
+from .models import Audit, GoPayDiscrepancy, GoPayPayment, Order
 from .sales import audit, visible_orders
 
 
@@ -112,7 +112,7 @@ def amount_minor(value):
 
 
 @transaction.atomic
-def apply(order_id, data):
+def apply(order_id, data, *, source):
     order = Order.objects.select_for_update().filter(pk=order_id, payment_method="gopay").first()
     if order is None:
         raise missing()
@@ -137,6 +137,7 @@ def apply(order_id, data):
         raise mismatch()
     if payment.status in {"committed", "failed", "expired", "cancelled"}:
         return view(payment)
+    previous = payment.status
     try:
         with transaction.atomic():
             payment.provider_id = payment_id
@@ -145,6 +146,9 @@ def apply(order_id, data):
             payment.save(update_fields=("provider_id", "checkout_url", "status", "updated_at"))
     except IntegrityError:
         raise mismatch() from None
+    if previous != payment.status:
+        payment.status_changes.create(previous=previous, current=payment.status, source=source,
+                                      happened_at=payment.updated_at)
     if state == "COMMITTED" and order.payment_status == "unpaid":
         order.payment_status = "test_paid"
         order.save(update_fields=("payment_status",))
@@ -163,11 +167,15 @@ def start(user, order_id):
             "order_id": order_id.hex, "amount": f"{whole}.{minor:02}",
             "description": "Barkad Digital. Test", "testing_mode": True,
         })
-        result = apply(order_id, data)
+        result = apply(order_id, data, source="create")
         return result, 201
     except (provider_http.ProviderUnavailable, OSError, Problem):
         # A timeout does not prove that GoPay failed to create the invoice.
-        GoPayPayment.objects.filter(pk=payment.pk, status="creating").update(status="unknown", updated_at=timezone.now())
+        at = timezone.now()
+        with transaction.atomic():
+            changed = GoPayPayment.objects.filter(pk=payment.pk, status="creating").update(status="unknown", updated_at=at)
+            if changed:
+                payment.status_changes.create(previous="creating", current="unknown", source="create", happened_at=at)
         payment.refresh_from_db()
         return view(payment), 202
 
@@ -186,7 +194,7 @@ def refresh(user, order_id):
         data = request("/v1/payments/query", {"order_id": order_id.hex})
     except (OSError, provider_http.ProviderUnavailable):
         raise Problem("gopay_query_unavailable", "Статус пока недоступен. Проверьте позже.", 503) from None
-    return apply(order_id, data)
+    return apply(order_id, data, source="query")
 
 
 def record_discrepancy(order_id, event_type, data, problem):
@@ -208,9 +216,50 @@ def record_discrepancy(order_id, event_type, data, problem):
     GoPayDiscrepancy.objects.get_or_create(fingerprint=digest, defaults=values)
 
 
-def verification_register(user, offset, limit):
+def require_verification_access(user):
     if not user.has_perm("commerce.view_gopaypayment"):
         raise forbidden()
+
+
+STATUS_LABELS = {
+    "creating": "Создание платежа начато",
+    "unknown": "Результат создания неизвестен",
+    "created": "Платёж создан",
+    "committed": "Платёж подтверждён",
+    "failed": "Платёж отклонён",
+    "expired": "Срок платежа истёк",
+    "cancelled": "Платёж отменён",
+}
+SOURCE_LABELS = {"create": "Создание в GoPay", "query": "Запрос статуса GoPay", "webhook": "Уведомление GoPay"}
+DISCREPANCY_LABELS = {"amount_mismatch": "Сумма расходится", "unknown_order": "Платёж не найден"}
+
+
+def payment_history(user, payment_id):
+    require_verification_access(user)
+    payment = GoPayPayment.objects.defer("checkout_url").filter(pk=payment_id).first()
+    if payment is None:
+        raise missing()
+    changes = list(payment.status_changes.order_by("happened_at", "pk"))
+    timeline = [{"at": payment.created_at, "label": STATUS_LABELS["creating"]}]
+    timeline.extend({
+        "at": change.happened_at, "label": STATUS_LABELS[change.current],
+        "previous": change.previous, "current": change.current, "source": SOURCE_LABELS[change.source],
+    } for change in changes)
+    if payment.status == "committed" and not any(change.current == "committed" for change in changes):
+        confirmation = (Audit.objects.filter(order_id=payment.order_id, action="gopay_test_paid")
+                        .order_by("happened_at", "pk").first())
+        if confirmation:
+            timeline.append({"at": confirmation.happened_at, "label": STATUS_LABELS["committed"], "source": "Аудит заказа"})
+    discrepancies = GoPayDiscrepancy.objects.filter(order_ref=payment.order_id.hex).order_by("created_at", "pk")
+    timeline.extend({
+        "at": discrepancy.created_at, "label": DISCREPANCY_LABELS.get(discrepancy.reason, "Реквизиты расходятся"),
+        "source": SOURCE_LABELS["webhook"], "discrepancy": discrepancy,
+    } for discrepancy in discrepancies)
+    return {"payment": payment, "timeline": sorted(timeline, key=lambda entry: entry["at"])}
+
+
+def verification_register(user, offset, limit):
+    require_verification_access(user)
     payments = list(GoPayPayment.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
     discrepancies = list(GoPayDiscrepancy.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
     return {
@@ -248,7 +297,7 @@ def handle_event(body, nonce, supplied):
     except (KeyError, TypeError, ValueError, UnicodeError):
         raise Problem("invalid_event", "Некорректное событие оплаты.", 400) from None
     try:
-        apply(order_id, data)
+        apply(order_id, data, source="webhook")
     except Problem as problem:
         record_discrepancy(order_id, event_type, data, problem)
         raise

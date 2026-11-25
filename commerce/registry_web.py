@@ -58,6 +58,18 @@ def finance_verification(request):
 
 @never_cache
 @login_required
+@require_http_methods(["GET"])
+def finance_payment_history(request, payment_id):
+    template = "commerce/payment_history.html"
+    try:
+        context = gopay.payment_history(request.user, payment_id)
+    except Problem as problem:
+        return render(request, template, {"error": str(problem)}, status=problem.status)
+    return render(request, template, context)
+
+
+@never_cache
+@login_required
 @require_http_methods(["GET", "POST"])
 def refund_cases(request):
     if request.method == "POST":

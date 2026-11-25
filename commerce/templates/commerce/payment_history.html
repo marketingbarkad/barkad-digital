@@ -1,0 +1,38 @@
+{% extends "commerce/base.html" %}
+{% block title %}История тестового платежа GoPay · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'finance_verification' %}">К реестру тестовых платежей GoPay</a></p>
+  <h1>История тестового платежа GoPay</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <dl class="work-item">
+      <dt>ID заказа</dt><dd>{{ payment.order_id }}</dd>
+      <dt>ID платежа</dt><dd>{{ payment.pk }}</dd>
+      <dt>ID GoPay</dt><dd>{{ payment.provider_id|default_if_none:"—" }}</dd>
+      <dt>Сумма</dt><dd>{{ payment.amount_minor }} тыйын</dd>
+      <dt>Текущий статус</dt><dd>{{ payment.status }}</dd>
+    </dl>
+    <ol class="work-item">
+    {% for entry in timeline %}
+      <li>
+        <time datetime="{{ entry.at|date:'c' }}">{{ entry.at|date:'d.m.Y H:i:s' }}</time>
+        · <strong>{{ entry.label }}</strong>
+        {% if entry.source %} · {{ entry.source }}{% endif %}
+        {% if entry.current %} · {{ entry.previous }} → {{ entry.current }}{% endif %}
+        {% if entry.discrepancy %}
+          <dl>
+            <dt>Событие GoPay</dt><dd>{{ entry.discrepancy.event }}</dd>
+            {% if entry.discrepancy.provider_id %}<dt>ID GoPay из уведомления</dt><dd>{{ entry.discrepancy.provider_id }}</dd>{% endif %}
+            <dt>Получено, тыйын</dt><dd>{{ entry.discrepancy.amount_minor|default_if_none:"—" }}</dd>
+            <dt>Ожидалось, тыйын</dt><dd>{{ entry.discrepancy.expected_minor|default_if_none:"—" }}</dd>
+          </dl>
+        {% endif %}
+      </li>
+    {% endfor %}
+    </ol>
+  {% endif %}
+</main>
+{% endblock %}

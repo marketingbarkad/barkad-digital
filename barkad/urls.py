@@ -41,6 +41,7 @@ urlpatterns = [
     path("office/stock/", registry_web.stock, name="stock_office"),
     path("office/deliveries/", registry_web.delivery_control, name="delivery_control"),
     path("office/finance/verification/", registry_web.finance_verification, name="finance_verification"),
+    path("office/finance/verification/<uuid:payment_id>/", registry_web.finance_payment_history, name="finance_payment_history"),
     path("office/finance/refunds/", registry_web.refund_cases, name="refund_cases"),
     path("office/clients/bulk-transfer/", registry_web.bulk_transfer, name="bulk_transfer_office"),
     path("staff/activate/", staff_web.activation, name="staff_activation"),
