@@ -92,6 +92,52 @@ class LocalFeatureTests(TestCase):
         self.assertContains(self.client.get("/office/reports/assortment/", filters), "Ассортимент цифровых заказов")
         self.assertEqual(self.client.get(url, filters | {"ranking": "unsupported"}).status_code, 400)
 
+    def test_b2b_purchase_report_groups_sites_and_filters_by_bishkek_date_and_status(self):
+        first = Company.objects.create(name="Партнёр А")
+        second = Company.objects.create(name="Партнёр Б")
+        shop_a = Site.objects.create(company=first, name="Точка 1", address="Закрытый адрес точки")
+        shop_b = Site.objects.create(company=first, name="Точка 2")
+        shop_c = Site.objects.create(company=second, name="Точка 3")
+        start = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        last = datetime(2026, 11, 19, 12, tzinfo=timezone.utc)
+        self.order("wholesale-first", start, site=shop_a, price=10000)
+        later = self.order("wholesale-last", last, site=shop_b, price=13001)
+        self.line(later, self.retired, 2, 2000)
+        self.order("wholesale-second-company", start, site=shop_c, price=21000)
+        self.order("wholesale-cancelled", start, site=shop_a, price=99999, status="cancelled")
+        self.order("retail-report", start, price=45000)
+        self.order("before-report", datetime(2026, 11, 18, 17, 59, tzinfo=timezone.utc), site=shop_a)
+        self.order("after-report", datetime(2026, 11, 19, 18, tzinfo=timezone.utc), site=shop_b)
+        manager = get_user_model().objects.create_user("b2b-report-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        self.client.force_login(manager)
+        url = "/office/reports/b2b/"
+        params = {"start": "2026-11-19", "end": "2026-11-19"}
+        self.assertContains(self.client.get("/office/reports/"), f'href="{url}"')
+        report = self.client.get(url, params)
+        self.assertContains(report, "Партнёр А")
+        self.assertContains(report, "Партнёр Б")
+        self.assertNotContains(report, "Закрытый адрес")
+        self.assertEqual([
+            (row["company_id"], row["orders"], row["ordering_sites"], row["ordered_minor"], row["average_minor"], row["last_order_at"])
+            for row in report.context["items"]
+        ], [(first.pk, 2, 2, 23001, 11501, last), (second.pk, 1, 1, 21000, 21000, start)])
+        cancelled = self.client.get(url, params | {"status": "cancelled"})
+        self.assertEqual([(row["company_id"], row["orders"]) for row in cancelled.context["items"]], [(first.pk, 1)])
+        second_page = self.client.get(url, params | {"offset": 1, "limit": 1})
+        self.assertEqual([row["company_id"] for row in second_page.context["items"]], [second.pk])
+        self.assertEqual(self.client.get(url, params | {"status": "invalid"}).status_code, 400)
+
+    def test_b2b_purchase_report_requires_commercial_role(self):
+        url = "/office/reports/b2b/"
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        manager = get_user_model().objects.create_user("b2b-report-director")
+        StaffProfile.objects.create(user=manager, role="director")
+        self.client.force_login(manager)
+        self.assertContains(self.client.get(url), "За выбранный период закупок нет")
+
     def test_media_library_blocks_removal_and_lists_active_and_historical_dependencies(self):
         users = get_user_model().objects
         editor = users.create_superuser("local-editor", password="demo-only-editor")
