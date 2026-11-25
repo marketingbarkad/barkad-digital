@@ -1,11 +1,24 @@
+import secrets
 from xml.etree import ElementTree as xml
 
 from django.views.decorators.debug import sensitive_variables
 
 from . import nikita_config, provider_http
+from .contracts import Problem, phone_number
 
 
 INFO_NS = "http://Giper.mobi/schema/Info"
+ACCOUNT_VERIFIED = "Аккаунт Nikita активен."
+TEST_REQUEST_VERIFIED = "Nikita подтвердил тестовый запрос (статус 11). SMS не отправлено."
+
+ERRORS = {
+    "1": "Nikita отклонил формат запроса.",
+    "2": "Неверная авторизация Nikita. Проверьте логин и пароль SMSPRO.",
+    "3": "Nikita отклонил IP стенда. Проверьте разрешённые адреса в кабинете.",
+    "4": "На счёте Nikita недостаточно средств.",
+    "5": "Nikita отклонил имя отправителя. Проверьте его регистрацию.",
+    "7": "Nikita отклонил формат номера.",
+}
 
 
 @sensitive_variables()
@@ -72,3 +85,31 @@ def send_code(phone, reference, code, config=None):
     reply, namespace = message_response(message_xml(phone, reference, code, config))
     return (reply is not None and reply.findtext(namespace + "status") == "0" and
             reply.findtext(namespace + "id") == reference and reply.findtext(namespace + "phones") == "1")
+
+
+@sensitive_variables()
+def verify(config, phone=None):
+    if not config.login or not config.password:
+        raise Problem("sms_credentials_missing", "Заполните логин и пароль в выбранном источнике настроек Nikita.")
+    if phone is not None:
+        if not nikita_config.sender_valid(config.sender):
+            raise Problem("sms_sender_missing", "Укажите зарегистрированное имя отправителя в Back Office или BARKAD_NIKITA_SENDER.")
+        try:
+            phone = phone_number({"phone": phone})
+        except Problem:
+            raise Problem("sms_phone_invalid", "Укажите тестовый номер в формате +996XXXXXXXXX.") from None
+
+    status, state = account_status(config)
+    if status != "0":
+        raise Problem("sms_account_unverified", ERRORS.get(status, "Не удалось проверить аккаунт Nikita. Проверьте соединение и ответ API."),
+                      503 if status is None else 422)
+    if state != "0":
+        raise Problem("sms_account_inactive", "Nikita не подтвердил, что аккаунт активен.", 422)
+    yield ACCOUNT_VERIFIED
+
+    if phone is not None:
+        status = test_message_status(phone, secrets.token_hex(6), config)
+        if status != "11":
+            raise Problem("sms_test_unverified", ERRORS.get(status, "Nikita не подтвердил тестовый запрос статусом 11."),
+                          503 if status is None else 422)
+        yield TEST_REQUEST_VERIFIED

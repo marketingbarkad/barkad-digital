@@ -23,6 +23,16 @@
     <label><input type="checkbox" name="enabled" {% if enabled %}checked{% endif %}> Включить отправку кодов входа</label>
     <button>Сохранить настройки</button>
   </form>
+  {% if saved %}
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="verify">
+    <h2>Проверка подключения</h2>
+    <label>Тестовый номер <input type="tel" name="phone" maxlength="32" placeholder="+996XXXXXXXXX" aria-describedby="nikita-verify-note"></label>
+    <p id="nikita-verify-note">Оставьте номер пустым для проверки аккаунта. Если укажете номер, Nikita проверит запрос в тестовом режиме без отправки SMS.</p>
+    <button>Проверить подключение</button>
+  </form>
+  {% endif %}
   {% if history %}
   <h2>История изменений</h2>
   <ul>{% for event in history %}

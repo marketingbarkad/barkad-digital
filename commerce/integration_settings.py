@@ -6,7 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import nikita_config
+from . import nikita as nikita_service, nikita_config
 from .contracts import Problem, bad_input
 from .models import NikitaSettingsChange
 
@@ -32,16 +32,22 @@ def nikita(request):
     error, status = "", 200
     if request.method == "POST":
         try:
-            data = request.POST.dict()
-            try:
-                data["version"] = int(data.get("version", ""))
-            except ValueError:
-                raise bad_input("version") from None
-            nikita_config.save(request.user, data)
+            if request.POST.get("action") == "verify":
+                phone = request.POST.get("phone") or None
+                results = list(nikita_service.verify(nikita_config.saved_config(nikita_config.row()), phone))
+            else:
+                data = request.POST.dict()
+                try:
+                    data["version"] = int(data.get("version", ""))
+                except ValueError:
+                    raise bad_input("version") from None
+                nikita_config.save(request.user, data)
+                results = ["Реквизиты сохранены."]
         except Problem as problem:
             error, status = str(problem), problem.status
         else:
-            messages.success(request, "Реквизиты сохранены.")
+            for result in results:
+                messages.success(request, result)
             return redirect("nikita_settings")
     record = nikita_config.row()
     source = nikita_config.environment()
