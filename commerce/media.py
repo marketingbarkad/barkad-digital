@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import PurePath
 
 from PIL import Image, ImageOps
 
@@ -14,7 +15,9 @@ from .contracts import Problem, bad_input, forbidden, identity, missing, text_fi
 from .models import ContentImage, ContentPage, ContentRevision, MediaFolder, MediaTag, Product
 
 
-MAX_INPUT = 3 * 1024 * 1024
+MAX_BATCH_FILES = 10
+MAX_INPUT_MIB = 3
+MAX_INPUT = MAX_INPUT_MIB * 1024 * 1024
 MAX_PIXELS = 12_000_000
 FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
@@ -72,11 +75,39 @@ def upload(user, data, file):
     require_permission(user, "change")
     alt = text_field(data, "alt", 160)
     folder = find_folder(data["folder_id"]) if data.get("folder_id") else None
+    return describe(store_image(user, folder, alt, file))
+
+
+def upload_batch(user, data, files):
+    require_permission(user, "change")
+    if not 1 <= len(files) <= MAX_BATCH_FILES:
+        raise Problem("invalid_input", f"За один раз можно загрузить от 1 до {MAX_BATCH_FILES} изображений.")
+    folder = find_folder(data["folder_id"]) if data.get("folder_id") else None
+    results = []
+    for file in files:
+        error = None
+        if not 0 < file.size <= MAX_INPUT:
+            error = f"пустой файл или размер превышает {MAX_INPUT_MIB} МиБ"
+        elif file.content_type not in FORMATS.values():
+            error = "поддерживаются изображения PNG, JPEG и WebP"
+        else:
+            alt = PurePath(file.name).stem.strip()[:160] or "Изображение"
+            try:
+                store_image(user, folder, alt, file)
+            except Problem as problem:
+                if problem.code == "image_too_large":
+                    error = str(problem)
+                else:
+                    error = "файл повреждён или параметры изображения не поддерживаются"
+        results.append((file.name, error))
+    return folder, results
+
+
+def store_image(user, folder, alt, file):
     body, width, height = normalize_image(file)
-    row = ContentImage.objects.create(
+    return ContentImage.objects.create(
         alt=alt, body=body, width=width, height=height, uploaded_by=user, folder=folder,
     )
-    return describe(row)
 
 
 def normalize_image(file, *, allow_octet_stream=False):

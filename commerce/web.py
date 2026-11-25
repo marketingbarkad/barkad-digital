@@ -1,5 +1,6 @@
 from urllib.parse import urlencode
 
+from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -464,6 +465,17 @@ def content_office(request):
         if request.method == "POST":
             data = request.POST.dict()
             action = data.get("action")
+            if action == "upload_asset_batch":
+                folder, results = media.upload_batch(request.user, data, request.FILES.getlist("files"))
+                for filename, error in results:
+                    if error:
+                        messages.error(request, f"{filename} — {error}")
+                    else:
+                        messages.success(request, f"{filename} — загружен")
+                target = {"asset_folder": folder.pk if folder else "unfiled"}
+                if selected:
+                    target["page"] = selected.pk
+                return redirect(reverse("content_office") + "?" + urlencode(target))
             if action in {"asset", "remove_asset", "create_asset_folder", "move_asset", "edit_asset"}:
                 if action == "asset":
                     media.upload(request.user, data, request.FILES.get("file"))
@@ -519,6 +531,7 @@ def content_office(request):
         "asset_folders": list(MediaFolder.objects.all()) if can_edit else [], "asset_folder": asset_folder,
         "asset_tag": asset_tag, "asset_tags": MediaTag.objects.filter(images__isnull=False).distinct() if can_edit else [],
         "asset_query": asset_query, "asset_usage": asset_usage, "dependencies": dependencies,
+        "max_batch_files": media.MAX_BATCH_FILES, "max_image_mib": media.MAX_INPUT_MIB,
         "can_remove_asset": can_edit and request.user.has_perm("commerce.delete_contentimage"),
         "selected_image_id": str(selected.image_id) if selected and selected.image_id else "",
         "addresses": ContentRoute.objects.filter(page=selected).select_related("actor").order_by("-created_at")[:30]
