@@ -92,6 +92,48 @@ class LocalFeatureTests(TestCase):
         self.assertContains(self.client.get("/office/reports/assortment/", filters), "Ассортимент цифровых заказов")
         self.assertEqual(self.client.get(url, filters | {"ranking": "unsupported"}).status_code, 400)
 
+    def test_b2b_category_trends_compare_order_lines_for_all_companies_or_one(self):
+        first = Company.objects.create(name="Партнёр А")
+        second = Company.objects.create(name="Партнёр Б")
+        shop_a = Site.objects.create(company=first, name="Точка А")
+        shop_b = Site.objects.create(company=second, name="Точка Б")
+        current = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        previous = datetime(2026, 11, 17, 18, tzinfo=timezone.utc)
+        order = self.order("category-current", current, site=shop_a, count=2, price=1100)
+        self.line(order, self.product, 1, 300)
+        self.order("category-prior", previous, site=shop_a, price=1200)
+        self.order("prior-only", previous, site=shop_a, product=self.retired, price=500)
+        self.order("category-other", current, site=shop_b, price=700)
+        self.order("category-not-b2b", current, price=800)
+        self.order("category-cancelled", current, site=shop_a, price=600, status="cancelled")
+        self.order("category-after", datetime(2026, 11, 19, 18, tzinfo=timezone.utc), site=shop_a)
+        manager = get_user_model().objects.create_user("category-report-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        self.client.force_login(manager)
+        url = "/office/reports/b2b/categories/"
+        params = {"start": "2026-11-19", "end": "2026-11-19"}
+
+        def row_values(response):
+            self.assertEqual(response.status_code, 200)
+            return [(row["category"], row["orders"], row["previous_orders"], row["line_value_minor"],
+                     row["previous_line_value_minor"], row["change_minor"]) for row in response.context["items"]]
+
+        report = self.client.get(url, params)
+        self.assertEqual(row_values(report), [(self.product.category, 2, 1, 3200, 1200, 2000),
+                                              (self.retired.category, 0, 1, 0, 500, -500)])
+        self.assertContains(report, "2026-11-18")
+        self.assertEqual(row_values(self.client.get(url, params | {"company": first.pk})), [
+            (self.product.category, 1, 1, 2500, 1200, 1300), (self.retired.category, 0, 1, 0, 500, -500),
+        ])
+        self.assertEqual(row_values(self.client.get(url, params | {"status": "cancelled"})), [
+            (self.product.category, 1, 0, 600, 0, 600),
+        ])
+        self.assertContains(self.client.get("/office/reports/b2b/", params),
+                            f'{url}?start=2026-11-19&amp;end=2026-11-19&amp;status=fulfilled&amp;company={first.pk}')
+        self.assertEqual(self.client.get(url, params | {"company": "invalid"}).status_code, 400)
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+
     def test_b2b_purchase_report_groups_sites_and_filters_by_bishkek_date_and_status(self):
         first = Company.objects.create(name="Партнёр А")
         second = Company.objects.create(name="Партнёр Б")
