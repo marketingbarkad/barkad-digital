@@ -96,6 +96,52 @@ class LocalFeatureTests(TestCase):
         self.assertContains(self.client.get("/office/reports/assortment/", filters), "Ассортимент цифровых заказов")
         self.assertEqual(self.client.get(url, filters | {"ranking": "unsupported"}).status_code, 400)
 
+    def test_b2b_purchase_trend_filter_distinguishes_first_purchase_and_stopped_orders(self):
+        earlier = datetime(2026, 11, 16, 18, tzinfo=timezone.utc)
+        previous = datetime(2026, 11, 17, 18, tzinfo=timezone.utc)
+        current = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+
+        def partner(name, before, now):
+            company = Company.objects.create(name=name)
+            site = Site.objects.create(company=company, name="Точка")
+            if before is not None:
+                self.order(f"{name}-before", previous, site=site, price=before)
+            if now is not None:
+                self.order(f"{name}-now", current, site=site, price=now)
+            return company.pk, site
+
+        grown, _ = partner("Рост", 1000, 4000)
+        grown_second, _ = partner("Рост 2", 2000, 3000)
+        reduced, _ = partner("Снижение", 1000, 0)
+        stopped, stopped_site = partner("Прекращение", 0, None)
+        first, _ = partner("Первый заказ", None, 3000)
+        resumed, resumed_site = partner("Возобновление", None, 3000)
+        same, _ = partner("Без изменений", 1000, 1000)
+        self.order("resumed-earlier", earlier, site=resumed_site)
+        self.order("stopped-cancelled", current, site=stopped_site, status="cancelled")
+        manager = get_user_model().objects.create_user("purchase-trends-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        self.client.force_login(manager)
+        url = "/office/reports/b2b/"
+        params = {"start": "2026-11-19", "end": "2026-11-19"}
+
+        def companies(**filters):
+            response = self.client.get(url, params | filters)
+            self.assertEqual(response.status_code, 200)
+            return [row["company_id"] for row in response.context["items"]]
+
+        self.assertEqual(companies(trend="growth"), [grown, grown_second])
+        self.assertEqual(companies(trend="decline"), [reduced])
+        self.assertEqual(companies(trend="stopped"), [stopped])
+        self.assertEqual(companies(trend="first"), [first])
+        self.assertEqual(set(companies()), {grown, grown_second, reduced, stopped, first, resumed, same})
+        self.assertEqual(companies(trend="first", status="cancelled"), [stopped])
+        page = self.client.get(url, params | {"trend": "growth", "limit": 1})
+        self.assertContains(page, '<option value="growth" selected>Рост закупок</option>')
+        self.assertIn("trend=growth", page.context["next_query"])
+        self.assertEqual(companies(trend="growth", limit=1, offset=1), [grown_second])
+        self.assertEqual(self.client.get(url, params | {"trend": "invalid"}).status_code, 400)
+
     def test_b2b_purchase_report_measures_frequency_and_order_size_without_counting_line_duplicates(self):
         company = Company.objects.create(name="Партнёр с закупками")
         site = Site.objects.create(company=company, name="Точка 1")
