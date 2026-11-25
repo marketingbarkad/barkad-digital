@@ -173,6 +173,41 @@ class LocalFeatureTests(TestCase):
         cancelled = self.client.get(url, params | {"status": "cancelled"}).context["items"][0]
         self.assertEqual((cancelled["weekly_orders"], cancelled["average_units"]), (Decimal("3.5"), Decimal("100")))
 
+    def test_b2b_inactivity_filter_uses_calendar_days_and_the_last_delivered_order(self):
+        def partner(key, when=None):
+            company = Company.objects.create(name=key)
+            site = Site.objects.create(company=company, name="Точка")
+            if when:
+                self.order(key, when, site=site)
+            return company, site
+
+        oldest, _ = partner("Долгий перерыв", datetime(2026, 10, 19, 18, tzinfo=timezone.utc))
+        boundary, boundary_site = partner("Ровно три дня", datetime(2026, 11, 16, 17, 59, tzinfo=timezone.utc))
+        recent, _ = partner("Два дня", datetime(2026, 11, 16, 18, tzinfo=timezone.utc))
+        never, _ = partner("Без истории закупок")
+        self.order("future-delivered", datetime(2026, 11, 19, 18, tzinfo=timezone.utc), site=boundary_site)
+        self.order("cancelled-in-period", datetime(2026, 11, 18, 18, tzinfo=timezone.utc),
+                   site=boundary_site, status="cancelled")
+        manager = get_user_model().objects.create_user("inactivity-report-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        self.client.force_login(manager)
+        url = "/office/reports/b2b/partners/"
+        params = {"start": "2026-11-19", "end": "2026-11-19"}
+        response = self.client.get(url, params | {"activity": "inactive", "inactive_days": 3})
+        self.assertContains(response, "Давно без заказов")
+        self.assertEqual([(row["id"], row["days_since_order"]) for row in response.context["items"]],
+                         [(oldest.pk, 30), (boundary.pk, 3)])
+        default = self.client.get(url, params | {"activity": "inactive"})
+        self.assertEqual([row["id"] for row in default.context["items"]], [oldest.pk])
+        all_rows = {row["id"]: row for row in self.client.get(url, params).context["items"]}
+        self.assertEqual(all_rows[recent.pk]["days_since_order"], 2)
+        self.assertIsNone(all_rows[never.pk]["days_since_order"])
+        page = self.client.get(url, params | {"activity": "inactive", "inactive_days": 3, "limit": 1})
+        self.assertIn("inactive_days=3", page.context["next_query"])
+        self.assertIn("activity=inactive", page.context["next_query"])
+        for invalid in ("0", "3651", "abc"):
+            self.assertEqual(self.client.get(url, params | {"activity": "inactive", "inactive_days": invalid}).status_code, 400)
+
     def test_b2b_partner_activity_counts_claims_and_received_returns_by_event_date(self):
         company = Company.objects.create(name="Партнёр с претензиями")
         site = Site.objects.create(company=company, name="Основная точка")
