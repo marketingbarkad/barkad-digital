@@ -3,7 +3,9 @@ from io import BytesIO
 from PIL import Image, ImageOps
 
 from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef, Prefetch
 from django.db.models.deletion import ProtectedError
+from django.db.models.functions import Length
 from django.http import HttpResponse
 from django.urls import reverse
 
@@ -106,6 +108,45 @@ def normalize_image(file, *, allow_octet_stream=False):
     return body, clean.width, clean.height
 
 
+def usage_labels(references):
+    labels = set()
+    for reference in references:
+        if isinstance(reference, Product):
+            labels.add(f"Товар {reference.name} ({reference.sku})")
+        elif isinstance(reference, ContentPage):
+            labels.add(f"Черновик {reference.title}")
+        elif isinstance(reference, ContentRevision):
+            labels.add(f"История публикации «{reference.title}», версия {reference.version}")
+    return sorted(labels)
+
+
+def library_rows(images, usage):
+    limit = 30
+    products = Product.objects.only("image_id", "name", "sku")
+    drafts = ContentPage.objects.only("image_id", "title")
+    revisions = ContentRevision.objects.only("image_id", "title", "version")
+    if usage in {"used", "unused"}:
+        linked = (
+            Exists(products.filter(image_id=OuterRef("pk")))
+            | Exists(drafts.filter(image_id=OuterRef("pk")))
+            | Exists(revisions.filter(image_id=OuterRef("pk")))
+        )
+        images = images.filter(linked if usage == "used" else ~linked)
+    images = images.select_related("uploaded_by").only(
+        "alt", "width", "height", "folder__name", "created_at", "uploaded_by__username",
+    ).annotate(byte_size=Length("body")).prefetch_related(
+        Prefetch("product_set", products.order_by("name", "pk")[:limit + 1], to_attr="linked_products"),
+        Prefetch("contentpage_set", drafts.order_by("title", "pk")[:limit + 1], to_attr="linked_drafts"),
+        Prefetch("contentrevision_set", revisions.order_by("-created_at", "pk")[:limit + 1], to_attr="linked_revisions"),
+    )
+    rows = images[:100]
+    for image in rows:
+        references = image.linked_products + image.linked_drafts + image.linked_revisions
+        image.usage_labels = usage_labels(references)[:limit]
+        image.more_references = len(references) > limit
+    return rows
+
+
 def remove(user, image_id):
     require_permission(user, "change")
     if not user.has_perm("commerce.delete_contentimage"):
@@ -117,16 +158,8 @@ def remove(user, image_id):
                 raise missing()
             row.delete()
     except ProtectedError as exc:
-        labels = set()
-        for obj in exc.protected_objects:
-            if isinstance(obj, Product):
-                labels.add(f"Товар {obj.name} ({obj.sku})")
-            elif isinstance(obj, ContentPage):
-                labels.add(f"Черновик {obj.title}")
-            elif isinstance(obj, ContentRevision):
-                labels.add(f"История публикации «{obj.title}», версия {obj.version}")
         raise Problem("image_in_use", "Изображение связано с товарами или контентом.", 409,
-                      dependencies=sorted(labels)[:30]) from None
+                      dependencies=usage_labels(exc.protected_objects)[:30]) from None
     except IntegrityError:
         raise Problem("image_in_use", "Изображение связано с товарами или контентом.", 409) from None
 

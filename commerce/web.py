@@ -445,6 +445,9 @@ def content_office(request):
     asset_query = request.GET.get("asset_q", "").strip()[:100]
     asset_folder = request.GET.get("asset_folder", "")[:100]
     asset_tag = request.GET.get("asset_tag", "")[:100]
+    asset_usage = request.GET.get("asset_usage", "")
+    if asset_usage not in {"used", "unused"}:
+        asset_usage = ""
     assets = ContentImage.objects.select_related("folder").only(
         "alt", "width", "height", "folder__name",
     ).order_by("-created_at", "pk")
@@ -475,6 +478,7 @@ def content_office(request):
                 filters = {key: value for key, value in (
                     ("page", selected.pk if selected else None),
                     ("asset_q", asset_query), ("asset_folder", asset_folder), ("asset_tag", asset_tag),
+                    ("asset_usage", asset_usage),
                 ) if value}
                 target = "?" + urlencode(filters) if filters else ""
                 return redirect(reverse("content_office") + target)
@@ -511,10 +515,10 @@ def content_office(request):
         "translation_sources": translation_sources.only("title", "kind", "language", "slug"),
         "history": selected.revisions.select_related("actor").order_by("-version")[:12] if selected else [],
         "assets": assets[:100] if can_edit else [],
-        "library": library[:100] if can_edit else [],
+        "library": media.library_rows(library, asset_usage) if can_edit else [],
         "asset_folders": list(MediaFolder.objects.all()) if can_edit else [], "asset_folder": asset_folder,
         "asset_tag": asset_tag, "asset_tags": MediaTag.objects.filter(images__isnull=False).distinct() if can_edit else [],
-        "asset_query": asset_query, "dependencies": dependencies,
+        "asset_query": asset_query, "asset_usage": asset_usage, "dependencies": dependencies,
         "can_remove_asset": can_edit and request.user.has_perm("commerce.delete_contentimage"),
         "selected_image_id": str(selected.image_id) if selected and selected.image_id else "",
         "addresses": ContentRoute.objects.filter(page=selected).select_related("actor").order_by("-created_at")[:30]

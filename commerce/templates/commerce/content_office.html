@@ -137,6 +137,14 @@
             {% for tag in asset_tags %}<option value="{{ tag.pk }}"{% if tag.pk|stringformat:"s" == asset_tag %} selected{% endif %}>{{ tag.name }}</option>{% endfor %}
           </select>
         </div>
+        <div>
+          <label for="asset-usage-filter">Использование</label>
+          <select id="asset-usage-filter" name="asset_usage">
+            <option value="">Все файлы</option>
+            <option value="used"{% if asset_usage == 'used' %} selected{% endif %}>Используемые</option>
+            <option value="unused"{% if asset_usage == 'unused' %} selected{% endif %}>Неиспользуемые</option>
+          </select>
+        </div>
         <label>Поиск по подписи <input name="asset_q" value="{{ asset_query }}" maxlength="100"></label>
         <button>Найти</button>
       </form>
@@ -145,6 +153,21 @@
         <li><a href="{% url 'content_preview_image' image.pk %}">{{ image.alt }}</a> · {{ image.width }} × {{ image.height }}
           · {{ image.folder.name|default:"Без папки" }}
           {% if image.tags.all %}<p>{{ image.tags.all|join:", " }}</p>{% endif %}
+          <details><summary>Сведения о файле</summary>
+            <ul>
+              <li>Формат: PNG</li>
+              <li>Размер файла: {{ image.byte_size|filesizeformat }}</li>
+              <li>Размеры изображения: {{ image.width }} × {{ image.height }} пикселей</li>
+              <li>Дата загрузки: {{ image.created_at|date:"d.m.Y H:i" }}</li>
+              <li>Автор: {{ image.uploaded_by.get_username }}</li>
+            </ul>
+          </details>
+          <details><summary>Где используется</summary>
+            {% if image.usage_labels %}
+            <ul>{% for label in image.usage_labels %}<li>{{ label }}</li>{% endfor %}</ul>
+            {% if image.more_references %}<p>Показано до 30 связей. У файла есть и другие связи.</p>{% endif %}
+            {% else %}<p>Файл пока нигде не используется.</p>{% endif %}
+          </details>
           <details><summary>Изменить подпись и теги</summary>
             <form method="post">
               {% csrf_token %}
