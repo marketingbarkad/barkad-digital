@@ -57,3 +57,58 @@ class WebsiteNavigationTests(TestCase):
         self.assertContains(editing, "Биз тууралуу")
         self.assertEqual(editing.context["preview"]["main"][0]["children"], [])
         self.assertEqual(observer.get("/pages/ky/company-navigation/").status_code, 404)
+
+    def test_external_links_follow_language_area_order_and_visibility(self):
+        publisher = get_user_model().objects.create_superuser("link-publisher")
+        self.client.force_login(publisher)
+        office = "/office/content/navigation/"
+        base = {"language": "ru", "area": "footer", "rank": 10,
+                "target": "external", "enabled": "on"}
+        self.assertContains(self.client.get(office), 'name="external_url"')
+        russian = base | {"title": "Приложение Barkad", "external_url": "https://example.com/app?channel=web&lang=ru"}
+        kyrgyz = base | {"language": "ky", "area": "mobile", "title": "Barkad тиркемеси",
+                         "external_url": "https://example.com/app?lang=ky"}
+        for fields in (kyrgyz, russian, base | {"rank": 2, "title": "Поддержка Barkad",
+                                               "external_url": "https://example.org/support"}):
+            self.assertEqual(self.client.post(office, fields).status_code, 302)
+        visitor = self.client_class()
+        ru = visitor.get("/")
+        self.assertContains(ru, 'href="https://example.com/app?channel=web&amp;lang=ru"')
+        self.assertLess(ru.content.index(b"https://example.org/support"), ru.content.index(b"https://example.com/app"))
+        self.assertNotContains(ru, kyrgyz["title"])
+        ky = visitor.get("/?language=ky")
+        self.assertContains(ky, 'class="managed-nav managed-nav-mobile"')
+        self.assertContains(ky, kyrgyz["title"])
+        self.assertNotContains(ky, russian["title"])
+        settings = self.client.get(office)
+        self.assertContains(settings, 'href="https://example.com/app?channel=web&amp;lang=ru"')
+        item = settings.context["items"][1]
+        fields = russian | {"item_id": str(item.pk), "version": item.version, "enabled": ""}
+        self.assertEqual(self.client.post(office, fields).status_code, 302)
+        self.assertNotContains(visitor.get("/"), russian["title"])
+        settings = self.client.get(office)
+        self.assertNotContains(settings, 'href="https://example.com/app?channel=web&amp;lang=ru"')
+        self.assertContains(settings, 'value="https://example.com/app?channel=web&amp;lang=ru"')
+        updated = fields | {"version": item.version + 1, "enabled": "on", "target": "catalog"}
+        self.assertEqual(self.client.post(office, updated).status_code, 302)
+        self.assertContains(visitor.get("/"), 'href="/#catalog">Приложение Barkad</a>')
+        self.assertNotContains(self.client.get(office), 'value="https://example.com/app?channel=web&amp;lang=ru"')
+
+    def test_external_links_require_absolute_https_addresses(self):
+        publisher = get_user_model().objects.create_superuser("address-publisher")
+        office = "/office/content/navigation/"
+        base = {"language": "ru", "area": "footer", "rank": 10, "title": "Тестовая ссылка",
+                "target": "external", "enabled": "on"}
+        editor = get_user_model().objects.create_user("address-editor")
+        editor.user_permissions.add(Permission.objects.get(codename="change_contentpage"))
+        self.client.force_login(editor)
+        self.assertEqual(self.client.post(office, base | {"external_url": "https://example.com"}).status_code, 403)
+        self.client.force_login(publisher)
+        for url in ("", "http://example.com/", "//example.com/", "/internal/",
+                    "mailto:test@example.org", "javascript:;", "https://example.org@elsewhere.test/",
+                    "https://example.org\\path", "https://example.org/\npath", "https://"):
+            with self.subTest(url=url):
+                response = self.client.post(office, base | {"external_url": url})
+                self.assertEqual(response.status_code, 400)
+                self.assertContains(response, "https://", status_code=400)
+                self.assertEqual(response.context["items"], [])
