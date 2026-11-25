@@ -128,6 +128,46 @@ class LocalFeatureTests(TestCase):
         self.assertEqual([row["company_id"] for row in second_page.context["items"]], [second.pk])
         self.assertEqual(self.client.get(url, params | {"status": "invalid"}).status_code, 400)
 
+    def test_b2b_report_compares_equal_periods_and_counts_company_repeats(self):
+        recurring = Company.objects.create(name="Повторный партнёр")
+        inactive = Company.objects.create(name="Партнёр без новых заказов")
+        newcomer = Company.objects.create(name="Новый партнёр")
+        shop_a = Site.objects.create(company=recurring, name="Точка А")
+        shop_b = Site.objects.create(company=recurring, name="Точка Б")
+        shop_c = Site.objects.create(company=inactive, name="Точка В")
+        shop_d = Site.objects.create(company=newcomer, name="Точка Г")
+        previous_start = datetime(2026, 11, 16, 18, tzinfo=timezone.utc)
+        current_start = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        current_end = datetime(2026, 11, 20, 18, tzinfo=timezone.utc)
+        self.order("earlier-repeat", datetime(2026, 11, 16, 17, 59, tzinfo=timezone.utc), site=shop_a, price=99000)
+        self.order("previous-repeat", previous_start, site=shop_a, price=10000)
+        self.order("previous-only", previous_start, site=shop_c, price=4000)
+        self.order("cancelled-before-new", previous_start, site=shop_d, status="cancelled", price=8000)
+        self.order("current-repeat", current_start, site=shop_b, price=25000)
+        self.order("new-first", current_start, site=shop_d, price=5000)
+        self.order("new-repeat-same-time", current_start, site=shop_d, price=6000)
+        self.order("retail-growth", current_start, price=80000)
+        self.order("outside-end", current_end, site=shop_b, price=99000)
+        director = get_user_model().objects.create_user("b2b-trends-director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+
+        url = "/office/reports/b2b/"
+        response = self.client.get(url, {"start": "2026-11-19", "end": "2026-11-20"})
+        self.assertContains(response, "Предыдущий период")
+        self.assertContains(response, "Доля повторных заказов")
+        self.assertEqual(response.context["previous_period"], {"start": "2026-11-17", "end": "2026-11-18", "channel": "b2b"})
+        self.assertEqual([
+            (row["company_id"], row["orders"], row["previous_orders"], row["ordered_minor"], row["previous_ordered_minor"],
+             row["change_minor"], row["repeat_orders"], row["repeat_percent"])
+            for row in response.context["items"]
+        ], [(recurring.pk, 1, 1, 25000, 10000, 15000, 1, 100),
+            (newcomer.pk, 2, 0, 11000, 0, 11000, 1, 50),
+            (inactive.pk, 0, 1, 0, 4000, -4000, 0, None)])
+        prior_only = response.context["items"][-1]
+        self.assertIsNone(prior_only["last_order_at"])
+        self.assertIsNone(prior_only["average_minor"])
+
     def test_b2b_purchase_report_requires_commercial_role(self):
         url = "/office/reports/b2b/"
         self.assertEqual(self.client.get(url).status_code, 302)
