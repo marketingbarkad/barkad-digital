@@ -6,7 +6,8 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 
 from commerce.models import (
-    Company, ContentImage, ContentPage, Order, OrderLine, PartnerApplication, Product, Site, StaffProfile,
+    Claim, Company, ContentImage, ContentPage, Delivery, Order, OrderLine, PartnerApplication, Product, Site,
+    StaffProfile, WarehouseReturn,
 )
 
 
@@ -125,6 +126,55 @@ class LocalFeatureTests(TestCase):
         self.assertEqual((row["weekly_orders"], row["average_units"]), (Decimal("0"), None))
         cancelled = self.client.get(url, params | {"status": "cancelled"}).context["items"][0]
         self.assertEqual((cancelled["weekly_orders"], cancelled["average_units"]), (Decimal("3.5"), Decimal("100")))
+
+    def test_b2b_partner_activity_counts_claims_and_received_returns_by_event_date(self):
+        company = Company.objects.create(name="Партнёр с претензиями")
+        site = Site.objects.create(company=company, name="Основная точка")
+        second_site = Site.objects.create(company=company, name="Вторая точка")
+        other = Company.objects.create(name="Другой партнёр")
+        other_site = Site.objects.create(company=other, name="Другая точка")
+        prior = datetime(2026, 11, 17, 18, tzinfo=timezone.utc)
+        start = datetime(2026, 11, 18, 18, tzinfo=timezone.utc)
+        end = datetime(2026, 11, 19, 18, tzinfo=timezone.utc)
+        order = self.order("claim-earlier-order", prior, site=site)
+        second_order = self.order("return-earlier-order", prior, site=second_site, status="cancelled")
+        matching = self.order("other-b2b-event", prior, site=other_site)
+        retail = self.order("retail-event", prior)
+
+        def claim(order, key, when, status="open"):
+            row = Claim.objects.create(line=order.lines.get(), user=self.buyer, quantity=1, status=status,
+                                       idempotency_key=key, reason="Закрытый комментарий")
+            Claim.objects.filter(pk=row.pk).update(created_at=when)
+
+        def returned(order, received, *, attempt=1):
+            delivery = Delivery.objects.create(order=order, assignee=self.buyer, attempt=attempt,
+                                               is_current=attempt == 1)
+            WarehouseReturn.objects.create(delivery=delivery, expected_lines={}, received_at=received,
+                                           status="received" if received else "expected")
+
+        claim(order, "within-first", start)
+        claim(order, "within-second", start, status="rejected")
+        claim(order, "too-early", prior)
+        claim(order, "too-late", end)
+        claim(retail, "retail", start)
+        returned(order, end)
+        returned(order, None, attempt=2)
+        returned(second_order, start)
+        returned(matching, prior)
+        returned(retail, start)
+        manager = get_user_model().objects.create_user("partner-case-report-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        self.client.force_login(manager)
+        response = self.client.get("/office/reports/b2b/partners/", {
+            "start": "2026-11-19", "end": "2026-11-19", "activity": "no_orders",
+        })
+        self.assertEqual(response.status_code, 200)
+        rows = {row["id"]: row for row in response.context["items"]}
+        self.assertEqual((rows[company.pk]["claims_opened"], rows[company.pk]["returns_received"]), (2, 1))
+        self.assertEqual((rows[other.pk]["claims_opened"], rows[other.pk]["returns_received"]), (0, 0))
+        self.assertContains(response, "Подано претензий")
+        self.assertContains(response, "Принято возвратов на склад")
+        self.assertNotContains(response, "Закрытый комментарий")
 
     def test_b2b_partner_activity_uses_first_approval_and_digital_purchases(self):
         manager = get_user_model().objects.create_user("partner-activity-manager")
