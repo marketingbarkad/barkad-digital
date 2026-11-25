@@ -74,6 +74,35 @@ class NikitaAdminTests(TestCase):
             self.assertEqual(self.client.post(CHALLENGE, {"phone": "+996555011713"},
                                               content_type="application/json").status_code, 200)
 
+    def test_panel_checks_saved_credentials_and_validates_test_sms_without_changing_settings(self):
+        self.assertEqual(self.save(enabled="").status_code, 302)
+
+        def reply(host, path, body, headers):
+            self.assertEqual(host, "smspro.nikita.kg")
+            payload = ElementTree.fromstring(body)
+            namespace = payload.tag.split("}")[0] + "}" if "}" in payload.tag else ""
+            self.assertEqual(payload.findtext(namespace + "login"), "panel-fixture")
+            self.assertEqual(payload.findtext(namespace + "pwd"), "fixture  /+&* secret")
+            if path == "/api/info":
+                return f'<response xmlns="{namespace[1:-1]}"><status>0</status><state>0</state></response>'.encode()
+            self.assertEqual(path, "/api/message")
+            self.assertEqual(payload.findtext("test"), "1")
+            return f"<response><id>{payload.findtext('id')}</id><status>11</status></response>".encode()
+
+        with patch("commerce.provider_http.post", side_effect=reply) as post:
+            response = self.client.post(URL, {"action": "verify", "phone": "+996555011711"}, follow=True)
+        self.assertContains(response, "Nikita подтвердил тестовый запрос")
+        self.assertNotContains(response, "panel-fixture")
+        self.assertEqual(post.call_count, 2)
+        model = apps.get_model("commerce", "NikitaSettings")
+        record = model.objects.get(pk=1)
+        self.assertEqual(record.version, 2)
+        self.assertFalse(record.enabled)
+        self.client.force_login(self.shopper)
+        with patch("commerce.provider_http.post") as post:
+            self.assertEqual(self.client.post(URL, {"action": "verify"}).status_code, 403)
+            post.assert_not_called()
+
     def test_permission_and_csrf_protect_settings(self):
         self.client.force_login(self.shopper)
         self.assertEqual(self.client.get(URL).status_code, 403)
