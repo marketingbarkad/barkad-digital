@@ -75,6 +75,27 @@ class DispatchTests(TestCase):
         self.client.force_login(self.logist)
         self.assertEqual(self.post(plan_path + "/reorder", {**reverse, "version":2}).status_code, 409)
 
+    def test_assigned_route_includes_saved_window_and_partner_point(self):
+        wholesale = self.order("route-point", partner=True)
+        wholesale.pricing = {"delivery_window": {"name": "Утро", "starts_at": "2026-11-25T04:00:00+00:00",
+                                                  "ends_at": "2026-11-25T06:00:00+00:00", "fee_minor": 90}}
+        wholesale.save(update_fields=("pricing",))
+        self.client.force_login(self.logist)
+        day = timezone.localdate().isoformat()
+        result = self.post("/delivery-plans", {**self.plan_payload(wholesale), "channel": "b2b", "day": day,
+                                               "assignee_id": self.expediter.pk})
+        self.assertEqual(result.status_code, 201, result.content)
+        self.client.force_login(self.expediter)
+        item = self.client.get(API + "/my/deliveries").json()["items"][0]
+        self.assertEqual(item["site_name"], wholesale.site.name)
+        self.assertEqual(item["plan_day"], day)
+        self.assertEqual(item["order_id"], str(wholesale.pk))
+        self.assertEqual(item["delivery_window"], {"name": "Утро", "starts_at": "2026-11-25T04:00:00+00:00",
+                                                   "ends_at": "2026-11-25T06:00:00+00:00"})
+        self.client.force_login(self.other_courier)
+        self.assertEqual(self.client.get(API + "/my/deliveries").json()["items"], [])
+        self.assertEqual(self.client.get(API + "/delivery-plans/" + result.json()["id"]).status_code, 404)
+
     def test_assigned_picker_counts_and_supervised_quality(self):
         order = self.order("pick")
         url = f"/picking-tasks/{order.pk}"
