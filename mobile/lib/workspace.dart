@@ -228,35 +228,132 @@ class _DeliveryListState extends State<DeliveryList> {
                   padding: EdgeInsets.all(16),
                   child: Text('Назначенных доставок пока нет.')),
             for (final item in records)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item['address'] as String,
-                          style: Theme.of(context).textTheme.titleMedium),
-                      if (item['plan_name'] is String &&
-                          item['position'] is int)
-                        Text(
-                            '${item['plan_name']} · остановка ${item['position']}'),
-                      Text(item['contact'] as String),
-                      Text(states[item['status']] ?? item['status'].toString()),
-                      if (paymentLabel(item) case final label?) Text(label),
-                      for (final action in (item['actions'] as List)
-                          .where(labels.containsKey))
-                        TextButton(
-                            onPressed: busy || pending != null
-                                ? null
-                                : () => perform(item, action as String),
-                            child: Text(labels[action]!)),
-                    ],
-                  ),
-                ),
+              _DeliveryCard(
+                item: item,
+                statusLabel:
+                    states[item['status']] ?? item['status'].toString(),
+                paymentLabel: paymentLabel(item),
+                actionLabels: labels,
+                locked: busy || pending != null,
+                onAction: (action) => perform(item, action),
               ),
           ],
         );
       },
+    );
+  }
+}
+
+class _DeliveryCard extends StatelessWidget {
+  final Json item;
+  final String statusLabel;
+  final String? paymentLabel;
+  final Map<String, String> actionLabels;
+  final bool locked;
+  final ValueChanged<String> onAction;
+
+  const _DeliveryCard({
+    required this.item,
+    required this.statusLabel,
+    required this.paymentLabel,
+    required this.actionLabels,
+    required this.locked,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = item['status'];
+    final (icon, background, foreground) = switch (status) {
+      'delivered' => (
+          Icons.check_circle_outline,
+          const Color(0xffe7f3e9),
+          const Color(0xff225237)
+        ),
+      'failed' => (
+          Icons.error_outline,
+          theme.colorScheme.errorContainer,
+          theme.colorScheme.onErrorContainer
+        ),
+      'in_transit' => (
+          Icons.local_shipping_outlined,
+          const Color(0xffe9effb),
+          const Color(0xff244673)
+        ),
+      'partial' => (
+          Icons.inventory_2_outlined,
+          const Color(0xffffefd7),
+          const Color(0xff693d0e)
+        ),
+      _ => (
+          Icons.schedule,
+          theme.colorScheme.secondaryContainer,
+          theme.colorScheme.onSecondaryContainer
+        ),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(item['address'] as String,
+                    style: theme.textTheme.titleMedium),
+                DecoratedBox(
+                  key: ValueKey('delivery-state-$status'),
+                  decoration: BoxDecoration(
+                      color: background,
+                      borderRadius: BorderRadius.circular(8)),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    child: Wrap(
+                      spacing: 5,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Icon(icon, size: 16, color: foreground),
+                        Text(statusLabel,
+                            style: theme.textTheme.labelMedium
+                                ?.copyWith(color: foreground)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (item['plan_name'] is String && item['position'] is int)
+              Text('${item['plan_name']} · остановка ${item['position']}'),
+            Text(item['contact'] as String),
+            if (paymentLabel case final label?) Text(label),
+            if ((item['actions'] as List).isNotEmpty)
+              const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final action in (item['actions'] as List)
+                    .whereType<String>()
+                    .where(actionLabels.containsKey))
+                  if (action == 'partial' || action == 'fail')
+                    OutlinedButton(
+                        onPressed: locked ? null : () => onAction(action),
+                        child: Text(actionLabels[action]!))
+                  else
+                    FilledButton(
+                        onPressed: locked ? null : () => onAction(action),
+                        child: Text(actionLabels[action]!)),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
