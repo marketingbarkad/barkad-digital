@@ -151,3 +151,58 @@ class ExchangeQueueTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 403)
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(url), "Обновлений остатков пока нет")
+
+
+    def test_stock_rejections_keep_diagnostic_history_without_changing_stock(self):
+        url = "/office/integrations/stock/rejections/"
+        product = Product.objects.create(
+            external_id="1C-REJECT", sku="SKU-REJECT", name="Манты", category="Заморозка",
+            unit="уп.", retail_price_minor=1200, available=10, stock_version=5,
+        )
+        initial = {"external_id": product.external_id, "available": 10, "version": 5}
+        rejected = (
+            ({"available": 9}, 409, "Конфликт версии остатка"),
+            ({"external_id": "1C-MISSING", "version": 6}, 404, "Товар не найден"),
+            ({"available": -1, "version": 6}, 400, "Некорректное количество"),
+            ({"version": 6, "reflected_order_ids": [str(self.order.pk), "private-invalid-ref"]}, 404,
+             "Некорректная ссылка на заказ"),
+            ({"version": 6, "reflected_order_ids": "private-list"}, 400, "Некорректный список заказов"),
+        )
+        for changes, status, _ in rejected:
+            with self.subTest(changes=changes):
+                response = self.integration("/stock", "post", {**initial, **changes, "extra": "private-payload"})
+                self.assertEqual(response.status_code, status, response.content)
+        for data in (initial, {**initial, "version": 4}):
+            self.assertEqual(self.integration("/stock", "post", data).json(), {"applied": False, "version": 5})
+        product.refresh_from_db()
+        self.assertEqual((product.stock_version, product.available), (5, 10))
+        applied = self.integration("/stock", "post", {**initial, "version": 6, "available": 8})
+        self.assertEqual(applied.json(), {"applied": True, "version": 6})
+        denied = self.client.post(API + "/integration/1c/stock", {**initial, "external_id": "unauthorized-test"},
+                                  content_type="application/json")
+        self.assertEqual(denied.status_code, 401)
+
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get("/office/integrations/stock/"), f'href="{url}"')
+        history = self.client.get(url)
+        self.assertEqual(history.status_code, 200)
+        rows = list(history.context["page"])
+        self.assertEqual(len(rows), len(rejected))
+        self.assertEqual(rows[-1].version, 5)
+        self.assertEqual(rows[-1].available, 9)
+        for _, _, label in rejected:
+            self.assertContains(history, label, count=1)
+        for value in (str(self.order.pk), self.order.address, "private-list", "private-invalid-ref", "private-payload",
+                      "test-exchange-key", "unauthorized-test"):
+            self.assertNotContains(history, value)
+        filtered = self.client.get(url, {"q": "sku-reject"})
+        self.assertContains(filtered, product.external_id, count=4)
+        self.assertNotContains(filtered, "1C-MISSING")
+
+    def test_stock_rejections_require_exchange_operator_permission(self):
+        url = "/office/integrations/stock/rejections/"
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(url), "Отклонённых обновлений пока нет")
