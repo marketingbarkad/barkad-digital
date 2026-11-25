@@ -1,8 +1,11 @@
 from hashlib import md5
+from io import StringIO
+from os import environ
 from urllib.parse import parse_qs
 from unittest.mock import patch
 from xml.etree import ElementTree as xml
 
+from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase
 
 from commerce import freedompay, provider_http
@@ -72,3 +75,41 @@ class FreedomPayTests(SimpleTestCase):
             with self.assertRaises(provider_http.ProviderUnavailable):
                 merchant.start("order123", 100, result_url="https://store.example/result",
                                return_url="https://store.example/orders/order123")
+
+
+class VerifyFreedomPayTests(SimpleTestCase):
+    credentials = {"BARKAD_FREEDOMPAY_TEST_MERCHANT_ID": "734", "BARKAD_FREEDOMPAY_TEST_SECRET": SECRET}
+
+    def test_starts_an_isolated_test_payment_and_checks_the_same_payment(self):
+        checkout = "https://customer.freedompay.kg/pay.html?customer=fixture"
+        output = StringIO()
+        responses = [
+            signed_xml("init_payment.php", pg_status="ok", pg_payment_id="42", pg_redirect_url=checkout, pg_salt="test"),
+            signed_xml("get_status3.php", pg_status="ok", pg_payment_id="42", pg_payment_status="success",
+                       pg_currency="KGS", pg_amount="12.34", pg_captured="1", pg_salt="test"),
+        ]
+        with patch.dict(environ, self.credentials), patch("commerce.provider_http.post", side_effect=responses) as post:
+            call_command("verify_freedompay", "start", "--amount-minor", "1234",
+                         "--result-url", "https://staging.example/result", "--return-url", "https://staging.example/return",
+                         stdout=output)
+            call_command("verify_freedompay", "status", "--payment-id", "42", "--amount-minor", "1234", stdout=output)
+        fields = parse_qs(post.call_args_list[0].args[2].decode())
+        self.assertEqual(fields["pg_amount"], ["12.34"])
+        self.assertEqual(fields["pg_testing_mode"], ["1"])
+        self.assertEqual(fields["pg_result_url"], ["https://staging.example/result"])
+        self.assertTrue(fields["pg_order_id"][0].startswith("barkad-test-"))
+        self.assertIn("42", output.getvalue())
+        self.assertIn(checkout, output.getvalue())
+        self.assertIn("KGS", output.getvalue())
+        self.assertIn("success", output.getvalue())
+        self.assertNotIn(SECRET, output.getvalue())
+
+    def test_rejects_missing_credentials_and_conceals_provider_details(self):
+        with patch.dict(environ, dict.fromkeys(self.credentials, "")), patch("commerce.provider_http.post") as post:
+            with self.assertRaisesMessage(CommandError, "BARKAD_FREEDOMPAY_TEST_MERCHANT_ID"):
+                call_command("verify_freedompay", "status", "--payment-id", "42", "--amount-minor", "1234")
+            post.assert_not_called()
+        with patch.dict(environ, self.credentials), patch("commerce.provider_http.post", return_value=b"<raw>fixture-secret</raw>"):
+            with self.assertRaisesMessage(CommandError, "Freedom Pay") as captured:
+                call_command("verify_freedompay", "status", "--payment-id", "42", "--amount-minor", "1234")
+        self.assertNotIn(SECRET, str(captured.exception))
