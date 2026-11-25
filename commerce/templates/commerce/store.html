@@ -60,33 +60,44 @@
         <button>{% retail 'Войти' %}</button>
       </form>
       <form id="order-form" novalidate {% if not buyer_phone %}hidden{% endif %}>
-        <label for="promo-code">{% retail 'Промокод' %}</label>
-        <input id="promo-code" maxlength="40">
-        <p id="promo-code-error" class="field-error" hidden></p>
-        <div id="bonus-field" hidden>
-          <p id="bonus-balance"></p>
-          <label for="bonus-amount">{% retail 'Списать бонусов, сом' %}</label>
-          <input id="bonus-amount" inputmode="decimal" maxlength="12">
-          <p id="bonus-amount-error" class="field-error" hidden></p>
-        </div>
-        <label for="address">{% retail 'Адрес доставки' %}</label>
-        <input id="address" autocomplete="street-address" maxlength="400" list="saved-addresses" required>
-        <p id="address-error" class="field-error" hidden></p>
-        <p id="address-draft" class="form-hint" hidden></p>
-        <datalist id="saved-addresses">
-          {% for saved in buyer_addresses %}<option value="{{ saved.address }}" label="{{ saved.label }}">{% endfor %}
-        </datalist>
-        <div id="interval-field" hidden>
-          <label for="delivery-window">{% retail 'Интервал доставки' %}</label>
-          <select id="delivery-window"></select>
-          <p id="delivery-window-error" class="field-error" hidden></p>
-        </div>
-        <p id="windows-status" class="form-hint" aria-live="polite" hidden></p>
-        <button type="button" id="retry-windows" hidden>{% retail 'Повторить загрузку интервалов' %}</button>
-        <label for="payment-method">{% retail 'Способ оплаты' %}</label>
-        <select id="payment-method"><option value="cash_on_delivery">{% retail 'При получении' %}</option></select>
-        <p id="payment-method-error" class="field-error" hidden></p>
+        <fieldset class="checkout-step">
+          <legend>{% retail 'Доставка' %}</legend>
+          <label for="address">{% retail 'Адрес доставки' %}</label>
+          <input id="address" autocomplete="street-address" maxlength="400" list="saved-addresses" required>
+          <p id="address-error" class="field-error" hidden></p>
+          <p id="address-draft" class="form-hint" hidden></p>
+          <datalist id="saved-addresses">
+            {% for saved in buyer_addresses %}<option value="{{ saved.address }}" label="{{ saved.label }}">{% endfor %}
+          </datalist>
+          <div id="interval-field" hidden>
+            <label for="delivery-window">{% retail 'Интервал доставки' %}</label>
+            <select id="delivery-window"></select>
+            <p id="delivery-window-error" class="field-error" hidden></p>
+          </div>
+          <p id="windows-status" class="form-hint" aria-live="polite" hidden></p>
+          <button type="button" id="retry-windows" hidden>{% retail 'Повторить загрузку интервалов' %}</button>
+        </fieldset>
+        <fieldset class="checkout-step">
+          <legend>{% retail 'Оплата и скидки' %}</legend>
+          <label for="payment-method">{% retail 'Способ оплаты' %}</label>
+          <select id="payment-method"><option value="cash_on_delivery">{% retail 'При получении' %}</option></select>
+          <p id="payment-method-error" class="field-error" hidden></p>
+          <label for="promo-code">{% retail 'Промокод' %}</label>
+          <input id="promo-code" maxlength="40">
+          <p id="promo-code-error" class="field-error" hidden></p>
+          <div id="bonus-field" hidden>
+            <p id="bonus-balance"></p>
+            <label for="bonus-amount">{% retail 'Списать бонусов, сом' %}</label>
+            <input id="bonus-amount" inputmode="decimal" maxlength="12">
+            <p id="bonus-amount-error" class="field-error" hidden></p>
+          </div>
+        </fieldset>
         <button type="submit" id="get-quote">{% retail 'Рассчитать' %}</button>
+        <p id="total-announcement" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
+        <section id="order-summary" class="order-summary" aria-labelledby="order-summary-title" hidden>
+          <h3 id="order-summary-title">{% retail 'Ваш заказ' %}</h3>
+          <dl id="order-totals"></dl>
+        </section>
         <button type="submit" id="confirm" disabled>{% retail 'Подтвердить заказ' %}</button>
       </form>
       <p id="status" role="status" aria-live="polite"></p>

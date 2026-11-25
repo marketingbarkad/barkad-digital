@@ -76,7 +76,7 @@ async function storefront(page, options) {
   await fieldError(phone, 'Проверьте номер телефона');
   await phone.fill('+996555' + String(randomInt(0, 1_000_000)).padStart(6, '0'));
   await phone.press('Enter');
-  const status = page.getByRole('status');
+  const status = page.locator('#status');
   await status.filter({ hasText: /Тестовый код:/ }).waitFor();
   const actualCode = (await status.textContent()).match(/\d{6}/)[0];
   const code = page.getByLabel('Код подтверждения');

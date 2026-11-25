@@ -209,7 +209,10 @@ void main() {
     await tester.tap(find.text('Рассчитать'));
     await tester.pumpAndSettle();
     expect(find.text('К оплате 129,90 сом'), findsOneWidget);
-    await tester.tap(find.text('Подтвердить заказ'));
+    final confirm = find.text('Подтвердить заказ');
+    await tester.scrollUntilVisible(confirm.hitTestable(), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.text('Заказ принят'), findsOneWidget);
     await tester.tap(find.text('Готово'));

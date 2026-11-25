@@ -60,6 +60,19 @@ button:disabled, button[aria-disabled="true"] { cursor: default; color: #624e49;
 .inline > button { flex: none; }
 #basket { padding-left: 0; list-style: none; }
 #basket li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .5rem; }
+.store-checkout #basket li { padding: .6rem .7rem; border-radius: .6rem; background: var(--canvas); }
+.checkout-step { display: grid; gap: .45rem; margin: .35rem 0; padding: .7rem .8rem .8rem; min-inline-size: 0; border: 1px solid var(--line); border-radius: .7rem; }
+.checkout-step legend { padding-inline: .25rem; font-weight: 740; color: var(--red-strong); }
+.checkout-step :is(#interval-field, #bonus-field) { display: grid; gap: .35rem; }
+.checkout-step #bonus-balance { margin-block: .25rem 0; }
+.store-checkout #get-quote { background: var(--cream); color: var(--red-strong); border: 1px solid var(--line); }
+.store-checkout #get-quote:not([aria-disabled="true"]):hover { border-color: var(--red); background: var(--cream); }
+.order-summary { background: var(--cream); border-radius: .7rem; padding: .85rem; margin-block: .25rem; }
+.order-summary h3 { margin: 0 0 .35rem; }
+.order-summary dl { margin: 0; }
+.order-summary dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .6rem; padding-block: .2rem; }
+.order-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+.order-summary dl > div:last-child { margin-top: .35rem; padding-top: .55rem; border-top: 1px solid var(--line); font-weight: 760; color: var(--red-strong); }
 #basket button { padding: .2rem .65rem; min-width: 2.5rem; min-height: 2.5rem; }
 .office { padding-block: 2.5rem; }
 .work-item { margin-block: .8rem; }

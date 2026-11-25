@@ -75,7 +75,11 @@ void main() {
     await tester.tap(find.text('Эсептөө'));
     await tester.pumpAndSettle();
     expect(find.text('Төлөнө турган сумма 129,90 сом'), findsOneWidget);
-    await tester.tap(find.text('Буйрутманы ырастоо'));
+    expect(find.text('Буйрутмаңыз'), findsOneWidget);
+    final confirm = find.text('Буйрутманы ырастоо');
+    await tester.scrollUntilVisible(confirm.hitTestable(), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.text('Буйрутма кабыл алынды'), findsOneWidget);
     await tester.tap(find.text('Даяр'));

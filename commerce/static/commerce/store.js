@@ -9,6 +9,9 @@ const codeForm = document.querySelector('#code-form');
 const code = document.querySelector('#code');
 const orderForm = document.querySelector('#order-form');
 const status = document.querySelector('#status');
+const orderSummary = document.querySelector('#order-summary');
+const orderTotals = document.querySelector('#order-totals');
+const totalAnnouncement = document.querySelector('#total-announcement');
 const confirm = document.querySelector('#confirm');
 const address = document.querySelector('#address');
 const storefront = document.querySelector('#storefront');
@@ -158,6 +161,10 @@ function saveBasket() {
 function clearQuote() {
   quote = undefined;
   confirm.disabled = true;
+  if (orderSummary) {
+    orderSummary.hidden = true;
+    totalAnnouncement.textContent = '';
+  }
 }
 
 async function loadWindows() {
@@ -471,12 +478,27 @@ async function calculateQuote() {
   }
   quote = checked;
   confirm.disabled = false;
-  const summary = [];
-  if (quote.discount_minor) summary.push(t('Скидка') + ' ' + som(quote.discount_minor));
-  if (quote.bonus_minor) summary.push(t('Оплата бонусами') + ' ' + som(quote.bonus_minor));
-  if (quote.delivery_window) summary.push(t('Доставка') + ' ' + som(quote.delivery_fee_minor));
-  summary.push(t('К оплате') + ' ' + som(quote.total_minor));
-  status.textContent = summary.join(' · ');
+  const amounts = [];
+  if (quote.discount_minor) amounts.push(['Скидка', quote.discount_minor]);
+  if (quote.bonus_minor) amounts.push(['Оплата бонусами', quote.bonus_minor]);
+  if (quote.delivery_window || quote.delivery_fee_minor > 0) amounts.push(['Доставка', quote.delivery_fee_minor]);
+  amounts.push(['К оплате', quote.total_minor]);
+  if (orderSummary) {
+    amounts.unshift(['Товары', quote.subtotal_minor]);
+    orderTotals.replaceChildren(...amounts.map(([label, amount]) => {
+      const row = document.createElement('div');
+      const name = document.createElement('dt');
+      const value = document.createElement('dd');
+      name.textContent = t(label);
+      value.textContent = som(amount);
+      row.append(name, value);
+      return row;
+    }));
+    orderSummary.hidden = false;
+    totalAnnouncement.textContent = t('К оплате') + ' ' + som(quote.total_minor);
+  } else {
+    status.textContent = amounts.map(([label, amount]) => t(label) + ' ' + som(amount)).join(' · ');
+  }
 }
 
 orderForm.addEventListener('submit', (event) => {

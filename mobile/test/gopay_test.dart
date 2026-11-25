@@ -48,8 +48,10 @@ void main() {
     await tester.ensureVisible(find.text('Рассчитать'));
     await tester.tap(find.text('Рассчитать'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Подтвердить заказ'));
-    await tester.tap(find.text('Подтвердить заказ'));
+    final confirm = find.text('Подтвердить заказ');
+    await tester.scrollUntilVisible(confirm.hitTestable(), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(sent, isTrue);
     expect(find.text('Заказ принят'), findsOneWidget);

@@ -992,7 +992,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       MaterialPageRoute(
           builder: (_) => AddressBook(api: widget.api, pick: true)),
     );
-    if (mounted && selected != null) address.text = selected;
+    if (!mounted || selected == null || selected == address.text) return;
+    address.text = selected;
+    if (delivery != null) setState(() => quote = null);
   }
 
   Future<void> chooseDelivery() async {
@@ -1139,16 +1141,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
             TextField(
                 controller: contact,
-                readOnly: pending != null,
+                readOnly: pending != null || busy,
                 keyboardType: TextInputType.phone,
                 decoration: InputDecoration(
                     labelText: context.tr('Телефон для доставки'))),
             TextField(
                 controller: address,
-                readOnly: pending != null,
+                readOnly: pending != null || busy,
                 maxLength: 400,
                 decoration:
-                    InputDecoration(labelText: context.tr('Адрес доставки'))),
+                    InputDecoration(labelText: context.tr('Адрес доставки')),
+                onChanged: (_) {
+                  if (delivery != null) setState(() => quote = null);
+                }),
             if (widget.site == null)
               TextButton(
                 onPressed: busy || pending != null ? null : chooseAddress,
@@ -1177,7 +1182,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   .tr('Доступно бонусов: {0}', [formatSom(bonusBalance!)])),
               TextField(
                 controller: bonus,
-                readOnly: pending != null,
+                readOnly: pending != null || busy,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
@@ -1195,27 +1200,60 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             OutlinedButton(
                 onPressed: busy || pending != null ? null : calculate,
                 child: Text(context.tr('Рассчитать'))),
-            if ((quote?['discount_minor'] as int? ?? 0) > 0)
-              Text(context.tr(
-                  'Скидка {0}', [formatSom(quote!['discount_minor'] as int)])),
-            if ((quote?['bonus_minor'] as int? ?? 0) > 0)
-              Text(context.tr('Оплата бонусами {0}',
-                  [formatSom(quote!['bonus_minor'] as int)])),
-            if (quote?['delivery_window'] != null ||
-                (quote?['delivery_fee_minor'] as int? ?? 0) > 0)
-              Text(context.tr('Доставка {0}',
-                  [formatSom(quote!['delivery_fee_minor'] as int)])),
-            if (quote != null)
-              Text(
-                  context.tr('К оплате {0}',
-                      [formatSom(quote!['total_minor'] as int)]),
-                  style: Theme.of(context).textTheme.titleLarge),
+            if (quote case final current?) _CheckoutSummary(quote: current),
             FilledButton(
                 onPressed: busy || quote == null ? null : confirm,
                 child: Text(pending == null
                     ? context.tr('Подтвердить заказ')
                     : context.tr('Проверить подтверждение'))),
             if (error != null) Semantics(liveRegion: true, child: Text(error!)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckoutSummary extends StatelessWidget {
+  final Json quote;
+
+  const _CheckoutSummary({required this.quote});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final subtotal = quote['subtotal_minor'] as int?;
+    final discount = quote['discount_minor'] as int? ?? 0;
+    final bonus = quote['bonus_minor'] as int? ?? 0;
+    final delivery = quote['delivery_fee_minor'] as int? ?? 0;
+    final total = formatSom(quote['total_minor'] as int);
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      color: theme.colorScheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(context.tr('Ваш заказ'),
+                  style: theme.textTheme.titleMedium),
+            ),
+            if (subtotal != null)
+              Text(context.tr('Товары {0}', [formatSom(subtotal)])),
+            if (discount > 0)
+              Text(context.tr('Скидка {0}', [formatSom(discount)])),
+            if (bonus > 0)
+              Text(context.tr('Оплата бонусами {0}', [formatSom(bonus)])),
+            if (quote['delivery_window'] != null || delivery > 0)
+              Text(context.tr('Доставка {0}', [formatSom(delivery)])),
+            const Divider(),
+            Semantics(
+              liveRegion: true,
+              child: Text(context.tr('К оплате {0}', [total]),
+                  style: theme.textTheme.titleLarge),
+            ),
           ],
         ),
       ),
