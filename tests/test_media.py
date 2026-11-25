@@ -176,3 +176,66 @@ class ContentMediaTests(TestCase):
         self.assertEqual(image.alt, "Новая подпись")
         self.assertEqual(list(image.tags.values_list("name", flat=True)), ["Новости"])
         self.assertEqual(self.client.post(office, payload | {"asset_id": "5ee6ce63-b9ba-4cc9-b71a-22238e4b9feb"}).status_code, 404)
+
+    def test_library_shows_file_details_and_combines_usage_filters(self):
+        from django.urls import reverse
+        from commerce.models import ContentImage, MediaFolder, MediaTag, Product
+
+        office = reverse("content_office")
+        folder = MediaFolder.objects.create(name="Рецепты", name_key="рецепты")
+        tag = MediaTag.objects.create(name="Зима", name_key="зима")
+        buffer = BytesIO()
+        Image.new("RGB", (8, 4), "red").save(buffer, format="PNG")
+
+        def upload(alt, in_folder=True):
+            file = SimpleUploadedFile("banner.png", buffer.getvalue(), content_type="image/png")
+            response = self.client.post(API + "/content/assets", {
+                "file": file, "alt": alt, "folder_id": str(folder.pk) if in_folder else "",
+            })
+            self.assertEqual(response.status_code, 201)
+            row = ContentImage.objects.get(pk=response.json()["id"])
+            row.tags.add(tag)
+            return row
+
+        used = upload("Зимний товар")
+        free = upload("Зимний свободный")
+        historical = upload("Архивное изображение")
+        outside = upload("Зимний другой раздел", in_folder=False)
+        Product.objects.create(external_id="media-usage", sku="MEDIA-USAGE", name="Колбаса зимняя",
+                               retail_price_minor=1200, image=used)
+        Product.objects.create(external_id="media-outside", sku="MEDIA-OUTSIDE", name="Другой товар",
+                               retail_price_minor=1200, image=outside)
+        payload = {"slug": "winter", "language": "ru", "kind": "recipe", "title": "Зимний рецепт",
+                   "body": "Описание", "image_id": str(historical.pk)}
+        created = self.post("/content/drafts", payload)
+        self.assertEqual(created.status_code, 201)
+        page_id = created.json()["id"]
+        self.assertEqual(self.post(f"/content/{page_id}/publish", {"version": 1, "channels": ["web"]}).status_code, 200)
+        updated = self.client.post(office, {"action": "draft", "id": page_id, "version": 2,
+                                           **(payload | {"image_id": str(used.pk)})})
+        self.assertEqual(updated.status_code, 302)
+        self.assertEqual(self.post(f"/content/{page_id}/publish", {"version": 3, "channels": ["web"]}).status_code, 200)
+
+        filters = {"asset_folder": folder.pk, "asset_tag": tag.pk, "asset_q": "Зимний", "asset_usage": "used"}
+        filtered = self.client.get(office, filters)
+        self.assertContains(filtered, "Где используется")
+        self.assertContains(filtered, "Товар Колбаса зимняя (MEDIA-USAGE)")
+        self.assertContains(filtered, "Черновик Зимний рецепт")
+        self.assertContains(filtered, "История публикации «Зимний рецепт», версия")
+        self.assertContains(filtered, "Формат: PNG")
+        self.assertContains(filtered, "Дата загрузки")
+        self.assertContains(filtered, "Автор: editor")
+        self.assertContains(filtered, "8 × 4")
+        self.assertEqual([(row.pk, row.byte_size) for row in filtered.context["library"]], [(used.pk, len(used.body))])
+        self.assertEqual([row.pk for row in self.client.get(office, filters | {"asset_q": "Архивное"}).context["library"]],
+                         [historical.pk])
+        free_filters = filters | {"asset_usage": "unused"}
+        unlinked = self.client.get(office, free_filters)
+        self.assertContains(unlinked, "Файл пока нигде не используется.")
+        self.assertEqual([row.pk for row in unlinked.context["library"]], [free.pk])
+        rejected = self.client.post(office, {"action": "remove_asset", "asset_id": historical.pk})
+        self.assertContains(rejected, "История публикации «Зимний рецепт», версия", status_code=409)
+        removed = self.client.post(f"{office}?{urlencode(free_filters)}", {"action": "remove_asset", "asset_id": free.pk})
+        self.assertEqual(removed.status_code, 302)
+        self.assertEqual(parse_qs(urlsplit(removed.url).query)["asset_usage"], ["unused"])
+        self.assertFalse(ContentImage.objects.filter(pk=free.pk).exists())
