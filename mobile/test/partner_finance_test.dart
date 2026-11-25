@@ -60,6 +60,80 @@ void main() {
     expect(paths, ['a/0', 'b/0', 'b/30']);
   });
 
+  testWidgets('finance formats dates and filters documents without stale pages',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final filters = <String>[];
+    final api = fakeApi((request) async {
+      final kind = request.url.queryParameters['kind'] ?? '';
+      filters.add('$kind/${request.url.queryParameters['offset']}');
+      return respond({
+        'balance': {
+          'debt_minor': 25000,
+          'overdue_minor': 697,
+          'credit_limit_minor': null,
+          'available_credit_minor': 0,
+          'as_of': '2026-11-19T04:00:00Z',
+        },
+        'document_kinds': [
+          {'value': 'invoice', 'label': 'Счёт'},
+          {'value': 'waybill', 'label': 'Накладная'},
+        ],
+        'documents': [
+          if (kind != 'waybill')
+            {
+              'kind_label': 'Счёт',
+              'number': 'СЧ-01',
+              'status': 'available',
+              'status_label': 'Копия доступна',
+              'download_path': '/private/file',
+              'issued_on': '2026-11-18',
+              'version': 2,
+            },
+          if (kind != 'invoice')
+            {
+              'kind_label': 'Накладная',
+              'number': 'НК-14',
+              'status': 'failed',
+              'status_label': 'Ошибка формирования',
+              'version': 3,
+            },
+        ],
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+      body: PartnerFinance(api: api, sites: const [
+        {'id': 'a', 'name': 'Точка', 'company': 'Тест'},
+      ]),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('19.11.2026 10:00'), findsOneWidget);
+    expect(find.text('250,00 сом'), findsOneWidget);
+    expect(find.text('0,00 сом'), findsOneWidget);
+    expect(find.text('Кредитный лимит'), findsNothing);
+    final filter = find.widgetWithText(ChoiceChip, 'Накладная');
+    await tester.ensureVisible(filter);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(find.text('Счёт · СЧ-01'), findsNothing);
+    expect(find.text('Накладная · НК-14'), findsOneWidget);
+    expect(find.text('Версия 3'), findsOneWidget);
+    expect(find.text('Скачать PDF в веб-кабинете'), findsNothing);
+    final invoice = find.widgetWithText(ChoiceChip, 'Счёт');
+    await tester.ensureVisible(invoice);
+    await tester.tap(invoice);
+    await tester.pumpAndSettle();
+    expect(find.text('18.11.2026 · Версия 2'), findsOneWidget);
+    expect(find.text('Скачать PDF в веб-кабинете'), findsOneWidget);
+    expect(filters, ['/0', 'waybill/0', 'invoice/0']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('partner finance uses only sites with a financial grant',
       (tester) async {
     final api = fakeApi((request) async {

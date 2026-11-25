@@ -102,6 +102,44 @@ class PartnerFinanceTests(TestCase):
         self.assertEqual(self.upload(1).status_code, 200)
         self.assertEqual(self.client.get(download).status_code, 404)
 
+    def test_document_filter_applies_to_latest_revisions_before_pagination(self):
+        self.grant()
+        original = self.upload(1).json()
+        self.upload(1, external_id="invoice-older", number="СЧ-01")
+        self.upload(2, kind="waybill", status="withdrawn", pdf=False, number="НК-32")
+        self.client.force_login(self.finance)
+        listing = self.client.get(API + self.url, {"kind": "invoice", "limit": 1}).json()
+        self.assertEqual([row["number"] for row in listing["documents"]], ["СЧ-01"])
+        self.assertIsNone(listing["next_offset"])
+        self.assertIn({"value": "waybill", "label": "Накладная"}, listing["document_kinds"])
+        waybills = self.client.get(API + self.url, {"kind": "waybill"}).json()["documents"]
+        self.assertEqual([(row["id"], row["status"], row["download_path"]) for row in waybills],
+                         [(original["id"], "withdrawn", None)])
+        self.assertEqual(self.client.get(API + self.url, {"kind": "other"}).status_code, 400)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(API + self.url, {"kind": "invoice"}).status_code, 404)
+
+    def test_web_shows_som_freshness_and_separate_pdf_status(self):
+        self.grant()
+        self.importer(self.snapshot, self.report | {"as_of": "2026-11-19T04:00:00Z", "credit_limit_minor": None})
+        ready = self.upload(1).json()
+        self.upload(1, status="failed", pdf=False, external_id="waybill-14", kind="waybill", number="НК-14")
+        self.client.force_login(self.finance)
+        url = "/business/account/finance/"
+        page = self.client.get(url, {"site": self.site.pk, "kind": "invoice"})
+        self.assertContains(page, "250,00 сом")
+        self.assertContains(page, "6,97 сом")
+        self.assertContains(page, '<time datetime="2026-11-19T10:00:00+06:00">19.11.2026 10:00</time>', html=True)
+        self.assertNotContains(page, "Кредитный лимит")
+        self.assertContains(page, "Копия доступна")
+        self.assertContains(page, f'href="{ready["download_path"]}"')
+        self.assertNotContains(page, "НК-14")
+        failed = self.client.get(url, {"site": self.site.pk, "kind": "waybill"})
+        self.assertContains(failed, "Ошибка формирования")
+        self.assertNotContains(failed, "Скачать PDF")
+        self.assertContains(self.client.get(url, {"site": self.site.pk, "kind": "act"}),
+                            "Документов этого вида пока нет.")
+
     def test_finance_only_context_survives_ordering_suspension(self):
         self.grant()
         Site.objects.filter(pk=self.site.pk).update(active=False)
