@@ -5,8 +5,11 @@ from urllib.parse import parse_qs
 from unittest.mock import patch
 from xml.etree import ElementTree as xml
 
+from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
+
+from commerce.models import Company, GoPayPayment, Order, Site
 
 from commerce import freedompay, provider_http
 
@@ -77,7 +80,7 @@ class FreedomPayTests(SimpleTestCase):
                                return_url="https://store.example/orders/order123")
 
 
-class VerifyFreedomPayTests(SimpleTestCase):
+class VerifyFreedomPayTests(TestCase):
     credentials = {"BARKAD_FREEDOMPAY_TEST_MERCHANT_ID": "734", "BARKAD_FREEDOMPAY_TEST_SECRET": SECRET}
 
     def test_starts_an_isolated_test_payment_and_checks_the_same_payment(self):
@@ -86,7 +89,8 @@ class VerifyFreedomPayTests(SimpleTestCase):
         responses = [
             signed_xml("init_payment.php", pg_status="ok", pg_payment_id="42", pg_redirect_url=checkout, pg_salt="test"),
             signed_xml("get_status3.php", pg_status="ok", pg_payment_id="42", pg_payment_status="success",
-                       pg_currency="KGS", pg_amount="12.34", pg_captured="1", pg_salt="test"),
+                       pg_currency="KGS", pg_amount="12.34", pg_captured="1", pg_clearing_amount="12.34",
+                       pg_testing_mode="1", pg_salt="test"),
         ]
         with patch.dict(environ, self.credentials), patch("commerce.provider_http.post", side_effect=responses) as post:
             call_command("verify_freedompay", "start", "--amount-minor", "1234",
@@ -113,3 +117,63 @@ class VerifyFreedomPayTests(SimpleTestCase):
             with self.assertRaisesMessage(CommandError, "Freedom Pay") as captured:
                 call_command("verify_freedompay", "status", "--payment-id", "42", "--amount-minor", "1234")
         self.assertNotIn(SECRET, str(captured.exception))
+
+    def test_finance_register_combines_providers_and_keeps_freedom_test_separate_from_orders(self):
+        users = get_user_model()
+        buyer = users.objects.create_user("private-login")
+        company = Company.objects.create(name="ОсОО Учебный рынок")
+        site = Site.objects.create(company=company, name="Центр")
+        for key, order_site in (("retail", None), ("wholesale", site)):
+            order = Order.objects.create(user=buyer, site=order_site, address="Скрытый адрес", total_minor=1234,
+                                         payment_method="gopay", idempotency_key=key, request_hash="hash")
+            GoPayPayment.objects.create(order=order, amount_minor=1234, provider_id=key, status="created")
+
+        checkout = "https://customer.freedompay.kg/pay.html?customer=fixture"
+        initialization = signed_xml("init_payment.php", pg_status="ok", pg_payment_id="42",
+                                    pg_redirect_url=checkout, pg_salt="test")
+        verification = {"pg_status": "ok", "pg_payment_id": "42", "pg_payment_status": "success",
+                        "pg_currency": "KGS", "pg_amount": "12.34", "pg_captured": "1",
+                        "pg_clearing_amount": "12.34", "pg_testing_mode": "1", "pg_salt": "test"}
+        responses = [initialization, signed_xml("get_status3.php", **(verification | {"pg_clearing_amount": "12.33"})),
+                     signed_xml("get_status3.php", **(verification | {"pg_testing_mode": "0"})),
+                     signed_xml("get_status3.php", **verification), signed_xml("get_status3.php", **verification)]
+        route = "/api/v1/office/finance/verification"
+        self.client.force_login(buyer)
+        self.assertEqual(self.client.get(route).status_code, 403)
+        self.client.force_login(users.objects.create_superuser("finance-operator"))
+        output = StringIO()
+        with patch.dict(environ, self.credentials), patch("commerce.provider_http.post", side_effect=responses):
+            call_command("verify_freedompay", "start", "--amount-minor", "1234", "--result-url",
+                         "https://staging.example/result", "--return-url", "https://staging.example/return", stdout=output)
+            args = ("verify_freedompay", "status", "--payment-id", "42", "--amount-minor", "1234")
+            for _ in range(2):
+                with self.assertRaises(CommandError):
+                    call_command(*args, stdout=output)
+                pending, = self.client.get(route, {"provider": "freedompay"}).json()["payments"]
+                self.assertEqual((pending["status"], pending["source"]), ("created", "create"))
+            call_command(*args, stdout=output)
+            confirmed, = self.client.get(route, {"provider": "freedompay"}).json()["payments"]
+            call_command(*args, stdout=output)
+            self.assertEqual(self.client.get(route, {"provider": "freedompay"}).json()["payments"], [confirmed])
+
+        self.assertEqual((confirmed["status"], confirmed["source"], confirmed["order_id"], confirmed["currency"]),
+                         ("success", "query", None, "KGS"))
+        self.assertTrue(confirmed["order_ref"].startswith("barkad-test-"))
+        self.assertEqual(list(Order.objects.values_list("payment_status", flat=True)), ["unpaid", "unpaid"])
+        first = self.client.get(route, {"limit": 1}).json()
+        second = self.client.get(route, {"limit": 1, "offset": first["next_offset"]}).json()
+        third = self.client.get(route, {"limit": 1, "offset": second["next_offset"]}).json()
+        self.assertEqual([page["payments"][0]["provider_id"] for page in (first, second, third)], ["42", "wholesale", "retail"])
+        b2b, = self.client.get(route, {"channel": "b2b", "q": "Учебный", "method": "gopay"}).json()["payments"]
+        self.assertEqual((b2b["provider_id"], b2b["channel"], b2b["method"]), ("wholesale", "b2b", "gopay"))
+        self.assertEqual(self.client.get(route, {"status": "success"}).json()["payments"], [confirmed])
+        self.assertEqual(self.client.get(route, {"from": "2001-12-30", "to": "2001-12-31"}).json()["payments"], [])
+        for filters in ({"provider": "unknown"}, {"channel": "other"}, {"from": "2026-02-31"},
+                        {"from": "2026-11-27", "to": "2026-11-26"}):
+            self.assertEqual(self.client.get(route, filters).status_code, 400)
+        self.assertNotIn(checkout, self.client.get(route).content.decode())
+        self.assertNotIn(buyer.username, self.client.get(route).content.decode())
+        page = self.client.get("/office/finance/verification/")
+        self.assertContains(page, "Freedom Pay")
+        self.assertContains(page, "ОсОО Учебный рынок")
+        self.assertContains(page, "Запрос статуса")
