@@ -1,11 +1,14 @@
 {% extends "commerce/base.html" %}
 {% block title %}Контроль доставок · Barkad Digital{% endblock %}
 {% block content %}
-<main class="bound office">
-  <h1>Контроль доставок</h1>
-  <p><a href="{% url 'office' %}">Главная панель</a></p>
-  {% if error %}<p role="alert">{{ error }}</p>{% else %}
-  <form method="get" class="filters">
+<main class="bound office operations-office">
+  <header class="operations-heading">
+    <h1>Контроль доставок</h1>
+    {% if can_dispatch %}<div class="office-shortcuts"><a href="{% url 'delivery_plan_office' %}">Планирование маршрутов</a></div>{% endif %}
+  </header>
+  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'delivery_control' %}">Вернуться к доставкам</a></p>{% else %}
+  {% include "commerce/operations_metrics.html" %}
+  <form method="get" class="filters" aria-label="Фильтры доставок">
     <label>Канал <select name="channel">
       <option value="">Все</option>
       <option value="b2c" {% if request.GET.channel == 'b2c' %}selected{% endif %}>Розница</option>
@@ -23,16 +26,19 @@
       <option value="{{ id }}" {% if request.GET.assignee_id == id|stringformat:'s' %}selected{% endif %}>{{ name }}</option>
       {% endfor %}
     </select></label>
-    <button>Показать</button>
+    <button>Показать</button><a href="{% url 'delivery_control' %}">Сбросить</a>
   </form>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Заказ</th><th>Исполнитель</th><th>Статус</th><th>Интервал заказа</th><th>В работе</th><th>Завершено</th><th>Срок</th></tr></thead>
+  <section class="work-item operations-panel delivery-register" aria-label="Реестр доставок">
+  <h2>Реестр доставок</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Список доставок"><table>
+    <thead><tr><th scope="col">Заказ</th><th scope="col">Исполнитель</th><th scope="col">Статус</th><th scope="col">Интервал заказа</th><th scope="col">В работе</th><th scope="col">Завершено</th><th scope="col">Срок</th></tr></thead>
     <tbody>{% for row in items %}<tr>
-      <td>{{ row.order_id }} · {{ row.channel|upper }} · Попытка {{ row.attempt }}</td><td>{{ row.assignee }}{% if row.plan %} · {{ row.plan }}{% endif %}</td>
-      <td>{{ row.status_label }}</td>
+      <th scope="row"><span class="operations-id">{{ row.order_id }}</span><small>{{ row.channel|upper }} · Попытка {{ row.attempt }}</small></th>
+      <td>{{ row.assignee }}{% if row.plan %}<small>{{ row.plan }}</small>{% endif %}</td>
+      <td><span class="operations-status" data-state="{{ row.delivery_status }}">{{ row.status_label }}</span></td>
       <td>{% if row.promised_start %}{{ row.promised_start|date:"d.m.Y H:i" }} – {{ row.promised_end|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
       <td>{% if row.collected_at %}Получено {{ row.collected_at|date:"d.m.Y H:i" }}{% endif %}{% if row.departed_at %}<br>Выезд {{ row.departed_at|date:"d.m.Y H:i" }}{% endif %}</td>
-      <td>{% if row.finished_at %}{{ row.finished_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td><td>{{ row.timing_label }}</td>
+      <td>{% if row.finished_at %}{{ row.finished_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td><td><span class="operations-status" data-state="{{ row.timing }}">{{ row.timing_label }}</span></td>
     </tr>
     {% if can_dispatch and row.can_retry %}
     <tr><td colspan="7">
@@ -54,8 +60,8 @@
     {% endif %}
     {% empty %}<tr><td colspan="7">Доставок нет.</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
-  {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% include "commerce/operations_pagination.html" %}
+  </section>
   {% endif %}
 </main>
 {% endblock %}

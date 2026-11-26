@@ -1,0 +1,6 @@
+<dl class="office-metrics operations-metrics" aria-label="Количество по статусам">
+  {% for card in metrics %}<div>
+    <dt><a href="?{{ card.query }}"{% if request.GET.status == card.code %} aria-current="true"{% endif %}>{{ card.label }}</a></dt>
+    <dd>{{ card.count }}</dd>
+  </div>{% endfor %}
+</dl>

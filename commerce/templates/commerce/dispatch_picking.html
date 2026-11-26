@@ -1,17 +1,52 @@
 {% extends "commerce/base.html" %}
 {% block title %}Комплектация · Barkad Digital{% endblock %}
 {% block content %}
-<main class="bound office">
-  <h1>{% if role == 'quality' %}Проверка качества{% else %}Комплектация{% endif %}</h1>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-  {% if role == 'quality' %}<p><a href="{% url 'return_office' %}">Оценка складских возвратов</a></p>{% endif %}
-  {% if can_view %}
-  {% for row in tasks %}
-    <section class="work-item">
-      <h2>Заказ {{ row.order_id }}</h2>
-      <p>{{ row.label }} · {{ row.assignee.username|default:"Без исполнителя" }}</p>
+<main class="bound office operations-office">
+  <header class="operations-heading">
+    <h1>{% if role == 'quality' %}Проверка качества{% else %}Склад и комплектация{% endif %}</h1>
+    {% if statuses %}<div class="office-shortcuts">
+      {% if role == 'quality' %}<a href="{% url 'return_office' %}">Оценка складских возвратов</a>
+      {% else %}<a href="{% url 'stock_office' %}">Склад и остатки</a><a href="{% url 'return_office' %}">Возвраты на склад</a>{% endif %}
+    </div>{% endif %}
+  </header>
+  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'picking_office' %}">Вернуться к заданиям</a></p>
+  {% else %}
+  {% include "commerce/operations_metrics.html" %}
+  <form method="get" class="filters" aria-label="Фильтры комплектации">
+    <label>Канал <select name="channel">
+      <option value="">Все</option>
+      <option value="b2c" {% if request.GET.channel == 'b2c' %}selected{% endif %}>Розница</option>
+      <option value="b2b" {% if request.GET.channel == 'b2b' %}selected{% endif %}>Опт</option>
+    </select></label>
+    <label>Статус <select name="status">
+      <option value="">Все</option>
+      {% for code, label in statuses.items %}<option value="{{ code }}" {% if request.GET.status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <button>Показать</button><a href="{% url 'picking_office' %}">Сбросить</a>
+  </form>
+  <div class="operations-layout">
+    <section class="work-item operations-panel" aria-label="Очередь комплектации">
+      <h2>Задания на комплектацию</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Список заданий"><table>
+        <thead><tr><th scope="col">Заказ</th><th scope="col">Канал</th><th scope="col">Статус</th><th scope="col">Комплектовщик</th></tr></thead>
+        <tbody>{% for task in items %}<tr>
+          <th scope="row"><a href="?{{ task.query }}#picking-detail" class="operations-id"{% if task.pk == selected.pk %} aria-current="true"{% endif %}>{{ task.order_id }}</a></th>
+          <td>{% if task.order.site_id %}B2B{% else %}B2C{% endif %}</td>
+          <td><span class="operations-status" data-state="{{ task.status }}">{{ task.label }}</span></td>
+          <td>{{ task.assignee.username|default:"Без исполнителя" }}</td>
+        </tr>{% empty %}<tr><td colspan="4">Заданий по этим фильтрам нет.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% include "commerce/operations_pagination.html" %}
+    </section>
+    {% if selected %}{% with row=selected %}
+    <section class="work-item operations-panel" id="picking-detail" tabindex="-1" aria-labelledby="picking-detail-title">
+      <h2 id="picking-detail-title">Задание на сборку</h2>
+      <p class="operations-id">{{ row.order_id }}</p>
+      <p><span class="operations-status" data-state="{{ row.status }}">{{ row.label }}</span> {{ row.assignee.username|default:"Без исполнителя" }}</p>
+      {% if row.order.site %}<p>{{ row.order.site.name }}</p>{% endif %}
+      <h3>Товары в заказе</h3>
+      <ul class="operations-lines">{% for item in row.items %}<li><span>{{ item.name }}</span><strong>{{ item.quantity }} {{ item.unit }}</strong></li>{% empty %}<li>В заказе нет строк.</li>{% endfor %}</ul>
       {% if role == 'quality' %}
-      <ul>{% for item in row.items %}<li>{{ item.name }} × {{ item.quantity }} {{ item.unit }}</li>{% endfor %}</ul>
       <form method="post">
         {% csrf_token %}<input type="hidden" name="id" value="{{ row.order_id }}"><input type="hidden" name="version" value="{{ row.version }}">
         <label>Решение <select name="decision"><option value="accept">Принять сборку</option><option value="reject">Вернуть на пересборку</option></select></label>
@@ -45,7 +80,8 @@
       </form>
       {% endif %}
     </section>
-  {% empty %}<p>Заданий пока нет.</p>{% endfor %}
+    {% endwith %}{% endif %}
+  </div>
   {% endif %}
 </main>
 {% endblock %}

@@ -1,0 +1,6 @@
+{% if prev_query or next_query %}
+<nav class="office-shortcuts" aria-label="Страницы реестра">
+  {% if prev_query %}<a href="?{{ prev_query }}" rel="prev">Предыдущая страница</a>{% endif %}
+  {% if next_query %}<a href="?{{ next_query }}" rel="next">Следующая страница</a>{% endif %}
+</nav>
+{% endif %}

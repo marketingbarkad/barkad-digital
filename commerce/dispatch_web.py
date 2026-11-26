@@ -10,9 +10,11 @@ from django.views.decorators.http import require_http_methods
 
 from . import dispatch, fulfillment
 from .access import staff_role
-from .contracts import Problem, bad_input, identity
+from .api import listing
+from .contracts import Problem, bad_input, identity, missing
 from .models import Order, Picking
 from .operations_web import submission
+from .registry_web import register_page, status_metrics
 
 
 @never_cache
@@ -62,22 +64,14 @@ def plans(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def picking(request):
-    tasks, employees = [], []
-    error, status = "", 200
     actor = request.user
     role = staff_role(actor)
     dispatcher = role == "warehouse" and actor.has_perm("commerce.dispatch_picking")
-    try:
-        fulfillment.require_role(actor, "warehouse", "quality")
-        if role == "quality":
-            rows = Picking.objects.filter(status="quality_pending")
-        elif dispatcher:
-            rows = Picking.objects.all()
-        else:
-            rows = fulfillment.visible_picking(actor)
-        if dispatcher:
-            employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
-        if request.method == "POST":
+    template = "commerce/dispatch_picking.html"
+
+    if request.method == "POST":
+        try:
+            fulfillment.require_role(actor, "warehouse", "quality")
             order_id, data = submission(request)
             if data.get("action") == "assign":
                 try:
@@ -98,14 +92,57 @@ def picking(request):
                     except ValueError:
                         raise bad_input("actual_lines") from None
                 fulfillment.picking_action(actor, order_id, data)
-            return redirect("picking_office")
-        tasks = list(rows.select_related("order", "assignee").order_by("order__created_at", "pk")[:60])
-        for task in tasks:
-            task.items = task.order.lines.order_by("sku")
-            task.label = fulfillment.PICKING_LABELS[task.status]
-    except Problem as problem:
-        error, status = str(problem), problem.status
-    return render(request, "commerce/dispatch_picking.html", {
-        "error": error, "role": role, "tasks": tasks, "employees": employees,
-        "dispatcher": dispatcher, "can_view": status != 403,
-    }, status=status)
+        except Problem as problem:
+            return render(request, template, {"error": str(problem), "role": role}, status=problem.status)
+        filters = request.GET.copy()
+        for key in ("task", "offset"):
+            filters.pop(key, None)
+        query = filters.urlencode()
+        return redirect(reverse("picking_office") + ("?" + query if query else ""))
+
+    def load_rows():
+        fulfillment.require_role(actor, "warehouse", "quality")
+        statuses = fulfillment.PICKING_LABELS
+        if role == "quality":
+            statuses = {"quality_pending": statuses["quality_pending"]}
+            rows = Picking.objects.filter(status="quality_pending")
+        elif dispatcher:
+            rows = Picking.objects.all()
+        else:
+            rows = fulfillment.visible_picking(actor)
+
+        channel, status = (request.GET.get(key, "") for key in ("channel", "status"))
+        if channel:
+            if channel not in ("b2c", "b2b"):
+                raise bad_input("channel")
+            rows = rows.filter(order__site_id__isnull=channel == "b2c")
+        if status and status not in statuses:
+            raise bad_input("status")
+
+        metrics = status_metrics(request.GET, rows, statuses)
+        if status:
+            rows = rows.filter(status=status)
+        rows = rows.select_related("order__site", "assignee").order_by("order__created_at", "pk")
+        page = listing(request, rows, lambda row: row)
+        if selected_id := request.GET.get("task"):
+            selected = rows.filter(order_id=identity(selected_id)).first()
+            if selected is None:
+                raise missing()
+        else:
+            selected = next(iter(page["items"]), None)
+        if selected:
+            selected.items = selected.order.lines.order_by("sku")
+            selected.label = statuses[selected.status]
+        filters = request.GET.copy()
+        filters.pop("task", None)
+        for task in page["items"]:
+            filters["task"] = str(task.order_id)
+            task.query = filters.urlencode()
+            task.label = statuses[task.status]
+        employees = []
+        if dispatcher:
+            employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
+        return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
+                "employees": employees, "dispatcher": dispatcher}
+
+    return register_page(request, template, load_rows, transient=("task",))

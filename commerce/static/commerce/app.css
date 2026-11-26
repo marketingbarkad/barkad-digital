@@ -289,3 +289,26 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 @media (max-width: 40rem) {
   .finance-documents li { grid-template-columns: minmax(0, 1fr); }
 }
+
+.operations-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; }
+.operations-heading h1, .operations-heading .office-shortcuts { margin: 0; }
+.operations-office > .filters { margin-block: 1rem; }
+.operations-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.operations-metrics dt a { text-underline-offset: .2em; }
+.operations-metrics > div:has([aria-current]) { background: var(--cream); }
+.operations-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.operations-panel { min-inline-size: 0; }
+.operations-panel h2 { margin-block-start: 0; }
+.operations-panel table { min-inline-size: 33rem; }
+.delivery-register table { min-inline-size: 54rem; }
+.operations-panel table small { display: block; color: var(--muted); font-weight: 500; }
+.operations-panel tr:has([aria-current]) { background: var(--cream); }
+.operations-id { overflow-wrap: anywhere; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.operations-status { display: inline-block; padding: .2rem .55rem; border-radius: .5rem; background: var(--cream); color: var(--red-strong); font-size: .85rem; font-weight: 680; }
+.operations-status:is([data-state="ready"], [data-state="delivered"], [data-state="on_time"], [data-state="handed_off"]) { background: #e6f3eb; color: #205239; }
+.operations-status:is([data-state="working"], [data-state="in_transit"], [data-state="collected"]) { background: #e9effb; color: #244673; }
+.operations-status:is([data-state="quality_pending"], [data-state="partial"]) { background: #fff0d9; color: #663b0c; }
+.operations-status:is([data-state="discrepancy"], [data-state="overdue"], [data-state="late"], [data-state="failed"]) { background: #fce5e9; color: #871a33; }
+.operations-lines { list-style: none; padding: 0; }
+.operations-lines li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .45rem; border-bottom: 1px solid var(--line); }
+@media (max-width: 70rem) { .operations-layout { grid-template-columns: minmax(0, 1fr); } }

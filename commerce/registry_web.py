@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -22,13 +22,25 @@ from .contracts import Problem, bad_input, identity
 from .models import PublicSettings
 
 
-def register_page(request, template, load_rows):
+def status_metrics(query, rows, statuses):
+    counts = dict(rows.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total"))
+    filters = query.copy()
+    for key in ("status", "offset", "task"):
+        filters.pop(key, None)
+    return [{"code": code, "label": label, "count": counts.get(code, 0),
+             "query": urlencode([*filters.items(), ("status", code)])}
+            for code, label in statuses.items()]
+
+
+def register_page(request, template, load_rows, *, transient=()):
     try:
         rows = load_rows()
         offset, limit = paging(request)
     except Problem as problem:
         return render(request, template, {"error": str(problem)}, status=problem.status)
     query = request.GET.copy()
+    for key in transient:
+        query.pop(key, None)
     if offset:
         query["offset"] = max(0, offset - limit)
         rows["prev_query"] = query.urlencode()
@@ -116,14 +128,20 @@ def delivery_control(request):
 
     def load_rows():
         now = timezone.now()
-        rows = listing(request, delivery_monitor.deliveries(request.user, request.GET),
-                       lambda row: delivery_monitor.view(row, now))
+        filters = request.GET.copy()
+        status = filters.pop("status", [""])[-1]
+        deliveries = delivery_monitor.deliveries(request.user, filters)
+        if status and status not in delivery_monitor.STATUSES:
+            raise bad_input("status")
+        selected = deliveries.filter(status=status) if status else deliveries
+        rows = listing(request, selected, lambda row: delivery_monitor.view(row, now))
+        metrics = status_metrics(filters, deliveries, delivery_monitor.STATUSES)
         employees = (get_user_model().objects.filter(delivery__isnull=False).order_by("username")
                      .values_list("pk", "username").distinct())
         can_dispatch = staff_role(request.user) == "logist"
         dispatchers = (get_user_model().objects.filter(is_active=True, staff_profile__role__in=("courier", "expediter"))
                        .values_list("pk", "username", "staff_profile__role").order_by("username"))
-        return {**rows, "statuses": delivery_monitor.STATUSES, "employees": employees,
+        return {**rows, "metrics": metrics, "statuses": delivery_monitor.STATUSES, "employees": employees,
                 "can_dispatch": can_dispatch, "dispatchers": dispatchers}
     return register_page(request, "commerce/delivery_monitor.html", load_rows)
 
