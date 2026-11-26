@@ -1,10 +1,11 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from commerce.models import Order, OrderLine, Product, StaffProfile
+from commerce.models import Order, OrderLine, Picking, Product, StaffProfile
 
 
 class StockMonitorTests(TestCase):
@@ -46,3 +47,71 @@ class StockMonitorTests(TestCase):
         self.assertEqual(self.client.post(path, {"available": 100}).status_code, 405)
         self.assertContains(self.client.get("/office/stock/"), "Просрочено")
         self.assertContains(self.client.get("/office/"), "/office/stock/")
+
+    @override_settings(BARKAD_1C_TOKEN="test-stock-monitor")
+    def test_interrupted_exchange_and_conflicts_are_visible_without_manual_stock_updates(self):
+        users = get_user_model()
+        buyer = users.objects.create_user("stock-buyer")
+        worker = users.objects.create_user("stock-worker")
+        StaffProfile.objects.create(user=worker, role="warehouse")
+        product = Product.objects.create(external_id="item", sku="ITEM", name="Товар", category="Хлеб",
+                                         unit="шт", retail_price_minor=120)
+        order = Order.objects.create(user=buyer, address="Демо", total_minor=600, exchange_status="acknowledged",
+                                     payment_method="cash_on_delivery", idempotency_key="stock", request_hash="hash")
+        held = OrderLine.objects.create(order=order, product=product, sku=product.sku, name=product.name,
+                                        unit=product.unit, unit_price_minor=120, quantity=5, held=True)
+        api, office = "/api/v1/office/warehouse/stock", "/office/stock/"
+        integration = "/api/v1/integration/1c/stock"
+        snapshot = {"external_id": "item", "version": 1, "available": 3}
+        headers = {"content_type": "application/json", "HTTP_AUTHORIZATION": "Bearer test-stock-monitor"}
+        self.assertEqual(self.client.post(integration, snapshot, **headers).status_code, 200)
+        product.refresh_from_db()
+        self.client.force_login(worker)
+        self.assertEqual(self.client.post(office, {"available": 500}).status_code, 405)
+        self.assertEqual(self.client.post(integration, snapshot | {"available": 500},
+                                          content_type="application/json").status_code, 401)
+        self.assertEqual(self.client.post(integration, snapshot | {"available": 10}, **headers).status_code, 409)
+        with patch("commerce.stock_monitor.timezone.now", return_value=product.stock_at + timedelta(minutes=61)):
+            result = self.client.get(api, {"freshness": "stale", "problem": "exchange_conflict"}).json()
+            self.assertEqual(result["last_applied_at"], product.stock_at.isoformat())
+            row, = result["items"]
+            self.assertEqual((row["freshness"], row["estimated_free"], row["reserve_shortfall"]), ("stale", 0, 2))
+            self.assertTrue(row["exchange_conflict"])
+            page = self.client.get(office, {"problem": "reserve_shortfall"})
+            self.assertContains(page, "Резерв превышает снимок на 2")
+            self.assertContains(page, "Конфликт версии снимка")
+            self.assertContains(page, "Последнее принятое обновление из 1С")
+            self.assertContains(page, "Просрочено")
+        product.refresh_from_db()
+        self.assertEqual((product.available, product.stock_version), (3, 1))
+        self.assertEqual(self.client.get(api, {"problem": "unrecognized"}).status_code, 400)
+        next_snapshot = snapshot | {"version": 2, "available": 8, "reflected_order_ids": [str(order.pk)]}
+        self.assertEqual(self.client.post(integration, next_snapshot, **headers).status_code, 200)
+        row, = self.client.get(api).json()["items"]
+        self.assertFalse(row["exchange_conflict"])
+        self.assertEqual((row["reserve_shortfall"], row["estimated_free"]), (0, 8))
+        self.assertEqual(self.client.get(api, {"problem": "reserve_shortfall"}).json()["items"], [])
+        held.refresh_from_db()
+        self.assertFalse(held.held)
+
+    def test_stock_office_counts_only_picking_tasks_visible_to_the_worker(self):
+        users = get_user_model()
+        buyer = users.objects.create_user("buyer-tasks")
+        worker = users.objects.create_user("worker-tasks")
+        coworker = users.objects.create_user("coworker-tasks")
+        director = users.objects.create_user("director-tasks")
+        for user, role in ((worker, "warehouse"), (coworker, "warehouse"), (director, "director")):
+            StaffProfile.objects.create(user=user, role=role)
+        for index, (status, assignee) in enumerate((("pending", None), ("quality_pending", worker),
+                                                    ("discrepancy", coworker), ("discrepancy", worker),
+                                                    ("ready", worker), ("handed_off", worker), ("cancelled", worker))):
+            order = Order.objects.create(user=buyer, total_minor=100, payment_method="cash_on_delivery",
+                                         idempotency_key=str(index), request_hash="hash")
+            Picking.objects.create(order=order, status=status, assignee=assignee)
+        self.client.force_login(worker)
+        page = self.client.get("/office/stock/", {"q": "Несуществующий товар"})
+        self.assertEqual(page.context["picking_counts"], {"pending": 1, "working": 0, "quality_pending": 1,
+                                                          "discrepancy": 1, "ready": 1})
+        self.assertContains(page, "Расхождение")
+        self.client.force_login(director)
+        self.assertEqual(self.client.get("/office/stock/").context["picking_counts"]["discrepancy"], 2)
