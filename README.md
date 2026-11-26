@@ -22,7 +22,7 @@
 | `/office/delivery-plans/` и `/office/picking/` | Маршруты с несколькими доставками, назначение, подсчёт и решение качества |
 | `/office/deliveries/` | Доставки по исполнителю и каналу, обещанный интервал и фактические времена по журналу |
 | `/office/finance/refunds/` | Предложения и независимое согласование сумм по тестовым возвратам GoPay |
-| `/office/stock/` и `/office/finance/verification/` | Давность остатков и локальные резервы, тестовые платежи GoPay и расхождения |
+| `/office/stock/` и `/office/finance/verification/` | Давность остатков и локальные резервы, тестовые платежи GoPay и Freedom Pay, расхождения GoPay |
 | `/office/settings/` | Публичные реквизиты, история и откат |
 | `/office/settings/integrations/sms/nikita/` | Сохранение реквизитов SMSPRO, имя отправителя и управление отправкой кодов |
 | `/office/settings/delivery-zones/` | Зоны доставки с адресами и историей изменений |

@@ -1,23 +1,42 @@
 {% extends "commerce/base.html" %}
-{% block title %}Тестовые платежи GoPay · Barkad Digital{% endblock %}
+{% block title %}Реестр тестовых платежей · Barkad Digital{% endblock %}
 {% block content %}
 <main class="bound office">
-  <h1>Тестовые платежи GoPay</h1>
+  <h1>Реестр тестовых платежей</h1>
   {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}
   <p><a href="{% url 'refund_cases' %}">Согласование возвратов</a></p>
   {% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <form method="get" class="filters">
+    <label>Платёж, заказ или клиент <input name="q" value="{{ request.GET.q }}" maxlength="180"></label>
+    <label>С <input type="date" name="from" value="{{ request.GET.from }}"></label>
+    <label>По <input type="date" name="to" value="{{ request.GET.to }}"></label>
+    <label>Канал <select name="channel"><option value="">Все</option>
+      {% for value, label in filters.channel.items %}<option value="{{ value }}"{% if request.GET.channel == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Способ <select name="method"><option value="">Все</option>
+      {% for value, label in filters.method.items %}<option value="{{ value }}"{% if request.GET.method == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Провайдер <select name="provider"><option value="">Все</option>
+      {% for value, label in filters.provider.items %}<option value="{{ value }}"{% if request.GET.provider == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Статус <select name="status"><option value="">Все</option>
+      {% for value, label in filters.status.items %}<option value="{{ value }}"{% if request.GET.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <button>Показать</button>
+  </form>
   <h2>Платежи</h2>
   <div class="table-wrap"><table>
-    <thead><tr><th>Заказ</th><th>ID GoPay</th><th>Статус</th><th>Сумма, тыйын</th><th>Обновлено</th></tr></thead>
+    <thead><tr><th scope="col">Заказ и клиент</th><th scope="col">Канал</th><th scope="col">Провайдер и способ</th><th scope="col">Внешний ID</th><th scope="col">Статус и источник</th><th scope="col">Сумма, тыйын</th><th scope="col">Обновлено</th></tr></thead>
     <tbody>{% for row in payments %}<tr>
-      <td>{{ row.order_id }}<br><a href="{% url 'finance_payment_history' row.id %}">История платежа</a></td>
+      <td>{{ row.order_ref }}{% if row.customer %}<br>{{ row.customer }}{% endif %}{% if row.has_order %}<br><a href="{% url 'finance_payment_history' row.id %}">История платежа</a>{% endif %}</td>
+      <td>{{ row.channel_label }}</td><td>{{ row.provider_label }}{% if row.method_label != row.provider_label %}<br>{{ row.method_label }}{% endif %}</td>
       <td>{{ row.provider_id|default_if_none:"—" }}</td>
-      <td>{{ row.status }}{% if row.status == 'committed' and perms.commerce.add_refundcase %}<br><a href="{% url 'refund_cases' %}?payment={{ row.id }}">Создать запрос возврата</a>{% endif %}</td>
-      <td>{{ row.amount_minor }}</td><td>{{ row.updated_at }}</td>
-    </tr>{% empty %}<tr><td colspan="5">Платежей нет.</td></tr>{% endfor %}</tbody>
+      <td>{{ row.status_label }}<br>{{ row.source_label }}{% if row.provider == 'gopay' and row.status == 'committed' and perms.commerce.add_refundcase %}<br><a href="{% url 'refund_cases' %}?payment={{ row.id }}">Создать запрос возврата</a>{% endif %}</td>
+      <td>{{ row.amount_minor }} {{ row.currency }}</td><td>{{ row.updated_at }}</td>
+    </tr>{% empty %}<tr><td colspan="7">Платежей нет.</td></tr>{% endfor %}</tbody>
   </table></div>
-  <h2>Расхождения подписанных уведомлений</h2>
+  <h2>Расхождения подписанных уведомлений GoPay</h2>
   <div class="table-wrap"><table>
     <thead><tr><th>Внешний номер заказа</th><th>ID GoPay</th><th>Причина</th><th>Сумма, тыйын</th><th>Ожидалось, тыйын</th><th>Получено</th></tr></thead>
     <tbody>{% for row in discrepancies %}<tr>

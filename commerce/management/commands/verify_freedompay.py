@@ -4,7 +4,10 @@ from uuid import uuid4
 from django.core.management.base import BaseCommand, CommandError
 from django.views.decorators.debug import sensitive_variables
 
+from django.utils import timezone
+
 from commerce.freedompay import CURRENCY, TestMerchant
+from commerce.models import FreedomPayTestPayment
 from commerce.provider_http import ProviderUnavailable
 
 
@@ -35,11 +38,25 @@ class Command(BaseCommand):
                 self.stdout.write(f"Учебная ссылка создаётся для заказа {order_id}.")
                 payment_id, checkout_url = merchant.start(order_id, amount, result_url=options["result_url"],
                                                           return_url=options["return_url"])
+                payment, created = FreedomPayTestPayment.objects.get_or_create(
+                    provider_id=payment_id, defaults={"order_ref": order_id, "amount_minor": amount},
+                )
+                if not created and (payment.order_ref != order_id or payment.amount_minor != amount):
+                    raise CommandError("ID платежа уже зарегистрирован с другими реквизитами.")
                 self.stdout.write(f"Платёж {payment_id} · {amount} тыйын · {CURRENCY}")
                 self.stdout.write(checkout_url)
             else:
                 payment_id = options["payment_id"]
-                state = merchant.status(payment_id, amount)
+                payment = FreedomPayTestPayment.objects.filter(provider_id=payment_id).first()
+                if payment and payment.amount_minor != amount:
+                    raise CommandError("Сумма не совпадает с зарегистрированным тестовым платежом.")
+                state = merchant.status(payment_id, amount, require_test_mode=payment is not None)
+                if payment and (payment.status, payment.source) != (state, "query"):
+                    changed = FreedomPayTestPayment.objects.filter(pk=payment.pk, updated_at=payment.updated_at).update(
+                        status=state, source="query", updated_at=timezone.now(),
+                    )
+                    if not changed:
+                        raise CommandError("Статус уже обновлён другим запросом. Повторите проверку.")
                 self.stdout.write(f"Платёж {payment_id} · {amount} тыйын · {CURRENCY} · {state}")
         except ValueError as error:
             raise CommandError(str(error)) from None

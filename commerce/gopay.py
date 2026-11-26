@@ -258,22 +258,6 @@ def payment_history(user, payment_id):
     return {"payment": payment, "timeline": sorted(timeline, key=lambda entry: entry["at"])}
 
 
-def verification_register(user, offset, limit):
-    require_verification_access(user)
-    payments = list(GoPayPayment.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
-    discrepancies = list(GoPayDiscrepancy.objects.order_by("-created_at", "-pk")[offset:offset + limit + 1])
-    return {
-        "mode": "test",
-        "payments": [{"id": str(row.pk), "order_id": str(row.order_id), "provider": "gopay", "provider_id": row.provider_id,
-                      "amount_minor": row.amount_minor, "currency": "KGS", "status": row.status,
-                      "updated_at": row.updated_at.isoformat()} for row in payments[:limit]],
-        "discrepancies": [{"order_ref": row.order_ref, "provider_id": row.provider_id, "event": row.event,
-                           "reason": row.reason, "amount_minor": row.amount_minor, "expected_minor": row.expected_minor,
-                           "created_at": row.created_at.isoformat()} for row in discrepancies[:limit]],
-        "next_offset": offset + limit if max(len(payments), len(discrepancies)) > limit else None,
-    }
-
-
 def handle_event(body, nonce, supplied):
     require_enabled()
     if not NONCE.fullmatch(nonce or "") or not re.fullmatch(r"[A-Fa-f0-9]{128}", supplied or ""):

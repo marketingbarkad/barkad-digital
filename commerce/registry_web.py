@@ -14,7 +14,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import (
     bulk_crm, crm, delivery_monitor, delivery_overview, gopay, order_corrections, redelivery, refunds, reporting, site_options,
-    stock_monitor,
+    payment_register, stock_monitor,
 )
 from .access import staff_role
 from .api import listing, paging
@@ -68,7 +68,7 @@ def stock(request):
 @require_http_methods(["GET"])
 def finance_verification(request):
     return register_page(request, "commerce/payment_verification.html",
-                         lambda: gopay.verification_register(request.user, *paging(request)))
+                         lambda: payment_register.register(request.user, request.GET, *paging(request)))
 
 
 @never_cache

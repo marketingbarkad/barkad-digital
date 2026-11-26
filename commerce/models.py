@@ -451,6 +451,16 @@ class GoPayPayment(Identified):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class FreedomPayTestPayment(Identified):
+    provider_id = models.CharField(max_length=20, unique=True)
+    order_ref = models.CharField(max_length=50, unique=True)
+    amount_minor = models.PositiveBigIntegerField()
+    status = models.CharField(max_length=16, default="created")
+    source = models.CharField(max_length=16, default="create")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class GoPayStatusChange(models.Model):
     payment = models.ForeignKey(GoPayPayment, related_name="status_changes", on_delete=models.CASCADE)
     previous = models.CharField(max_length=16)

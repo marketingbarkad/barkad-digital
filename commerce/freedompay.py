@@ -118,7 +118,7 @@ class TestMerchant:
             raise ProviderUnavailable()
         return payment_id, checkout_url
 
-    def status(self, payment_id, amount_minor):
+    def status(self, payment_id, amount_minor, *, require_test_mode=False):
         if not re.fullmatch(r"[1-9][0-9]{0,19}", payment_id):
             raise ValueError("A valid Freedom Pay payment ID is required")
         amount = _amount_text(amount_minor)
@@ -128,5 +128,10 @@ class TestMerchant:
         if (result.findtext("pg_payment_id") != payment_id or result.findtext("pg_currency") != CURRENCY
                 or not _amount_matches(result.findtext("pg_amount", ""), amount) or state not in PAYMENT_STATES
                 or (state == "success" and captured not in {"0", "1"})):
+            raise ProviderUnavailable()
+        if require_test_mode and result.findtext("pg_testing_mode") != "1":
+            raise ProviderUnavailable()
+        if (state == "success" and captured == "1"
+                and not _amount_matches(result.findtext("pg_clearing_amount", ""), amount)):
             raise ProviderUnavailable()
         return "authorized" if state == "success" and captured == "0" else state

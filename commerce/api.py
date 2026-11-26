@@ -14,7 +14,7 @@ from . import (
     access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, product_reviews, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
-    stock_monitor,
+    payment_register, stock_monitor,
     word_campaign,
 )
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
@@ -410,7 +410,7 @@ def warehouse_stock(request, user, data):
 
 @api("GET")
 def finance_verification(request, user, data):
-    return gopay.verification_register(user, *paging(request))
+    return payment_register.register(user, request.GET, *paging(request))
 
 
 @api("GET")

@@ -54,7 +54,7 @@ class FreedomPayTests(SimpleTestCase):
     def test_status_validates_signature_currency_amount_and_payment_identity(self):
         merchant = freedompay.TestMerchant("734", SECRET)
         status = {"pg_status": "ok", "pg_payment_id": "42", "pg_payment_status": "success", "pg_currency": "KGS",
-                  "pg_amount": "1500.01", "pg_captured": "1", "pg_salt": "responseSalt"}
+                  "pg_amount": "1500.01", "pg_captured": "1", "pg_clearing_amount": "1500.01", "pg_salt": "responseSalt"}
         with patch("commerce.provider_http.post", return_value=signed_xml("get_status3.php", **status)) as post:
             self.assertEqual(merchant.status("42", 150001), "success")
         self.assertEqual(post.call_args.args[:2], ("api.freedompay.kg", "/get_status3.php"))
