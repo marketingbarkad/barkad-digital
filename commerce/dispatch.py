@@ -25,7 +25,8 @@ def order_ids(data):
 def plan_view(plan, *, include_stops=True):
     response = {"id": str(plan.pk), "name": plan.name, "day": plan.day.isoformat(), "shift": plan.shift,
                 "vehicle": plan.vehicle, "channel": plan.channel, "capacity": plan.capacity,
-                "assignee_id": plan.assignee_id, "version": plan.version}
+                "assignee_id": plan.assignee_id, "version": plan.version,
+                "closed_at": plan.closed_at.isoformat() if plan.closed_at else None}
     if include_stops:
         stops = plan.stops.exclude(status="cancelled").select_related("order__site", "order__retailreceipt", "plan")
         response["stops"] = [delivery_view(row) for row in stops.order_by("position")]
@@ -87,6 +88,8 @@ def change(user, plan_id, data, *, reassign=False):
     if plan is None:
         raise missing()
     check_version(plan, data)
+    if plan.closed_at:
+        raise conflict("Рейс уже закрыт.")
     stops = list(Delivery.objects.select_for_update().filter(plan=plan).exclude(status="cancelled").order_by("pk"))
     if not stops or any(row.status != "assigned" for row in stops):
         raise conflict("Изменение доступно до получения товара со склада.")

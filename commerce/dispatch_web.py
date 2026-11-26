@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import dispatch, dispatch_history, fulfillment
+from . import dispatch, dispatch_history, expediter_reports, fulfillment
 from .access import staff_role
 from .api import listing
 from .contracts import Problem, bad_input, identity, missing
@@ -48,6 +48,8 @@ def plans(request):
         if plan_id:
             plan_id = identity(plan_id)
             selected = dispatch.plan_detail(request.user, plan_id)
+            if selected["channel"] == "b2b":
+                selected["report"] = expediter_reports.report(request.user, plan_id)
             history = dispatch_history.timeline(request.user, plan_id, request.GET.get("history_page"))
             selected["sequence"] = "\n".join(row["order_id"] for row in selected["stops"])
         candidates = Order.objects.filter(status="confirmed", delivery_attempts__isnull=True).order_by("-created_at", "pk")[:60]

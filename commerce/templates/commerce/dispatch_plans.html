@@ -14,6 +14,21 @@
     <p><a href="#route-history">К истории изменений</a></p>
     <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>
     <ol>{% for row in selected.stops %}<li>{{ row.address }} · {{ row.status }} · {{ row.order_id }}</li>{% endfor %}</ol>
+    {% if selected.report %}
+    <h3>Отчёт по рейсу</h3>
+    <p>{% if selected.closed_at %}Рейс закрыт{% else %}Рейс открыт{% endif %}</p>
+    <p>В работе {{ selected.report.counts.active }} · Передано {{ selected.report.counts.delivered }} · Частично принято {{ selected.report.counts.partial }} · Сбой {{ selected.report.counts.failed }}</p>
+    {% for stop in selected.report.stops %}
+      {% if stop.outstanding_return or stop.payment_unconfirmed %}
+      <div>
+        <h4>{{ stop.site_name }} · заказ {{ stop.order_id }}</h4>
+        {% if stop.outstanding_return %}<p>Остаток к сдаче {% for sku, quantity in stop.outstanding_return.items %}{{ sku }} × {{ quantity }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if stop.payment_unconfirmed %}<p>Оплата заказа не подтверждена</p>{% endif %}
+      </div>
+      {% endif %}
+    {% endfor %}
+    {% endif %}
+    {% if not selected.closed_at %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
       <label>Номера заказов в нужной последовательности <textarea name="sequence" rows="4" required>{{ selected.sequence }}</textarea></label>
@@ -28,6 +43,7 @@
       <label>Причина <input name="reason" maxlength="400" required></label>
       <button name="action" value="reassign">Переназначить маршрут</button>
     </form>
+    {% endif %}
   </section>
   {% include "commerce/dispatch_history.html" %}
   {% endif %}

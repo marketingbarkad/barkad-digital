@@ -171,6 +171,8 @@ urlpatterns = [
     path("api/v1/routes", api.route),
     path("api/v1/delivery-plans", api.plan_collection),
     path("api/v1/delivery-plans/<uuid:plan_id>", api.plan_detail),
+    path("api/v1/delivery-plans/<uuid:plan_id>/expediter-report", api.expediter_report),
+    path("api/v1/delivery-plans/<uuid:plan_id>/close", api.expediter_close),
     path("api/v1/delivery-plans/<uuid:plan_id>/sites/<uuid:site_id>", api.expediter_point),
     path("api/v1/delivery-plans/<uuid:plan_id>/reorder", api.plan_reorder),
     path("api/v1/delivery-plans/<uuid:plan_id>/reassign", api.plan_reassign),

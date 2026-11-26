@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'courier_report.dart';
 import 'delivery_site.dart';
+import 'expediter_reports.dart';
 import 'inbox.dart';
 import 'order_details.dart' show localInterval, twoDigits;
 
@@ -339,6 +340,17 @@ class _DeliveryListState extends State<DeliveryList> {
                                         CourierReport(api: widget.api)),
                               ),
                       child: const Text('Отчёт курьера'),
+                    ),
+                  if (!widget.showCourierReport && tab == 1)
+                    TextButton(
+                      onPressed: busy || pending != null
+                          ? null
+                          : () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        ExpediterReports(api: widget.api)),
+                              ),
+                      child: const Text('Отчёты по рейсам'),
                     ),
                 ],
               ),

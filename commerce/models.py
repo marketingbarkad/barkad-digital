@@ -221,6 +221,9 @@ class DeliveryPlan(Identified):
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="closed_delivery_plans",
+                                  null=True, blank=True, on_delete=models.PROTECT)
 
 
 class Delivery(Identified):
