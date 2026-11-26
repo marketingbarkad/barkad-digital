@@ -22,6 +22,8 @@ class DispatchTests(TestCase):
         cls.other_warehouse = users.objects.create_user("other-wh")
         cls.quality = users.objects.create_user("quality")
         cls.buyer = users.objects.create_user("buyer")
+        cls.manager = users.objects.create_user("manager")
+        StaffProfile.objects.create(user=cls.manager, role="manager")
         for user, role in [(cls.logist, "logist"), (cls.courier, "courier"), (cls.other_courier, "courier"),
                            (cls.expediter, "expediter"), (cls.warehouse, "warehouse"), (cls.quality, "quality"),
                            (cls.other_warehouse, "warehouse")]:
@@ -74,6 +76,90 @@ class DispatchTests(TestCase):
         self.assertEqual(self.post(f"/deliveries/{stop['id']}/actions", {"version":1,"action":"collect"}).status_code, 200)
         self.client.force_login(self.logist)
         self.assertEqual(self.post(plan_path + "/reorder", {**reverse, "version":2}).status_code, 409)
+
+    def test_confirmed_cancellation_updates_route_and_notifies_only_the_original_assignee(self):
+        first, second = self.order("cancel-stop"), self.order("keep-stop")
+        self.client.force_login(self.logist)
+        route = self.post("/delivery-plans", self.plan_payload(first, second)).json()
+        path = f"/delivery-plans/{route['id']}"
+        self.client.force_login(self.buyer)
+        request = self.client.post(API + f"/orders/{first.pk}/cancel", {"version": 1, "reason": "Не нужен"},
+                                   content_type="application/json", HTTP_IDEMPOTENCY_KEY="cancel-stop")
+        self.assertEqual(request.status_code, 202, request.content)
+        decision_path = f"/cancellations/{request.json()['id']}/decision"
+        result = {"version": 2, "action": "confirm_external", "reason": "Сверено с учётом, документ Т-15"}
+        self.assertEqual(self.post(decision_path, result).status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertEqual(self.post(decision_path, {"version": 1, "action": "external", "reason": "На сверку"}).status_code, 200)
+        self.client.force_login(self.courier)
+        self.assertEqual(len(self.client.get(API + path).json()["stops"]), 2)
+        feed = self.client.get(API + "/notifications")
+        self.assertEqual(feed.status_code, 200, feed.content)
+        self.assertEqual(feed.json()["items"], [])
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get("/office/support/"), 'value="confirm_external"')
+        confirmed = self.post(decision_path, result)
+        self.assertEqual(confirmed.status_code, 200, confirmed.content)
+        self.assertEqual(confirmed.json()["status"], "cancelled")
+        self.assertEqual(self.post(decision_path, result).status_code, 409)
+        first.refresh_from_db()
+        self.assertEqual((first.status, first.payment_status), ("cancelled", "unpaid"))
+        self.assertEqual(first.picking.status, "cancelled")
+        self.assertFalse(first.lines.filter(held=True).exists())
+        self.client.force_login(self.courier)
+        updated = self.client.get(API + path).json()
+        self.assertEqual(updated["version"], 2)
+        self.assertEqual([(item["order_id"], item["position"]) for item in updated["stops"]], [(str(second.pk), 1)])
+        self.assertEqual([item["order_id"] for item in self.client.get(API + "/my/deliveries").json()["items"]],
+                         [str(second.pk)])
+        self.assertEqual(self.post(f"/deliveries/{route['stops'][0]['id']}/actions", {"version": 1, "action": "collect"}).status_code, 404)
+        items = self.client.get(API + "/notifications").json()["items"]
+        self.assertEqual([(item["order_id"], item["event"], item["read"]) for item in items],
+                         [(str(first.pk), "delivery_plan_cancel", False)])
+        self.assertNotIn("reason", items[0])
+        read_path = f"/notifications/{items[0]['id']}/read"
+        self.assertEqual(self.post(read_path, {}).status_code, 200)
+        self.assertTrue(self.client.get(API + "/notifications").json()["items"][0]["read"])
+        self.client.force_login(self.logist)
+        self.assertContains(self.client.get(f"/office/delivery-plans/?plan={route['id']}"), "Точка отменена")
+        change = self.post(path + "/reassign", {"version": 2, "assignee_id": self.other_courier.pk, "reason": "Замена"})
+        self.assertEqual(change.status_code, 200, change.content)
+        self.client.force_login(self.other_courier)
+        feed = self.client.get(API + "/notifications")
+        self.assertEqual(feed.status_code, 200, feed.content)
+        self.assertEqual(feed.json()["items"], [])
+        self.assertEqual(self.post(read_path, {}).status_code, 404)
+        self.client.force_login(self.buyer)
+        events = [item["event"] for item in self.client.get(API + "/notifications").json()["items"]]
+        self.assertIn("order_cancel_external", events)
+        self.assertNotIn("delivery_plan_cancel", events)
+
+    def test_route_cancellation_requires_reconciliation_and_untouched_fulfillment(self):
+        order = self.order("already-collected", partner=True)
+        self.client.force_login(self.logist)
+        route = self.post("/delivery-plans", self.plan_payload(order) | {"channel": "b2b",
+                          "assignee_id": self.expediter.pk}).json()
+        row = order.cancellations.create(user=self.buyer, reason="Отмена", idempotency_key="after-pickup")
+        url = f"/cancellations/{row.pk}/decision"
+        self.client.force_login(self.manager)
+        decision = {"version": 1, "action": "confirm_external", "reason": "Сверено с учётом"}
+        self.assertEqual(self.post(url, decision).status_code, 409)
+        self.assertEqual(self.post(url, decision | {"action": "external"}).status_code, 200)
+        Picking.objects.filter(order=order).update(status="ready")
+        self.client.force_login(self.expediter)
+        stop = route["stops"][0]
+        self.assertEqual(self.post(f"/deliveries/{stop['id']}/actions", {"version": 1, "action": "collect"}).status_code, 200)
+        self.client.force_login(self.manager)
+        self.assertEqual(self.post(url, decision | {"version": 2}).status_code, 409)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "external_pending")
+        self.client.force_login(self.expediter)
+        updated = self.client.get(API + f"/delivery-plans/{route['id']}").json()
+        self.assertEqual(updated["version"], 1)
+        self.assertEqual(updated["stops"][0]["status"], "collected")
+        feed = self.client.get(API + "/notifications")
+        self.assertEqual(feed.status_code, 200, feed.content)
+        self.assertEqual(feed.json()["items"], [])
 
     def test_assigned_route_includes_saved_window_and_partner_point(self):
         wholesale = self.order("route-point", partner=True)

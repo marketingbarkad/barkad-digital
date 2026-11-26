@@ -8,6 +8,74 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond;
 
 void main() {
+  for (final role in ['courier', 'expediter']) {
+    testWidgets('$role reads a route cancellation and returns to fresh stops',
+        (tester) async {
+      var cancelled = false;
+      var read = false;
+      final api = fakeApi((request) async {
+        switch (request.url.path) {
+          case '/api/v1/me/contexts':
+            return respond({'role': role, 'sites': []});
+          case '/api/v1/my/deliveries':
+            return respond({
+              'items': [
+                if (!cancelled)
+                  {
+                    'id': 'stop-a',
+                    'plan_id': 'route-a',
+                    'plan_name': 'Утренняя смена',
+                    'position': 1,
+                    'status': 'assigned',
+                    'version': 1,
+                    'address': 'Отменённая точка',
+                    'contact': '+996555010100',
+                    'lines': [],
+                    'actions': [],
+                  },
+              ],
+            });
+          case '/api/v1/notifications':
+            return respond({
+              'items': [
+                {
+                  'id': 7,
+                  'order_id': 'order-a',
+                  'event': 'delivery_plan_cancel',
+                  'label': 'Заказ отменён и исключён из маршрута',
+                  'read': read,
+                },
+              ],
+            });
+          case '/api/v1/notifications/7/read':
+            expect(request.method, 'POST');
+            read = true;
+            return respond({'id': 7, 'read': true});
+          default:
+            fail('Unexpected request ${request.url}');
+        }
+      });
+      await tester.pumpWidget(
+          BarkadApp(api: api, store: MemorySession('staff-session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Маршрут'));
+      await tester.pumpAndSettle();
+      expect(find.text('Отменённая точка'), findsOneWidget);
+      cancelled = true;
+      await tester.tap(find.byTooltip('Уведомления'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Заказ отменён и исключён из маршрута'));
+      await tester.pumpAndSettle();
+      expect(read, isTrue);
+      expect(find.text('Прочитано'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Маршрутные точки'), findsOneWidget);
+      expect(find.text('Отменённая точка'), findsNothing);
+    });
+  }
+
+
   testWidgets('courier checks route order and confirms a failed stop',
       (tester) async {
     tester.view.physicalSize = const Size(390, 850);
