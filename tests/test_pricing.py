@@ -2,16 +2,18 @@ from datetime import timedelta
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.utils import timezone
 
-from commerce.models import Order, Outbox, Product
+from commerce.access import new_session
+from commerce.admin import PromoForm
+from commerce.models import AudienceSegment, Order, Outbox, Product
 
 
 API = "/api/v1"
 
 
-class ConfiguredPricingTests(TestCase):
+class PricingFixture:
     def setUp(self):
         users = get_user_model()
         self.first = users.objects.create_user("first")
@@ -46,6 +48,8 @@ class ConfiguredPricingTests(TestCase):
         return self.post("/orders", {"quote":quote, "contact":"+996555010003", "address":"Бишкек, учебный адрес",
                                      "payment_method":"cash_on_delivery"}, HTTP_IDEMPOTENCY_KEY=key)
 
+
+class ConfiguredPricingTests(PricingFixture, TestCase):
     def test_promotion_snapshot_and_limit_are_shared_by_all_checkouts(self):
         promo = self.promo()
         estimate = self.quote(promo_code="demo10").json()
@@ -90,3 +94,72 @@ class ConfiguredPricingTests(TestCase):
         self.assertEqual(result.status_code, 409)
         self.assertEqual(result.json()["code"], "quote_changed")
         self.assertFalse(Order.objects.exists())
+
+
+class PersonalOfferTests(PricingFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.first.username = "customer:+996555010003"
+        self.first.save(update_fields=("username",))
+        self.second.username = "customer:+996555010004"
+        self.second.save(update_fields=("username",))
+        for user in (self.first, self.second):
+            self.client.force_login(user)
+            self.assertEqual(self.post("/me/profile", {"version": 1, "language": "ky",
+                                                        "marketing_opt_in": True}).status_code, 200)
+        self.client.force_login(self.second)
+        estimate = self.quote().json()
+        self.assertEqual(self.checkout(estimate["quote"], "previous").status_code, 201)
+        Order.objects.filter(user=self.second).update(status="delivered")
+        self.client.force_login(self.first)
+        self.segment = AudienceSegment.objects.create(name="До первой покупки", language="ky", purchase_history="none")
+
+    def personal_promo(self, **overrides):
+        return self.promo(code="FIRST10", name="Первая покупка", name_ky="Алгачкы сатып алуу",
+                          audience_segment=self.segment, **overrides)
+
+    def test_only_matching_buyer_sees_the_code_on_web_and_mobile(self):
+        self.personal_promo()
+        self.promo(code="EXPIRED10", audience_segment=self.segment, starts_at=self.now - timedelta(days=2),
+                   ends_at=self.now - timedelta(days=1))
+        self.promo(code="OTHER10", target_user=self.second, audience_segment=self.segment)
+        self.promo(code="GENERAL10")
+        self.assertContains(self.client.get("/"), "FIRST10")
+        self.assertContains(self.client.get("/"), "Алгачкы сатып алуу")
+        mobile = Client()
+        home = API + "/content/home?channel=app&language=ky"
+        response = mobile.get(home, HTTP_AUTHORIZATION="Bearer " + new_session(self.first)["token"])
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(response.json()["personal_offers"], [{"code": "FIRST10", "name": "Алгачкы сатып алуу"}])
+        self.assertEqual(mobile.get(home).json()["personal_offers"], [])
+        self.client.force_login(self.second)
+        self.assertNotContains(self.client.get("/"), "FIRST10")
+        self.assertEqual(mobile.get(home, HTTP_AUTHORIZATION="Bearer " + new_session(self.second)["token"])
+                         .json()["personal_offers"], [])
+        self.assertEqual(self.quote(promo_code="FIRST10").json()["code"], "promo_unavailable")
+
+    def test_checkout_rechecks_eligibility_and_preserves_accepted_order_discount(self):
+        self.personal_promo()
+        estimate = self.quote(promo_code="FIRST10").json()
+        self.assertEqual(estimate["discount_minor"], 1234)
+        self.assertEqual(self.post("/me/profile", {"version": 2, "language": "ky",
+                                                    "marketing_opt_in": False}).status_code, 200)
+        self.assertEqual(self.checkout(estimate["quote"], "withdrawn").json()["code"], "promo_unavailable")
+        self.assertNotContains(self.client.get("/"), "FIRST10")
+        self.assertEqual(self.post("/me/profile", {"version": 3, "language": "ky",
+                                                    "marketing_opt_in": True}).status_code, 200)
+        estimate = self.quote(promo_code="FIRST10").json()
+        ordered = self.checkout(estimate["quote"], "eligible")
+        self.assertEqual(ordered.status_code, 201, ordered.content)
+        self.assertNotContains(self.client.get("/"), "FIRST10")
+        self.segment.purchase_history = "repeat"
+        self.segment.save(update_fields=("purchase_history",))
+        self.assertEqual(Order.objects.get(pk=ordered.json()["id"]).pricing["discount_minor"], 1234)
+
+    def test_back_office_promo_form_assigns_a_segment(self):
+        form = PromoForm(data={"code": "FIRST10", "name": "Первая покупка", "name_ky": "Алгачкы сатып алуу",
+                               "audience_segment": self.segment.pk, "rate_bps": 1000, "minimum_minor": 0,
+                               "per_user_limit": 1, "active": True, "starts_at": self.now - timedelta(hours=1),
+                               "ends_at": self.now + timedelta(hours=1)})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().audience_segment_id, self.segment.pk)
