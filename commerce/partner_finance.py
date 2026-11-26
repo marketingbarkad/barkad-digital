@@ -17,6 +17,7 @@ DOCUMENT_KINDS = {"invoice": "Счёт", "waybill": "Накладная", "recei
                   "act": "Акт", "e_invoice": "ЭСФ", "statement": "Акт сверки"}
 DOCUMENT_STATES = {"available": "Копия доступна", "failed": "Ошибка формирования", "withdrawn": "Отозван"}
 MAX_PDF_BYTES = 2 * 1024 * 1024
+BALANCE_FIELDS = ("debt_minor", "overdue_minor", "credit_limit_minor", "available_credit_minor")
 
 
 def site_for(user, site_id):
@@ -102,18 +103,23 @@ def source_conflict():
     return Problem("source_version_conflict", "Версия уже получена с другими данными.", 409)
 
 
-@transaction.atomic
-def import_balance(site_id, data):
-    site = source_site(site_id)
-    version = natural(data, "version", maximum=2**63 - 1)
+def balance_amounts(data):
     amounts = {}
-    for key in ("debt_minor", "overdue_minor", "credit_limit_minor", "available_credit_minor"):
+    for key in BALANCE_FIELDS:
         if key.startswith(("credit_", "available_")) and data.get(key) is None:
             amounts[key] = None
         else:
             amounts[key] = natural(data, key, minimum=0, maximum=10**12)
     if amounts["overdue_minor"] > amounts["debt_minor"]:
         raise bad_input("overdue_minor")
+    return amounts
+
+
+@transaction.atomic
+def import_balance(site_id, data):
+    site = source_site(site_id)
+    version = natural(data, "version", maximum=2**63 - 1)
+    amounts = balance_amounts(data)
     try:
         as_of = parse_datetime(text_field(data, "as_of", 40))
     except (ValueError, OverflowError):

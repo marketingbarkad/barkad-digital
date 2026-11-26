@@ -1,23 +1,29 @@
 import json
 from collections import Counter, defaultdict
+from datetime import timezone as datetime_timezone
 from pathlib import Path
 from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from commerce.contracts import Problem
 from commerce.gopay import PAYMENT_ID, STATUSES
-from commerce.models import DemoRefundReceipt, GoPayPayment
-from commerce.partner_finance import DOCUMENT_KINDS, DOCUMENT_STATES, latest_document_revisions
+from commerce.models import AccountSnapshot, DemoRefundReceipt, GoPayPayment
+from commerce.partner_finance import (
+    BALANCE_FIELDS, DOCUMENT_KINDS, DOCUMENT_STATES, balance_amounts, latest_document_revisions,
+)
 
 
 MAX_FILE_BYTES = 1024 * 1024
-MAX_ORDERS = 500
+MAX_SCOPE_SIZE = 500
 COMPARISON_FIELDS = ("provider_id", "amount_minor", "status")
 ACCOUNTING_STATUSES = {status.lower() for status in STATUSES}
 REFUND_FIELDS = ("order_ref", "amount_minor", "status")
 DOCUMENT_FIELDS = ("order_ref", "version", "kind", "number", "status")
+SNAPSHOT_FIELDS = ("version", "as_of", *BALANCE_FIELDS)
 
 
 def load_sample(path):
@@ -111,23 +117,52 @@ def backend_documents(refs):
             for order, site, external, version, kind, number, status in revisions]
 
 
-def read_scope(data):
-    if not isinstance(data, dict) or data.get("currency") != "KGS":
-        raise CommandError("Выгрузка должна содержать currency со значением KGS.")
-    raw_as_of = data.get("as_of")
+def date_with_timezone(value, field, *, utc=False):
     try:
-        as_of = parse_datetime(raw_as_of) if isinstance(raw_as_of, str) else None
+        parsed = parse_datetime(value) if isinstance(value, str) else None
+        if parsed is not None and timezone.is_aware(parsed):
+            return (parsed.astimezone(datetime_timezone.utc) if utc else parsed).isoformat()
     except (ValueError, OverflowError):
-        as_of = None
-    if as_of is None or timezone.is_naive(as_of):
-        raise CommandError("Поле as_of должно содержать дату и время с часовым поясом.")
-    raw_refs = data.get("order_refs")
-    if not isinstance(raw_refs, list) or not 1 <= len(raw_refs) <= MAX_ORDERS:
-        raise CommandError(f"Поле order_refs должно содержать от 1 до {MAX_ORDERS} UUID заказов.")
-    refs = [read_uuid(value, "order_refs") for value in raw_refs]
+        pass
+    raise CommandError(f"Поле {field} должно содержать дату и время с часовым поясом.")
+
+
+def refs_in_scope(data, field):
+    raw_refs = data.get(field)
+    if not isinstance(raw_refs, list) or not 1 <= len(raw_refs) <= MAX_SCOPE_SIZE:
+        raise CommandError(f"Поле {field} должно содержать от 1 до {MAX_SCOPE_SIZE} UUID.")
+    refs = [read_uuid(value, field) for value in raw_refs]
+    if len(set(refs)) != len(refs):
+        raise CommandError(f"Список {field} содержит повторяющиеся UUID.")
+    return refs
+
+
+def accounting_balance(data, field, scope):
+    if not isinstance(data, dict):
+        raise CommandError(f"Ожидалась запись в {field}.")
+    site = read_uuid(data.get("site_id"), f"{field}.site_id")
+    if site not in scope:
+        raise CommandError(f"Торговая точка в {field} находится вне списка site_refs.")
+    version = positive_integer(data, "version", field)
+    as_of = date_with_timezone(data.get("as_of"), f"{field}.as_of", utc=True)
+    try:
+        amounts = balance_amounts(data)
+    except Problem as error:
+        key = next(iter(error.details.get("field_errors", {})), "amounts")
+        raise CommandError(f"Некорректное значение в {field}.{key}.") from error
+    return {"site_id": str(site), "version": version, "as_of": as_of, **amounts}
+
+
+def backend_balances(refs):
+    latest = AccountSnapshot.objects.filter(site_id=OuterRef("site_id")).order_by("-version")
+    rows = AccountSnapshot.objects.filter(site_id__in=refs, pk=Subquery(latest.values("pk")[:1]))
+    return [{"site_id": str(site), "version": version, "as_of": as_of.astimezone(datetime_timezone.utc).isoformat(),
+             **{field: amounts.get(field) for field in BALANCE_FIELDS}}
+            for site, version, as_of, amounts in rows.values_list("site_id", "version", "as_of", "amounts")]
+
+
+def read_payments(data, refs):
     scope = set(refs)
-    if len(scope) != len(refs):
-        raise CommandError("Список order_refs содержит повторяющиеся заказы.")
     records = data.get("payments")
     if not isinstance(records, list):
         raise CommandError("Поле payments должно содержать список записей.")
@@ -135,7 +170,7 @@ def read_scope(data):
     for index, record in enumerate(records):
         ref, row = accounting_row(record, index, scope)
         accounting[ref].append(row)
-    return as_of, refs, accounting
+    return accounting
 
 
 def compare(backend, accounting, fields, *, ambiguous=False):
@@ -149,7 +184,7 @@ def compare(backend, accounting, fields, *, ambiguous=False):
     return ("mismatch" if differences else "matched"), differences
 
 
-def reconcile_section(data, name, refs, *, parse, load, keys, fields):
+def reconcile_section(data, name, refs, *, parse, load, keys, fields, expected=()):
     if not isinstance(data, list):
         raise CommandError(f"Поле {name} должно содержать список записей.")
     scope = set(refs)
@@ -159,7 +194,7 @@ def reconcile_section(data, name, refs, *, parse, load, keys, fields):
         accounting[tuple(row[key] for key in keys)].append(row)
     backend = {tuple(row[key] for key in keys): row for row in load(refs)}
     items = []
-    for identity in sorted(backend.keys() | accounting.keys()):
+    for identity in sorted(backend.keys() | accounting.keys() | set(expected)):
         local = backend.get(identity)
         external = accounting.get(identity, [])
         result, differences = compare(local, external, fields)
@@ -169,14 +204,23 @@ def reconcile_section(data, name, refs, *, parse, load, keys, fields):
 
 
 class Command(BaseCommand):
-    help = "Сверяет тестовые платежи GoPay, возвраты и документы с учебной выгрузкой без изменения БД."
+    help = "Сверяет платежи, возвраты, документы и взаиморасчёты с учебной выгрузкой без изменения БД."
 
     def add_arguments(self, parser):
         parser.add_argument("sample", help="Путь к учебной выгрузке JSON")
 
     def handle(self, *args, **options):
         sample = load_sample(options["sample"])
-        as_of, refs, accounting = read_scope(sample)
+        if not isinstance(sample, dict) or sample.get("currency") != "KGS":
+            raise CommandError("Выгрузка должна содержать currency со значением KGS.")
+        as_of = date_with_timezone(sample.get("as_of"), "as_of")
+        has_balances = "site_refs" in sample or "balances" in sample
+        has_orders = any(key in sample for key in ("order_refs", "payments", "refunds", "documents"))
+        if has_orders or not has_balances:
+            refs = refs_in_scope(sample, "order_refs")
+            accounting = read_payments(sample, refs)
+        else:
+            refs, accounting = [], {}
         payments = GoPayPayment.objects.filter(order_id__in=refs).values("order_id", *COMPARISON_FIELDS)
         backend = {row["order_id"]: {field: row[field] for field in COMPARISON_FIELDS} for row in payments}
         provider_counts = Counter(row["provider_id"] for records in accounting.values() for row in records)
@@ -188,7 +232,7 @@ class Command(BaseCommand):
             result, differences = compare(local, external, COMPARISON_FIELDS, ambiguous=repeated_provider)
             items.append({"order_ref": str(ref), "backend": local, "accounting": external,
                           "result": result, "differences": differences})
-        report = {"mode": "training", "currency": "KGS", "as_of": as_of.isoformat(),
+        report = {"mode": "training", "currency": "KGS", "as_of": as_of,
                   "checked_at": timezone.now().isoformat(),
                   "counts": Counter(row["result"] for row in items), "items": items}
         if "refunds" in sample:
@@ -198,4 +242,10 @@ class Command(BaseCommand):
             report["documents"] = reconcile_section(sample["documents"], "documents", refs, parse=accounting_document,
                                                     load=backend_documents, keys=("site_id", "external_id"),
                                                     fields=DOCUMENT_FIELDS)
+        if has_balances:
+            sites = refs_in_scope(sample, "site_refs")
+            report["balances"] = reconcile_section(sample.get("balances"), "balances", sites,
+                                                   parse=accounting_balance, load=backend_balances,
+                                                   keys=("site_id",), fields=SNAPSHOT_FIELDS,
+                                                   expected=((str(site),) for site in sites))
         self.stdout.write(json.dumps(report, indent=2))
