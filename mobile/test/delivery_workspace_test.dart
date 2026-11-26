@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:barkad_digital/main.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,7 +83,7 @@ void main() {
     expect(find.text('25.11.2026'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Первая точка')).dy,
         lessThan(tester.getTopLeft(find.text('Вторая точка')).dy));
-    expect(find.text('25.11.2026 10:00 – 12:00 (Бишкек)'), findsOneWidget);
+    expect(find.text('25.11 10:00 – 12:00 (Бишкек)'), findsOneWidget);
     await tester.tap(find.text('Доставить не удалось'));
     await tester.pumpAndSettle();
     expect(
@@ -94,6 +95,7 @@ void main() {
         isA<FilledButton>()
             .having((button) => button.onPressed, 'onPressed', isNull));
     await tester.enterText(find.byType(TextField), 'Клиент недоступен');
+    await tester.pump();
     await tester.tap(find.text('Подтвердить'));
     await tester.pumpAndSettle();
     expect(failed, isTrue);

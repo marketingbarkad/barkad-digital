@@ -188,6 +188,7 @@ def delivery_payment(order):
 
 def delivery_view(delivery):
     order = delivery.order
+    window = order_tracking.delivery_window(order.pricing)
     return {
         "id": str(delivery.pk), "order_id": str(delivery.order_id), "status": delivery.status,
         "version": delivery.version, "address": order.address, "contact": order.contact,
@@ -199,6 +200,10 @@ def delivery_view(delivery):
         "position": delivery.position,
         "attempt": delivery.attempt,
         "plan_name": delivery.plan.name if delivery.plan_id else None,
+        "plan_day": delivery.plan.day.isoformat() if delivery.plan_id else None,
+        "site_name": order.site.name if order.site_id else None,
+        "delivery_window": {"name": window["name"], "starts_at": window["starts_at"].isoformat(),
+                            "ends_at": window["ends_at"].isoformat()} if window else None,
         "lines": list(order.lines.order_by("sku").values("sku", "name", "quantity", "unit")),
     }
 

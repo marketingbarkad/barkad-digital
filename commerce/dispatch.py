@@ -24,7 +24,7 @@ def plan_view(plan, *, include_stops=True):
                 "vehicle": plan.vehicle, "channel": plan.channel, "capacity": plan.capacity,
                 "assignee_id": plan.assignee_id, "version": plan.version}
     if include_stops:
-        response["stops"] = [delivery_view(row) for row in plan.stops.select_related("order", "plan").order_by("position")]
+        response["stops"] = [delivery_view(row) for row in plan.stops.select_related("order__site", "order__retailreceipt", "plan").order_by("position")]
     return response
 
 
