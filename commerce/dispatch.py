@@ -68,10 +68,11 @@ def create(user, data):
         name=text_field(data, "name", 160), day=day, shift=text_field(data, "shift", 80),
         vehicle=text_field(data, "vehicle", 80), capacity=capacity, channel=channel, assignee=assignee,
     )
-    Delivery.objects.bulk_create([Delivery(order_id=order_id, assignee=assignee, plan=plan, position=index)
-                                  for index, order_id in enumerate(ids, 1)])
-    for order_id in ids:
-        audit(orders[order_id], user, "delivery_plan_assign", "", "assigned", str(plan.pk))
+    stops = [Delivery(order=orders[order_id], assignee=assignee, plan=plan, position=index)
+             for index, order_id in enumerate(ids, 1)]
+    Delivery.objects.bulk_create(stops)
+    for stop in stops:
+        audit(stop.order, user, "delivery_plan_assign", "", "assigned", str(plan.pk), delivery=stop)
     return plan_view(plan), 201
 
 
@@ -95,7 +96,7 @@ def change(user, plan_id, data, *, reassign=False):
         for row in stops:
             row.assignee = target
             row.version += 1
-            audit(row.order, user, "delivery_plan_reassign", previous, str(target.pk), reason)
+            audit(row.order, user, "delivery_plan_reassign", previous, str(target.pk), reason, delivery=row)
         Delivery.objects.bulk_update(stops, ["assignee", "version"])
     else:
         ids = order_ids(data)
@@ -105,7 +106,7 @@ def change(user, plan_id, data, *, reassign=False):
         Delivery.objects.filter(plan=plan).update(position=None)
         for index, order_id in enumerate(ids, 1):
             row = lookup[order_id]
-            audit(row.order, user, "delivery_plan_reorder", str(row.position), str(index), reason)
+            audit(row.order, user, "delivery_plan_reorder", str(row.position), str(index), reason, delivery=row)
             row.position = index
         Delivery.objects.bulk_update(stops, ["position"])
     plan.version += 1

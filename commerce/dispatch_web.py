@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import dispatch, fulfillment
+from . import dispatch, dispatch_history, fulfillment
 from .access import staff_role
 from .api import listing
 from .contracts import Problem, bad_input, identity, missing
@@ -21,7 +21,7 @@ from .registry_web import register_page, status_metrics
 @login_required
 @require_http_methods(["GET", "POST"])
 def plans(request):
-    rows, selected, employees, candidates = [], None, [], []
+    rows, selected, employees, candidates, history = [], None, [], [], None
     error, status = "", 200
     try:
         fulfillment.require_role(request.user, "logist")
@@ -46,7 +46,9 @@ def plans(request):
             return redirect(reverse("delivery_plan_office") + "?plan=" + result["id"])
         rows = dispatch.visible_plans(request.user).select_related("assignee")[:60]
         if plan_id:
-            selected = dispatch.plan_detail(request.user, identity(plan_id))
+            plan_id = identity(plan_id)
+            selected = dispatch.plan_detail(request.user, plan_id)
+            history = dispatch_history.timeline(request.user, plan_id, request.GET.get("history_page"))
             selected["sequence"] = "\n".join(row["order_id"] for row in selected["stops"])
         candidates = Order.objects.filter(status="confirmed", delivery_attempts__isnull=True).order_by("-created_at", "pk")[:60]
         employees = get_user_model().objects.filter(
@@ -56,7 +58,7 @@ def plans(request):
         error, status = str(problem), problem.status
     return render(request, "commerce/dispatch_plans.html", {
         "rows": rows, "selected": selected, "employees": employees, "candidates": candidates, "error": error,
-        "can_view": status != 403, "today": timezone.localdate().isoformat(),
+        "can_view": status != 403, "today": timezone.localdate().isoformat(), "history": history,
     }, status=status)
 
 

@@ -11,6 +11,7 @@
   {% if selected %}
   <section class="work-item operations-panel">
     <h2>{{ selected.name }}</h2>
+    <p><a href="#route-history">К истории изменений</a></p>
     <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>
     <ol>{% for row in selected.stops %}<li>{{ row.address }} · {{ row.status }} · {{ row.order_id }}</li>{% endfor %}</ol>
     <form method="post">
@@ -28,6 +29,7 @@
       <button name="action" value="reassign">Переназначить маршрут</button>
     </form>
   </section>
+  {% include "commerce/dispatch_history.html" %}
   {% endif %}
   <div class="operations-layout">
     <form method="post" class="work-item operations-panel">

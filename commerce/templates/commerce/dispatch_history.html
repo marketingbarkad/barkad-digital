@@ -1,0 +1,26 @@
+<section class="work-item operations-panel" id="route-history" tabindex="-1" aria-labelledby="route-history-title">
+  <h2 id="route-history-title">История изменений маршрута</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="События по точкам маршрута">
+    <table>
+      <thead><tr><th scope="col">Время (Бишкек)</th><th scope="col">Событие</th><th scope="col">Заказ</th><th scope="col">Автор</th><th scope="col">Изменение</th><th scope="col">Причина</th></tr></thead>
+      <tbody>
+        {% for event in history %}
+        <tr>
+          <td><time datetime="{{ event.happened_at|date:'c' }}">{{ event.happened_at|date:"d.m.Y H:i:s" }}</time></td>
+          <th scope="row">{{ event.label }}</th>
+          <td class="operations-id">{{ event.order_id }}</td>
+          <td>{{ event.actor.get_username|default:"Система" }}</td>
+          <td>{% if event.action == 'delivery_plan_assign' %}—{% else %}{{ event.previous }} → {{ event.current }}{% endif %}</td>
+          <td>{% if event.action == 'delivery_plan_assign' %}—{% else %}{{ event.reason|default:"—" }}{% endif %}</td>
+        </tr>
+        {% empty %}<tr><td colspan="6">История этого маршрута пока пуста.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if history.has_other_pages %}
+  <nav class="office-shortcuts" aria-label="Страницы истории маршрута">
+    {% if history.has_previous %}<a href="?plan={{ selected.id }}&amp;history_page={{ history.previous_page_number }}#route-history" rel="prev">Предыдущая страница</a>{% endif %}
+    {% if history.has_next %}<a href="?plan={{ selected.id }}&amp;history_page={{ history.next_page_number }}#route-history" rel="next">Следующая страница</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
