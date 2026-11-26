@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,19 +10,23 @@ from django.core.management import CommandError, call_command
 from django.test import TestCase
 
 from commerce.models import (
-    AccountingDocument, Company, DemoRefundReceipt, GoPayPayment, Order, RefundCase, Site,
+    AccountingDocument, AccountSnapshot, Company, DemoRefundReceipt, GoPayPayment, Order, RefundCase, Site,
 )
 
 
-def run_report(refs, rows, **overrides):
+def verify_sample(data):
     with TemporaryDirectory() as folder:
         path = Path(folder) / "sample.json"
-        path.write_text(json.dumps({"currency": "KGS", "as_of": "2026-11-25T12:00:00+06:00",
-                                    "order_refs": [str(ref) for ref in refs], "payments": rows} | overrides),
-                        encoding="utf-8")
+        path.write_text(json.dumps(data), encoding="utf-8")
         output = StringIO()
         call_command("verify_payment_reconciliation", str(path), stdout=output)
     return json.loads(output.getvalue())
+
+
+def run_report(refs, rows, **overrides):
+    return verify_sample({"currency": "KGS", "as_of": "2026-11-25T12:00:00+06:00",
+                          "order_refs": [str(ref) for ref in refs], "payments": rows} | overrides)
+
 
 class PaymentReconciliationTests(TestCase):
     @classmethod
@@ -137,3 +142,63 @@ class RefundAndDocumentReconciliationTests(TestCase):
             run_report([self.order.pk], [], refunds=[self.external_refund | {"order_ref": str(uuid4())}])
         with self.assertRaisesMessage(CommandError, "documents[0].version"):
             run_report([self.order.pk], [], documents=[self.external_document | {"version": True}])
+
+
+class BalanceReconciliationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        company = Company.objects.create(name="Учебная оптовая сеть")
+        cls.first = Site.objects.create(company=company, name="Центр")
+        cls.second = Site.objects.create(company=company, name="Север")
+        cls.third = Site.objects.create(company=company, name="Юг")
+        cls.fourth = Site.objects.create(company=company, name="Запад")
+        cls.as_of = datetime(2026, 11, 25, 6, 0, tzinfo=timezone.utc)
+        cls.amounts = {"debt_minor": 25000, "overdue_minor": 7000,
+                       "credit_limit_minor": 40000, "available_credit_minor": 15000}
+        AccountSnapshot.objects.create(site=cls.first, version=1, as_of=cls.as_of,
+                                       amounts=cls.amounts | {"debt_minor": 26000})
+        AccountSnapshot.objects.create(site=cls.first, version=2, as_of=cls.as_of, amounts=cls.amounts)
+        AccountSnapshot.objects.create(site=cls.second, version=1, as_of=cls.as_of,
+                                       amounts={"debt_minor": 0, "overdue_minor": 0})
+
+    def row(self, site, **overrides):
+        return {"site_id": str(site.pk), "version": 2, "as_of": "2026-11-25T12:00:00+06:00"} | self.amounts | overrides
+
+    def report(self, sites, rows):
+        return verify_sample({"currency": "KGS", "as_of": "2026-11-25T13:00:00+06:00",
+                              "site_refs": [str(site.pk) for site in sites], "balances": rows})
+
+    def test_compares_latest_snapshot_and_rechecks_without_changes(self):
+        before = list(AccountSnapshot.objects.order_by("pk").values())
+        report = self.report([self.first], [self.row(self.first, debt_minor=24000, credit_limit_minor=None)])
+        result, = report["balances"]
+        self.assertEqual(result["result"], "mismatch")
+        self.assertEqual(result["differences"], ["debt_minor", "credit_limit_minor"])
+        self.assertEqual(result["backend"]["version"], 2)
+        self.assertEqual(result["accounting"][0]["debt_minor"], 24000)
+        corrected = self.report([self.first], [self.row(self.first)])
+        self.assertEqual(corrected["balances"][0]["result"], "matched")
+        self.assertEqual(list(AccountSnapshot.objects.order_by("pk").values()), before)
+
+    def test_zero_missing_snapshots_and_duplicates_remain_distinct(self):
+        report = self.report([self.first, self.second, self.third, self.fourth], [
+            self.row(self.first), self.row(self.first), self.row(self.third),
+        ])
+        rows = {row["site_id"]: row for row in report["balances"]}
+        self.assertEqual(rows[str(self.first.pk)]["result"], "ambiguous")
+        self.assertEqual(rows[str(self.second.pk)]["result"], "missing_accounting")
+        self.assertEqual(rows[str(self.second.pk)]["backend"]["debt_minor"], 0)
+        self.assertEqual(rows[str(self.third.pk)]["result"], "missing_backend")
+        self.assertEqual(rows[str(self.fourth.pk)]["result"], "missing_both")
+        self.assertIsNone(rows[str(self.fourth.pk)]["backend"])
+
+    def test_combined_report_and_invalid_balance_values(self):
+        ref = uuid4()
+        combined = run_report([ref], [], site_refs=[str(self.first.pk)], balances=[self.row(self.first)])
+        self.assertEqual(combined["items"][0]["result"], "missing_both")
+        self.assertEqual(combined["balances"][0]["result"], "matched")
+        for row, error in ((self.row(self.second), "вне списка site_refs"),
+                           (self.row(self.first, overdue_minor=26000), "overdue_minor"),
+                           (self.row(self.first, as_of="2026-11-25T12:00:00"), "as_of")):
+            with self.subTest(row=row), self.assertRaisesMessage(CommandError, error):
+                self.report([self.first], [row])
