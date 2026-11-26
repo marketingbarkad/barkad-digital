@@ -231,6 +231,7 @@ class Delivery(Identified):
     created_at = models.DateTimeField(auto_now_add=True)
     actual_lines = models.JSONField(default=dict, blank=True)
     reviewed_content_hash = models.CharField(max_length=64, blank=True, default="")
+    acceptance = models.JSONField(default=dict, blank=True)
     plan = models.ForeignKey(DeliveryPlan, related_name="stops", null=True, blank=True, on_delete=models.PROTECT)
     position = models.PositiveIntegerField(null=True, blank=True)
     attempt = models.PositiveIntegerField(default=1)

@@ -56,6 +56,8 @@ void main() {
     await tester.enterText(
         find.widgetWithText(TextField, 'Причина возврата · Манты'),
         'Повреждена упаковка');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(result, {

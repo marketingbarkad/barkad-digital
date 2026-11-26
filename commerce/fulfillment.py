@@ -80,6 +80,22 @@ def confirmed_quantities(order, data):
     return actual
 
 
+def partial_acceptance(data, accepted, shipped):
+    details = data.get("acceptance")
+    if not isinstance(details, dict):
+        raise bad_input("acceptance")
+    recipient = text_field(details, "recipient", 120)
+    reasons = details.get("line_reasons")
+    return_due = {sku: quantity - accepted[sku] for sku, quantity in shipped.items()}
+    if not isinstance(reasons, dict) or reasons.keys() != {sku for sku in return_due if return_due[sku]}:
+        raise bad_input("line_reasons")
+    return {"recipient": recipient, "lines": [
+        {"sku": sku, "shipped": shipped[sku], "accepted": accepted[sku], "return_due": return_due[sku],
+         "reason": text_field(reasons, sku, 300) if return_due[sku] else ""}
+        for sku in sorted(shipped)
+    ]}
+
+
 def picking_view(task):
     return {"id": str(task.pk), "order_id": str(task.order_id), "status": task.status,
             "status_label": PICKING_LABELS[task.status], "version": task.version, "actual_lines": task.actual_lines,
@@ -196,6 +212,7 @@ def delivery_view(delivery):
         "actions": [action for action in DELIVERY_ACTIONS.get(delivery.status, ())
                     if action != "partial" or order.site_id],
         "actual_lines": delivery.actual_lines,
+        **({"acceptance": delivery.acceptance} if delivery.acceptance else {}),
         "plan_id": str(delivery.plan_id) if delivery.plan_id else None,
         "position": delivery.position,
         "attempt": delivery.attempt,
@@ -287,9 +304,12 @@ def delivery_action(user, delivery_id, data, key=None):
     if action in {"deliver", "partial"} and order.site_id and delivery.plan_id:
         delivery_review.require_current(delivery, order)
     if action == "partial":
-        delivery.actual_lines = confirmed_quantities(order, data)
-        if not any(delivery.actual_lines.values()):
+        accepted, shipped = counted_quantities(order, data)
+        if accepted == shipped or not any(accepted.values()):
             raise bad_input("actual_lines")
+        delivery.actual_lines = accepted
+        if delivery.plan_id:
+            delivery.acceptance = partial_acceptance(data, accepted, shipped)
     if action == "collect":
         task = Picking.objects.select_for_update().filter(order=order, status="ready").first()
         if task is None:
@@ -301,7 +321,7 @@ def delivery_action(user, delivery_id, data, key=None):
     previous = delivery.status
     delivery.status = DELIVERY_STATES[action]
     delivery.version += 1
-    delivery.save(update_fields=("status", "version", "actual_lines"))
+    delivery.save(update_fields=("status", "version", "actual_lines", "acceptance"))
     audit(order, user, "delivery_" + action, previous, delivery.status, reason, delivery=delivery)
     if action in {"fail", "partial"}:
         shipped = dict(order.lines.values_list("sku", "quantity"))

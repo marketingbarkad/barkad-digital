@@ -9,6 +9,16 @@
   <section class="work-item">
     <h2>Возврат по заказу {{ row.delivery.order_id }} · попытка {{ row.delivery.attempt }}</h2>
     <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision }}{% endif %}</p>
+    {% if row.delivery.acceptance %}
+    <p>Получатель {{ row.delivery.acceptance.recipient }}</p>
+    <table>
+      <caption>Частичная приёмка на точке</caption>
+      <thead><tr><th scope="col">Артикул</th><th scope="col">Отгружено</th><th scope="col">Принято на точке</th><th scope="col">К возврату</th><th scope="col">Причина</th></tr></thead>
+      <tbody>{% for line in row.delivery.acceptance.lines %}
+      <tr><th scope="row">{{ line.sku }}</th><td>{{ line.shipped }}</td><td>{{ line.accepted }}</td><td>{{ line.return_due }}</td><td>{{ line.reason }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% endif %}
     {% if row.received_at %}<p>Принято {{ row.received_at|date:"d.m.Y H:i" }} · {% for sku, qty in row.actual_lines.items %}{{ sku }} × {{ qty }} {% endfor %}</p>{% endif %}
     {% if role == 'warehouse' and row.status == 'expected' %}
     <form method="post">

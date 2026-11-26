@@ -45,6 +45,7 @@ def return_view(row):
     return {"id": str(row.pk), "order_id": str(row.delivery.order_id), "delivery_id": str(row.delivery_id),
             "status": row.status, "version": row.version, "expected_lines": row.expected_lines,
             "actual_lines": row.actual_lines, "decision": row.decision,
+            **({"acceptance": row.delivery.acceptance} if row.delivery.acceptance else {}),
             "received_at": row.received_at.isoformat() if row.received_at else None,
             "assessed_at": row.assessed_at.isoformat() if row.assessed_at else None}
 

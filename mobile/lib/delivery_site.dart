@@ -162,6 +162,20 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
                         for (final document
                             in (stop['documents'] as List).cast<Json>())
                           documentTile(stop['id'] as String, document),
+                        if (stop['acceptance'] case final Json acceptance) ...[
+                          const Divider(),
+                          Text('Приёмка на точке',
+                              style: theme.textTheme.titleSmall),
+                          Text('Получатель ${acceptance['recipient']}'),
+                          for (final line in (acceptance['lines'] as List)
+                              .cast<Json>()) ...[
+                            Text(
+                                '${line['sku']} · принято ${line['accepted']} из ${line['shipped']}'),
+                            if ((line['return_due'] as int) > 0)
+                              Text(
+                                  "К возврату ${line['return_due']} · ${line['reason']}"),
+                          ],
+                        ],
                         if (stop['review'] case final Json review) ...[
                           const SizedBox(height: 12),
                           if (review['required'] == true) ...[

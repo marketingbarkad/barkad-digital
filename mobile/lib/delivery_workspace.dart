@@ -52,6 +52,9 @@ class _DeliveryListState extends State<DeliveryList> {
           builder: (context) => DeliveryConfirmation(
             action: action,
             address: item['address'] as String,
+            plannedAcceptance: action == 'partial' &&
+                !widget.showCourierReport &&
+                item['plan_id'] != null,
             lines: action == 'partial'
                 ? (item['lines'] as List).cast<Json>()
                 : const [],
@@ -479,12 +482,14 @@ class DeliveryConfirmation extends StatefulWidget {
   final String action;
   final String address;
   final List<Json> lines;
+  final bool plannedAcceptance;
 
   const DeliveryConfirmation(
       {super.key,
       required this.action,
       required this.address,
-      required this.lines});
+      required this.lines,
+      this.plannedAcceptance = false});
 
   @override
   State<DeliveryConfirmation> createState() => _DeliveryConfirmationState();
@@ -492,6 +497,8 @@ class DeliveryConfirmation extends StatefulWidget {
 
 class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
   String reason = '';
+  String recipient = '';
+  final returnReasons = <String, String>{};
   late final quantities = {
     for (final row in widget.lines)
       row['sku'] as String: row['quantity'] as int,
@@ -504,7 +511,16 @@ class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
       'partial' => 'Фактически принято',
       _ => 'Кто принял заказ?',
     };
-    final valid = reason.isNotEmpty &&
+    final returned = widget.lines.where((row) {
+      final actual = quantities[row['sku']]!;
+      return actual >= 0 && actual < (row['quantity'] as int);
+    });
+    final evidenceReady = widget.plannedAcceptance
+        ? recipient.isNotEmpty &&
+            returned
+                .every((row) => returnReasons[row['sku']]?.isNotEmpty == true)
+        : reason.isNotEmpty;
+    final valid = evidenceReady &&
         (widget.lines.isEmpty ||
             (quantities.values.any((quantity) => quantity > 0) &&
                 widget.lines.every((row) =>
@@ -533,13 +549,32 @@ class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
                 quantities[row['sku'] as String] = int.tryParse(value) ?? -1;
               }),
             ),
-          TextField(
-            decoration: InputDecoration(
-                labelText:
-                    widget.action == 'deliver' ? 'Получатель' : 'Причина'),
-            onChanged: (value) => setState(() => reason = value.trim()),
-            maxLength: 400,
-          ),
+          if (widget.plannedAcceptance) ...[
+            TextField(
+              key: const ValueKey('acceptance-recipient'),
+              decoration: const InputDecoration(labelText: 'Получатель'),
+              onChanged: (value) => setState(() => recipient = value.trim()),
+              maxLength: 120,
+            ),
+            for (final row in returned)
+              TextFormField(
+                key: ValueKey('return-reason-${row['sku']}'),
+                initialValue: returnReasons[row['sku']],
+                decoration: InputDecoration(
+                    labelText: 'Причина возврата · ${row['name']}'),
+                onChanged: (value) => setState(() {
+                  returnReasons[row['sku'] as String] = value.trim();
+                }),
+                maxLength: 300,
+              ),
+          ] else
+            TextField(
+              decoration: InputDecoration(
+                  labelText:
+                      widget.action == 'deliver' ? 'Получатель' : 'Причина'),
+              onChanged: (value) => setState(() => reason = value.trim()),
+              maxLength: 400,
+            ),
         ],
       ),
       actions: [
@@ -550,7 +585,17 @@ class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
             onPressed: !valid
                 ? null
                 : () => Navigator.pop(context, {
-                      'reason': reason,
+                      'reason': widget.plannedAcceptance
+                          ? 'Частичная приёмка'
+                          : reason,
+                      if (widget.plannedAcceptance)
+                        'acceptance': {
+                          'recipient': recipient,
+                          'line_reasons': {
+                            for (final row in returned)
+                              row['sku'] as String: returnReasons[row['sku']]!,
+                          },
+                        },
                       if (widget.lines.isNotEmpty)
                         'actual_lines': [
                           for (final entry in quantities.entries)
