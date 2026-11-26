@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from commerce.models import Audit, Company, Delivery, Order, OrderLine, Outbox, Picking, Product, RetailReceipt, Site, StaffProfile
+from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Outbox, Picking, Product, RetailReceipt, Site, StaffProfile
 
 
 API = "/api/v1"
@@ -160,6 +160,26 @@ class DispatchTests(TestCase):
         feed = self.client.get(API + "/notifications")
         self.assertEqual(feed.status_code, 200, feed.content)
         self.assertEqual(feed.json()["items"], [])
+
+    def test_partner_sees_confirmed_cancellation_and_expediter_gets_the_notice(self):
+        order = self.order("partner-cancel", partner=True)
+        Membership.objects.create(user=self.buyer, site=order.site)
+        self.client.force_login(self.logist)
+        route = self.post("/delivery-plans", self.plan_payload(order) | {"channel": "b2b",
+                          "assignee_id": self.expediter.pk}).json()
+        row = order.cancellations.create(user=self.buyer, reason="Отмена", idempotency_key="partner-cancel",
+                                         status="external_pending")
+        self.client.force_login(self.manager)
+        result = self.client.post("/office/support/", {"id": str(row.pk), "flow": "cancellation", "version": 1,
+                                  "action": "confirm_external", "reason": "Отмена отражена в учёте"})
+        self.assertRedirects(result, "/office/support/")
+        self.client.force_login(self.expediter)
+        self.assertEqual(self.client.get(API + f"/delivery-plans/{route['id']}").json()["stops"], [])
+        self.assertEqual(self.client.get(API + "/notifications").json()["items"][0]["order_id"], str(order.pk))
+        self.client.force_login(self.buyer)
+        page = self.client.get(f"/business/account/orders/{order.pk}/")
+        self.assertContains(page, "Отмена подтверждена")
+        self.assertNotContains(page, "Отклонён")
 
     def test_assigned_route_includes_saved_window_and_partner_point(self):
         wholesale = self.order("route-point", partner=True)
