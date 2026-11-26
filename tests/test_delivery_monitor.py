@@ -56,3 +56,17 @@ class DeliveryMonitorTests(TestCase):
         self.assertEqual([row["id"] for row in filtered], [str(late.pk)])
         self.assertContains(self.client.get("/office/deliveries/"), "Просрочено")
         self.assertContains(self.client.get("/office/"), "/office/deliveries/")
+
+        office = "/office/deliveries/"
+        result = self.client.get(office, {"channel": "b2c", "status": "assigned", "limit": 1})
+        self.assertContains(result, 'aria-label="Реестр доставок"')
+        self.assertContains(result, late.order_id)
+        self.assertNotContains(result, on_time.order_id)
+        self.assertNotContains(result, "Скрытый адрес")
+        self.assertEqual({card["code"]: card["count"] for card in result.context["metrics"]},
+                         {"assigned": 1, "collected": 1, "in_transit": 0,
+                          "delivered": 1, "partial": 0, "failed": 0})
+        self.assertContains(result, 'channel=b2c&amp;limit=1&amp;status=delivered')
+        self.client.force_login(actors["courier"])
+        result = self.client.get(office)
+        self.assertNotContains(result, 'aria-label="Реестр доставок"', status_code=403)
