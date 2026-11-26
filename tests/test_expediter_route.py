@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from commerce.models import (AccountingDocument, Company, Delivery, Order, OrderLine, Product, Site, StaffProfile)
+from commerce.models import (AccountingDocument, Company, Delivery, Order, OrderLine, Product, Site, StaffProfile, WarehouseReturn)
 
 
 API = "/api/v1"
@@ -17,7 +17,8 @@ class ExpediterRouteTests(TestCase):
         users = get_user_model().objects
         cls.staff = {}
         for name, role in (("logist", "logist"), ("driver", "expediter"),
-                           ("other", "expediter"), ("courier", "courier")):
+                           ("other", "expediter"), ("courier", "courier"),
+                           ("warehouse", "warehouse"), ("quality", "quality")):
             actor = users.create_user(name)
             StaffProfile.objects.create(user=actor, role=role)
             cls.staff[name] = actor
@@ -173,3 +174,44 @@ class ExpediterRouteTests(TestCase):
         self.assertEqual((event.previous, event.current, event.reason), ("required", "confirmed", current["fingerprint"]))
         self.assertTrue(self.client.get(self.point).json()["stops"][1]["review"]["required"])
         self.assertEqual(self.post(path + "/actions", handover).json()["status"], "delivered")
+
+
+    def test_partial_acceptance_preserves_recipient_and_discrepancies_through_warehouse_review(self):
+        Delivery.objects.filter(pk=self.stop).update(status="in_transit")
+        self.login("driver")
+        base = f"{API}/deliveries/{self.stop}"
+        review = self.client.get(self.point).json()["stops"][0]["review"]
+        self.assertEqual(self.post(base + "/review", {"fingerprint": review["fingerprint"]}).status_code, 200)
+        request = {"action": "partial", "version": 1, "reason": "Частичная приёмка",
+                   "actual_lines": [{"sku": "M", "quantity": 1}]}
+        self.assertEqual(self.post(base + "/actions", request).status_code, 400)
+        request["acceptance"] = {"recipient": "Айгуль Т.", "line_reasons": {"M": "Повреждена упаковка"}}
+        invalid = request | {"actual_lines": [{"sku": "M", "quantity": 3}]}
+        self.assertEqual(self.post(base + "/actions", invalid).status_code, 400)
+        action = self.client.post(base + "/actions", request, content_type="application/json",
+                                  headers={"Idempotency-Key": "training-acceptance"})
+        self.assertEqual(action.status_code, 200, action.content)
+        snapshot = action.json()["acceptance"]
+        self.assertEqual(snapshot["recipient"], "Айгуль Т.")
+        self.assertEqual(snapshot["lines"], [{"sku": "M", "shipped": 2, "accepted": 1, "return_due": 1,
+                                               "reason": "Повреждена упаковка"}])
+        replay = self.client.post(base + "/actions", request, content_type="application/json",
+                                  headers={"Idempotency-Key": "training-acceptance"})
+        self.assertEqual(replay.json()["acceptance"], snapshot)
+        self.assertEqual(self.first.lines.get().quantity, 2)
+        self.assertEqual(self.client.get(self.point).json()["stops"][0]["acceptance"], snapshot)
+        task = WarehouseReturn.objects.get(delivery_id=self.stop)
+        self.login("warehouse")
+        office = self.client.get("/office/returns/")
+        self.assertContains(office, "Айгуль Т.")
+        self.assertContains(office, "Повреждена упаковка")
+        path = f"{API}/warehouse-returns/{task.pk}"
+        received = self.post(path + "/receive", {"version": 1, "actual_lines": [{"sku": "M", "quantity": 1}]})
+        self.assertEqual(received.status_code, 200, received.content)
+        self.assertEqual(received.json()["acceptance"], snapshot)
+        self.login("quality")
+        assessed = self.post(path + "/quality", {"version": 2, "decision": "accounting_review", "reason": "Сверить"})
+        self.assertEqual(assessed.status_code, 200, assessed.content)
+        self.assertEqual(assessed.json()["acceptance"], snapshot)
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.total_minor, 10000)

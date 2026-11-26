@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:barkad_digital/delivery_workspace.dart';
 import 'package:barkad_digital/main.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -8,6 +9,68 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond;
 
 void main() {
+  testWidgets(
+      'planned partial handover records recipient and a reason per returned line',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Object? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      return TextButton(
+        onPressed: () async {
+          result = await showDialog<Object>(
+              context: context,
+              builder: (_) => const DeliveryConfirmation(
+                      action: 'partial',
+                      address: 'Бишкек',
+                      plannedAcceptance: true,
+                      lines: [
+                        {
+                          'sku': 'M',
+                          'name': 'Манты',
+                          'quantity': 2,
+                          'unit': 'уп'
+                        },
+                        {
+                          'sku': 'P',
+                          'name': 'Пельмени',
+                          'quantity': 2,
+                          'unit': 'уп'
+                        },
+                      ]));
+        },
+        child: const Text('Открыть'),
+      );
+    })));
+    await tester.tap(find.text('Открыть'));
+    await tester.pumpAndSettle();
+    final submit = find.widgetWithText(FilledButton, 'Подтвердить');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Манты (до 2 уп)'), '1');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Получатель'), 'Айгуль Т.');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    expect(find.text('Причина возврата · Пельмени'), findsNothing);
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Причина возврата · Манты'),
+        'Повреждена упаковка');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(result, {
+      'reason': 'Частичная приёмка',
+      'actual_lines': [
+        {'sku': 'M', 'quantity': 1},
+        {'sku': 'P', 'quantity': 2}
+      ],
+      'acceptance': {
+        'recipient': 'Айгуль Т.',
+        'line_reasons': {'M': 'Повреждена упаковка'}
+      },
+    });
+  });
+
   for (final role in ['courier', 'expediter']) {
     testWidgets('$role reads a route cancellation and returns to fresh stops',
         (tester) async {
