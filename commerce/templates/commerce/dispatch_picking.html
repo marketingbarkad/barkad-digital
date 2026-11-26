@@ -58,9 +58,24 @@
       {% if row.order.site %}<p>{{ row.order.site.name }}</p>{% endif %}
       <h3>Товары в заказе</h3>
       <ul class="operations-lines">{% for item in row.items %}<li><span>{{ item.name }}</span><strong>{{ item.quantity }} {{ item.unit }}</strong></li>{% empty %}<li>В заказе нет строк.</li>{% endfor %}</ul>
+      {% if row.check_history %}
+      <h3>Последние проверки</h3>
+      <ul class="operations-lines">
+        {% for entry in row.check_history %}<li><div>
+          <strong>{% if entry.audit.action == 'picking_quality' %}Контроль качества{% else %}Комплектация{% endif %}</strong>
+          <p>{{ entry.audit.happened_at|date:"d.m.Y H:i" }} · {{ entry.audit.actor.get_username }}</p>
+          {% if entry.audit.reason %}<p>{{ entry.audit.reason }}</p>{% endif %}
+          {% for label, passed in entry.check_items %}<div>{{ label }} · {% if passed %}Да{% else %}Нет{% endif %}</div>{% endfor %}
+          {% for sku, quantity in entry.actual_lines.items %}<div>{{ sku }} · {{ quantity }}</div>{% endfor %}
+        </div></li>{% endfor %}
+      </ul>
+      {% endif %}
       {% if role == 'quality' %}
       <form method="post">
         {% csrf_token %}<input type="hidden" name="id" value="{{ row.order_id }}"><input type="hidden" name="version" value="{{ row.version }}">
+        <fieldset><legend>Проверка перед отгрузкой</legend>
+          {% for field, label in quality_checks.items %}<label class="check"><input type="checkbox" name="{{ field }}"> {{ label }}</label>{% endfor %}
+        </fieldset>
         <label>Решение <select name="decision"><option value="accept">Принять сборку</option><option value="reject">Вернуть на пересборку</option></select></label>
         <label>Заключение <input name="reason" maxlength="400" required></label>
         <button name="action" value="inspect">Сохранить</button>
@@ -90,8 +105,15 @@
             <label>{{ item.name }} · заказано {{ item.quantity }} {{ item.unit }}
               <input type="number" name="quantity" min="0" max="{{ item.quantity }}" required></label>
           {% endfor %}
-          <label>Причина расхождения <input name="reason" maxlength="400"></label>
-          <button name="action" value="submit">Подтвердить фактическое количество</button>
+          <fieldset><legend>Упаковка и маркировка</legend>
+            {% for field, label in packaging_checks.items %}
+            <label>{{ label }} <select name="{{ field }}" required>
+              <option value="">Выберите результат</option><option value="yes">Да</option><option value="no">Нет</option>
+            </select></label>
+            {% endfor %}
+          </fieldset>
+          <label>Причина недостачи или повреждения <input name="reason" maxlength="400"></label>
+          <button name="action" value="submit">Сохранить результат сборки</button>
         {% elif row.status == 'discrepancy' and row.assignee_id == request.user.pk or row.status == 'discrepancy' and not row.assignee_id %}
           <label>Основание для повторной сборки <input name="reason" maxlength="400" required></label>
           <button name="action" value="reopen">Открыть пересборку</button>

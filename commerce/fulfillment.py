@@ -13,7 +13,7 @@ from . import delivery_review, order_tracking, retail_rewards
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
-from .models import Claim, Delivery, DeliveryActionReceipt, Order, Picking, WarehouseReturn
+from .models import Claim, Delivery, DeliveryActionReceipt, Order, Picking, PickingCheck, WarehouseReturn
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -97,6 +97,26 @@ def partial_acceptance(data, accepted, shipped):
          "reason": text_field(reasons, sku, 300) if return_due[sku] else ""}
         for sku in sorted(shipped)
     ]}
+
+
+PACKAGING_CHECKS = {"packaging_intact": "Упаковка целая", "label_readable": "Маркировка читаема"}
+QUALITY_CHECKS = {**PACKAGING_CHECKS, "items_match": "Товар соответствует заказу",
+                  "quantity_verified": "Количество проверено"}
+
+
+def picking_check_values(data, field, labels):
+    checks = data.get(field)
+    if not isinstance(checks, dict) or checks.keys() != labels.keys():
+        raise bad_input(field)
+    if any(type(value) is not bool for value in checks.values()):
+        raise bad_input(field)
+    return checks
+
+
+def record_picking_check(task, actor, action, previous, reason, checks=None):
+    event = audit(task.order, actor, action, previous, task.status, reason)
+    if checks is not None:
+        PickingCheck.objects.create(task=task, audit=event, checks=checks, actual_lines=task.actual_lines)
 
 
 def picking_view(task):
@@ -193,17 +213,20 @@ def picking_action(user, order_id, data):
     if status is None:
         raise conflict("Действие недоступно для текущего состояния сборки.")
     reason = ""
-    if action == "ready" and (task.assignee_id or task.quality_required):
-        raise conflict("Сначала подтвердите количество по всем строкам.")
+    checks = None
+    if action == "ready":
+        raise conflict("Сначала подтвердите количество, упаковку и маркировку.")
     if action == "discrepancy":
         task.actual_lines = confirmed_quantities(task.order, data)
+        checks = {}
         reason = text_field(data, "reason", 400)
     if action == "reopen":
         reason = text_field(data, "reason", 400)
     if action == "submit":
         actual, expected = counted_quantities(task.order, data)
         task.actual_lines = actual
-        if actual != expected:
+        checks = picking_check_values(data, "packaging", PACKAGING_CHECKS)
+        if actual != expected or not all(checks.values()):
             status = "discrepancy"
             reason = text_field(data, "reason", 400)
         elif task.quality_required:
@@ -212,7 +235,7 @@ def picking_action(user, order_id, data):
     task.status = status
     task.version += 1
     task.save(update_fields=("status", "version", "actual_lines"))
-    audit(task.order, user, "picking_" + action, previous, status, reason)
+    record_picking_check(task, user, "picking_" + action, previous, reason, checks)
     return picking_view(task)
 
 
@@ -229,10 +252,13 @@ def inspect_picking(user, order_id, data):
     if decision not in {"accept", "reject"}:
         raise bad_input("decision")
     reason = text_field(data, "reason", 400)
+    checks = picking_check_values(data, "inspection", QUALITY_CHECKS)
+    if decision == "accept" and not all(checks.values()):
+        raise bad_input("inspection")
     task.status = "ready" if decision == "accept" else "discrepancy"
     task.version += 1
     task.save(update_fields=("status", "version"))
-    audit(task.order, user, "picking_quality", "quality_pending", task.status, reason)
+    record_picking_check(task, user, "picking_quality", "quality_pending", reason, checks)
     return picking_view(task)
 
 

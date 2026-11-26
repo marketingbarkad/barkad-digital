@@ -167,9 +167,16 @@ class ReleaseTests(TestCase):
         order = result.json()
         self.assertEqual(self.post(order_url, {"version": 1, "action": "confirm"}).json()["code"], "version_conflict")
         self.client.force_login(self.warehouse)
-        for version, action in enumerate(("start", "ready"), start=1):
-            result = self.post(f"/picking-tasks/{order['id']}/actions", {"version": version, "action": action})
-            self.assertEqual(result.status_code, 200, result.content)
+        picking_url = f"/picking-tasks/{order['id']}/actions"
+        started = self.post(picking_url, {"version": 1, "action": "start"})
+        self.assertEqual(started.status_code, 200, started.content)
+        ready = self.post(picking_url, {
+            "version": 2, "action": "submit",
+            "actual_lines": [{"sku": row["sku"], "quantity": row["quantity"]} for row in started.json()["lines"]],
+            "packaging": {"packaging_intact": True, "label_readable": True},
+        })
+        self.assertEqual(ready.status_code, 200, ready.content)
+        self.assertEqual(ready.json()["status"], "ready")
         self.client.force_login(self.logist)
         result = self.post("/routes", {"order_id": order["id"], "assignee_id": self.courier.pk})
         self.assertEqual(result.status_code, 201, result.content)

@@ -66,6 +66,7 @@ class RetailTrackingTests(TestCase):
                 self.post(self.as_role("warehouse"), picking, {"action": "start", "version": 1})
                 self.post(self.as_role("warehouse"), picking, {
                     "action": "submit", "version": 2, "actual_lines": [{"sku": "TRAIN", "quantity": 2}],
+                    "packaging": {"packaging_intact": True, "label_readable": True},
                 })
                 delivery = self.post(self.as_role("logist"), "/routes", {
                     "order_id": order, "assignee_id": self.staff["courier"].pk,

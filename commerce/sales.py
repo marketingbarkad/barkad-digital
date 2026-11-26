@@ -207,8 +207,8 @@ def total(terms):
 
 
 def audit(order, actor, action, previous, current, reason="", *, delivery=None):
-    Audit.objects.create(order=order, actor=actor, action=action, previous=previous, current=current, reason=reason,
-                         delivery=delivery)
+    return Audit.objects.create(order=order, actor=actor, action=action, previous=previous, current=current,
+                                reason=reason, delivery=delivery)
 
 
 def order_view(order):

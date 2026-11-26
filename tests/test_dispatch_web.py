@@ -52,7 +52,7 @@ class DispatchWebTests(TestCase):
         self.assertContains(page, 'channel=b2c&amp;limit=1&amp;offset=1')
         result = self.client.post(path + "?status=working", {
             "id": own.order_id, "version": own.version, "action": "submit",
-            "sku": "VISIBLE-WORK", "quantity": 2,
+            "sku": "VISIBLE-WORK", "quantity": 2, "packaging_intact": "yes", "label_readable": "yes",
         })
         self.assertRedirects(result, path + "?status=working")
         own.refresh_from_db()

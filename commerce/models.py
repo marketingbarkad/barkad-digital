@@ -219,6 +219,13 @@ class Picking(Identified):
         permissions = [("dispatch_picking", "Can assign picking to another employee")]
 
 
+class PickingCheck(models.Model):
+    task = models.ForeignKey(Picking, related_name="checks", on_delete=models.PROTECT)
+    audit = models.OneToOneField("Audit", on_delete=models.PROTECT)
+    checks = models.JSONField(default=dict, blank=True)
+    actual_lines = models.JSONField(default=dict)
+
+
 class DeliveryPlan(Identified):
     name = models.CharField(max_length=160)
     day = models.DateField()

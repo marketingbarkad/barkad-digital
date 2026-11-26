@@ -214,13 +214,17 @@ class DispatchTests(TestCase):
         self.client.force_login(self.warehouse)
         self.assertEqual(self.post(url + "/actions", {"version":2,"action":"start"}).status_code, 200)
         self.assertEqual(self.post(url + "/actions", {"version":3,"action":"ready"}).status_code, 409)
-        pending = self.post(url + "/actions", {"version":3,"action":"submit",
-                                               "actual_lines":[{"sku":"M","quantity":2}]})
+        packaging = {"packaging_intact": True, "label_readable": True}
+        pending = self.post(url + "/actions", {"version": 3, "action": "submit", "packaging": packaging,
+                                               "actual_lines": [{"sku": "M", "quantity": 2}]})
         self.assertEqual(pending.status_code, 200, pending.content)
         self.assertEqual(pending.json()["status"], "quality_pending")
         self.assertEqual(self.post(url + "/quality", {"version":4,"decision":"accept","reason":"Осмотрено"}).status_code, 403)
         self.client.force_login(self.quality)
-        result = self.post(url + "/quality", {"version":4,"decision":"accept","reason":"Осмотрено"})
+        result = self.post(url + "/quality", {
+            "version": 4, "decision": "accept", "reason": "Осмотрено",
+            "inspection": {**packaging, "items_match": True, "quantity_verified": True},
+        })
         self.assertEqual(result.status_code, 200, result.content)
         self.assertEqual(result.json()["status"], "ready")
         self.product.refresh_from_db()

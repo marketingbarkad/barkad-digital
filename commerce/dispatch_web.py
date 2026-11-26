@@ -92,6 +92,7 @@ def picking(request):
                         raise bad_input("due_at") from None
                 fulfillment.assign_picking(actor, order_id, data)
             elif role == "quality":
+                data["inspection"] = {field: request.POST.get(field) == "on" for field in fulfillment.QUALITY_CHECKS}
                 fulfillment.inspect_picking(actor, order_id, data)
             else:
                 if data.get("action") == "submit":
@@ -102,6 +103,8 @@ def picking(request):
                         ]
                     except ValueError:
                         raise bad_input("actual_lines") from None
+                    choices = {"yes": True, "no": False}
+                    data["packaging"] = {field: choices.get(data.get(field)) for field in fulfillment.PACKAGING_CHECKS}
                 fulfillment.picking_action(actor, order_id, data)
         except Problem as problem:
             return render(request, template, {"error": str(problem), "role": role}, status=problem.status)
@@ -145,6 +148,9 @@ def picking(request):
         if selected:
             selected.items = selected.order.lines.order_by("sku")
             selected.label = statuses[selected.status]
+            selected.check_history = list(selected.checks.select_related("audit__actor").order_by("-pk")[:10])
+            for entry in selected.check_history:
+                entry.check_items = [(fulfillment.QUALITY_CHECKS[field], passed) for field, passed in entry.checks.items()]
         filters = request.GET.copy()
         filters.pop("task", None)
         for task in page["items"]:
@@ -155,6 +161,7 @@ def picking(request):
         if dispatcher:
             employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
         return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
-                "employees": employees, "dispatcher": dispatcher, "priorities": Picking.Priority.choices}
+                "employees": employees, "dispatcher": dispatcher, "priorities": Picking.Priority.choices,
+                "packaging_checks": fulfillment.PACKAGING_CHECKS, "quality_checks": fulfillment.QUALITY_CHECKS}
 
     return register_page(request, template, load_rows, transient=("task",))
