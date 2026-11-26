@@ -22,19 +22,26 @@
       <option value="">Все</option>
       {% for code, label in statuses.items %}<option value="{{ code }}" {% if request.GET.status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
+    <label>Приоритет <select name="priority">
+      <option value="">Все</option>
+      {% for code, label in priorities %}<option value="{{ code }}" {% if request.GET.priority == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
     <button>Показать</button><a href="{% url 'picking_office' %}">Сбросить</a>
   </form>
   <div class="operations-layout">
     <section class="work-item operations-panel" aria-label="Очередь комплектации">
       <h2>Задания на комплектацию</h2>
       <div class="table-wrap" tabindex="0" role="region" aria-label="Список заданий"><table>
-        <thead><tr><th scope="col">Заказ</th><th scope="col">Канал</th><th scope="col">Статус</th><th scope="col">Комплектовщик</th></tr></thead>
+        <thead><tr><th scope="col">Заказ</th><th scope="col">Канал</th><th scope="col">Статус</th><th scope="col">Комплектовщик</th><th scope="col">Приоритет</th><th scope="col">Склад или зона</th><th scope="col">Срок</th></tr></thead>
         <tbody>{% for task in items %}<tr>
           <th scope="row"><a href="?{{ task.query }}#picking-detail" class="operations-id"{% if task.pk == selected.pk %} aria-current="true"{% endif %}>{{ task.order_id }}</a></th>
           <td>{% if task.order.site_id %}B2B{% else %}B2C{% endif %}</td>
           <td><span class="operations-status" data-state="{{ task.status }}">{{ task.label }}</span></td>
           <td>{{ task.assignee.username|default:"Без исполнителя" }}</td>
-        </tr>{% empty %}<tr><td colspan="4">Заданий по этим фильтрам нет.</td></tr>{% endfor %}</tbody>
+          <td>{{ task.get_priority_display }}</td>
+          <td>{{ task.warehouse|default:"—" }}</td>
+          <td>{{ task.due_at|date:"d.m.Y H:i"|default:"—" }}</td>
+        </tr>{% empty %}<tr><td colspan="7">Заданий по этим фильтрам нет.</td></tr>{% endfor %}</tbody>
       </table></div>
       {% include "commerce/operations_pagination.html" %}
     </section>
@@ -43,6 +50,11 @@
       <h2 id="picking-detail-title">Задание на сборку</h2>
       <p class="operations-id">{{ row.order_id }}</p>
       <p><span class="operations-status" data-state="{{ row.status }}">{{ row.label }}</span> {{ row.assignee.username|default:"Без исполнителя" }}</p>
+      <dl>
+        <dt>Приоритет</dt><dd>{{ row.get_priority_display }}</dd>
+        <dt>Склад или зона</dt><dd>{{ row.warehouse|default:"Не указаны" }}</dd>
+        <dt>Срок</dt><dd>{{ row.due_at|date:"d.m.Y H:i"|default:"Не назначен" }}</dd>
+      </dl>
       {% if row.order.site %}<p>{{ row.order.site.name }}</p>{% endif %}
       <h3>Товары в заказе</h3>
       <ul class="operations-lines">{% for item in row.items %}<li><span>{{ item.name }}</span><strong>{{ item.quantity }} {{ item.unit }}</strong></li>{% empty %}<li>В заказе нет строк.</li>{% endfor %}</ul>
@@ -60,8 +72,15 @@
           {% if row.assignee_id == request.user.pk %}<button name="action" value="start">Начать сборку</button>{% endif %}
           {% if dispatcher or not row.assignee_id %}
             {% if dispatcher %}<label>Комплектовщик <select name="assignee_id" required>
-              {% for employee in employees %}<option value="{{ employee.pk }}">{{ employee.username }}</option>{% endfor %}
-            </select></label>{% endif %}
+              <option value="">Выберите комплектовщика</option>
+              {% for employee in employees %}<option value="{{ employee.pk }}"{% if employee.pk == row.assignee_id %} selected{% endif %}>{{ employee.username }}</option>{% endfor %}
+            </select></label>
+            <label>Приоритет <select name="priority">
+              {% for code, label in priorities %}<option value="{{ code }}"{% if row.priority == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select></label>
+            <label>Склад или зона <input name="warehouse" maxlength="80" value="{{ row.warehouse }}"></label>
+            <label>Срок по времени Бишкека <input type="datetime-local" name="due_at" value="{{ row.due_at|date:"Y-m-d\TH:i" }}"></label>
+            {% endif %}
             <label class="check"><input type="checkbox" name="quality_required" {% if row.quality_required %}checked{% endif %}> Требуется проверка качества</label>
             <button name="action" value="assign">Назначить сборку</button>
           {% endif %}

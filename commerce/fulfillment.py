@@ -1,10 +1,13 @@
 import hashlib
 import json
+from datetime import timezone as datetime_timezone
 
 from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, F, Q, When
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from . import delivery_review, order_tracking, retail_rewards
 
@@ -100,6 +103,7 @@ def picking_view(task):
     return {"id": str(task.pk), "order_id": str(task.order_id), "status": task.status,
             "status_label": PICKING_LABELS[task.status], "version": task.version, "actual_lines": task.actual_lines,
             "assignee_id": task.assignee_id, "quality_required": task.quality_required,
+            "priority": task.priority, "warehouse": task.warehouse, "due_at": task.due_at,
             "lines": list(task.order.lines.order_by("sku").values("sku", "name", "quantity", "unit"))}
 
 
@@ -108,12 +112,40 @@ def visible_picking(user):
     return Picking.objects.filter(Q(assignee__isnull=True) | Q(assignee=user)).exclude(status="cancelled")
 
 
+def filter_picking_priority(rows, priority):
+    if not priority:
+        return rows
+    if priority not in Picking.Priority.values:
+        raise bad_input("priority")
+    return rows.filter(priority=priority)
+
+
+def order_picking_queue(rows):
+    priority_rank = Case(When(priority=Picking.Priority.HIGH, then=0),
+                         When(priority=Picking.Priority.NORMAL, then=1), default=2)
+    return rows.order_by(priority_rank, F("due_at").asc(nulls_last=True), "order__created_at", "pk")
+
+
+def picking_deadline(data):
+    if data["due_at"] is None:
+        return None
+    value = text_field(data, "due_at", 40)
+    try:
+        deadline = parse_datetime(value)
+        if deadline is not None and timezone.is_aware(deadline):
+            return deadline.astimezone(datetime_timezone.utc)
+    except (ValueError, OverflowError):
+        pass
+    raise bad_input("due_at")
+
+
 @transaction.atomic
 def assign_picking(user, order_id, data):
     require_role(user, "warehouse")
     assignee = natural(data, "assignee_id")
     dispatch = user.has_perm("commerce.dispatch_picking")
-    if assignee != user.pk and not dispatch:
+    planning_fields = {"priority", "warehouse", "due_at"} & data.keys()
+    if not dispatch and (assignee != user.pk or planning_fields):
         raise forbidden()
     row = Picking.objects.select_for_update().filter(order_id=order_id).first()
     if row is None or not dispatch and row.assignee_id not in (None, user.pk):
@@ -128,9 +160,20 @@ def assign_picking(user, order_id, data):
         raise bad_input("quality_required")
     previous = row.assignee_id
     row.assignee_id, row.quality_required = assignee, gated
+    before = {field: getattr(row, field) for field in sorted(planning_fields)}
+    if "priority" in planning_fields:
+        row.priority = text_field(data, "priority", 6)
+        if row.priority not in Picking.Priority.values:
+            raise bad_input("priority")
+    if "warehouse" in planning_fields:
+        row.warehouse = text_field(data, "warehouse", 80, required=False)
+    if "due_at" in planning_fields:
+        row.due_at = picking_deadline(data)
+    changes = [f"{field}: {old} → {getattr(row, field)}" for field, old in before.items()
+               if old != getattr(row, field)]
     row.version += 1
-    row.save(update_fields=("assignee", "quality_required", "version"))
-    audit(row.order, user, "picking_assign", str(previous or ""), str(assignee))
+    row.save(update_fields=("assignee", "quality_required", "version", *before))
+    audit(row.order, user, "picking_assign", str(previous or ""), str(assignee), " | ".join(changes))
     return picking_view(row)
 
 

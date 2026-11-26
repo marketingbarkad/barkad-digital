@@ -200,12 +200,20 @@ class ProductReview(Identified):
 
 
 class Picking(Identified):
+    class Priority(models.TextChoices):
+        HIGH = "high", "Высокий"
+        NORMAL = "normal", "Обычный"
+        LOW = "low", "Низкий"
+
     order = models.OneToOneField(Order, related_name="picking", on_delete=models.PROTECT)
     status = models.CharField(max_length=24, default="pending")
     version = models.PositiveIntegerField(default=1)
     actual_lines = models.JSONField(default=dict, blank=True)
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
     quality_required = models.BooleanField(default=False)
+    priority = models.CharField(max_length=6, choices=Priority.choices, default=Priority.NORMAL)
+    warehouse = models.CharField(max_length=80, blank=True, default="")
+    due_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         permissions = [("dispatch_picking", "Can assign picking to another employee")]

@@ -1,5 +1,6 @@
 import re
 
+from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
@@ -83,6 +84,12 @@ def picking(request):
                 except ValueError:
                     raise bad_input("assignee_id") from None
                 data["quality_required"] = request.POST.get("quality_required") == "on"
+                if dispatcher and "due_at" in data:
+                    try:
+                        due_at = forms.DateTimeField(required=False).clean(data["due_at"])
+                        data["due_at"] = due_at.isoformat() if due_at else None
+                    except (forms.ValidationError, OverflowError):
+                        raise bad_input("due_at") from None
                 fulfillment.assign_picking(actor, order_id, data)
             elif role == "quality":
                 fulfillment.inspect_picking(actor, order_id, data)
@@ -123,10 +130,11 @@ def picking(request):
         if status and status not in statuses:
             raise bad_input("status")
 
+        rows = fulfillment.filter_picking_priority(rows, request.GET.get("priority"))
         metrics = status_metrics(request.GET, rows, statuses)
         if status:
             rows = rows.filter(status=status)
-        rows = rows.select_related("order__site", "assignee").order_by("order__created_at", "pk")
+        rows = fulfillment.order_picking_queue(rows.select_related("order__site", "assignee"))
         page = listing(request, rows, lambda row: row)
         if selected_id := request.GET.get("task"):
             selected = rows.filter(order_id=identity(selected_id)).first()
@@ -147,6 +155,6 @@ def picking(request):
         if dispatcher:
             employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
         return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
-                "employees": employees, "dispatcher": dispatcher}
+                "employees": employees, "dispatcher": dispatcher, "priorities": Picking.Priority.choices}
 
     return register_page(request, template, load_rows, transient=("task",))

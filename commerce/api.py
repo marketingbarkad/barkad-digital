@@ -809,8 +809,9 @@ def claim_photo_file(request, user, data, claim_id, photo_id):
 
 @api("GET")
 def picking(request, user, data):
-    queryset = fulfillment.visible_picking(user).select_related("order").order_by("order__created_at", "pk")
-    return listing(request, queryset, fulfillment.picking_view)
+    queryset = fulfillment.visible_picking(user).select_related("order")
+    queryset = fulfillment.filter_picking_priority(queryset, request.GET.get("priority"))
+    return listing(request, fulfillment.order_picking_queue(queryset), fulfillment.picking_view)
 
 
 @api("POST")
