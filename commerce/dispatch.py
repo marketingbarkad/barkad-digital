@@ -9,6 +9,9 @@ from .reporting import date_field
 from .sales import audit
 
 
+CANCEL_STOP = "delivery_plan_cancel"
+
+
 def order_ids(data):
     values = data.get("order_ids")
     if not isinstance(values, list) or not 1 <= len(values) <= 100:
@@ -24,7 +27,8 @@ def plan_view(plan, *, include_stops=True):
                 "vehicle": plan.vehicle, "channel": plan.channel, "capacity": plan.capacity,
                 "assignee_id": plan.assignee_id, "version": plan.version}
     if include_stops:
-        response["stops"] = [delivery_view(row) for row in plan.stops.select_related("order__site", "order__retailreceipt", "plan").order_by("position")]
+        stops = plan.stops.exclude(status="cancelled").select_related("order__site", "order__retailreceipt", "plan")
+        response["stops"] = [delivery_view(row) for row in stops.order_by("position")]
     return response
 
 
@@ -83,7 +87,7 @@ def change(user, plan_id, data, *, reassign=False):
     if plan is None:
         raise missing()
     check_version(plan, data)
-    stops = list(Delivery.objects.select_for_update().filter(plan=plan).order_by("pk"))
+    stops = list(Delivery.objects.select_for_update().filter(plan=plan).exclude(status="cancelled").order_by("pk"))
     if not stops or any(row.status != "assigned" for row in stops):
         raise conflict("Изменение доступно до получения товара со склада.")
     reason = text_field(data, "reason", 400)
@@ -112,3 +116,29 @@ def change(user, plan_id, data, *, reassign=False):
     plan.version += 1
     plan.save(update_fields=("version", "assignee"))
     return plan_view(plan)
+
+
+def cancel_stop(order_id, actor, reason):
+    stop_query = Delivery.objects.filter(order_id=order_id, is_current=True, plan__isnull=False)
+    plan_id = stop_query.values_list("plan_id", flat=True).first()
+    if plan_id is None:
+        raise conflict("Заказ должен быть назначен на маршрут.")
+    plan = DeliveryPlan.objects.select_for_update().get(pk=plan_id)
+    stop = stop_query.select_for_update().filter(plan=plan, attempt=1).first()
+    if stop is None or stop.status != "assigned" or stop.position is None:
+        raise conflict("Точку можно исключить при отмене до получения товара со склада.")
+
+    position = stop.position
+    stop.status = "cancelled"
+    stop.position = None
+    stop.version += 1
+    stop.save(update_fields=("status", "position", "version"))
+    # Clear occupied positions before shifting to satisfy the per-route unique constraint.
+    later = list(plan.stops.select_for_update().filter(position__gt=position).order_by("position"))
+    plan.stops.filter(pk__in=[row.pk for row in later]).update(position=None)
+    for row in later:
+        row.position -= 1
+    Delivery.objects.bulk_update(later, ["position"])
+    plan.version += 1
+    plan.save(update_fields=("version",))
+    audit(stop.order, actor, CANCEL_STOP, str(position), "Отменена", reason, delivery=stop)

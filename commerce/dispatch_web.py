@@ -109,7 +109,7 @@ def picking(request):
             statuses = {"quality_pending": statuses["quality_pending"]}
             rows = Picking.objects.filter(status="quality_pending")
         elif dispatcher:
-            rows = Picking.objects.all()
+            rows = Picking.objects.exclude(status="cancelled")
         else:
             rows = fulfillment.visible_picking(actor)
 

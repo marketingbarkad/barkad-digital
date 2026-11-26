@@ -89,7 +89,7 @@ def picking_view(task):
 
 def visible_picking(user):
     require_role(user, "warehouse")
-    return Picking.objects.filter(Q(assignee__isnull=True) | Q(assignee=user))
+    return Picking.objects.filter(Q(assignee__isnull=True) | Q(assignee=user)).exclude(status="cancelled")
 
 
 @transaction.atomic
@@ -259,7 +259,8 @@ def reassign(user, delivery_id, data):
 
 def own_deliveries(user):
     require_role(user, "courier", "expediter")
-    return Delivery.objects.filter(assignee=user, is_current=True, order__site__isnull=staff_role(user) == "courier")
+    return Delivery.objects.filter(assignee=user, is_current=True,
+                                   order__site__isnull=staff_role(user) == "courier").exclude(status="cancelled")
 
 
 @transaction.atomic

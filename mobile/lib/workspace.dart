@@ -30,6 +30,10 @@ class Workspace extends StatelessWidget {
           buyerLogout: logout,
           onLanguageChanged: onLanguageChanged);
     }
+    if (role == 'courier' || role == 'expediter') {
+      return DeliveryList(
+          api: api, logout: logout, showCourierReport: role == 'courier');
+    }
     final finance =
         (profile['finance_sites'] as List? ?? const []).cast<Json>();
     final financeOnly = role == 'partner' &&
@@ -42,8 +46,6 @@ class Workspace extends StatelessWidget {
     };
     final appBar = AppBar(
       title: Text(switch (role) {
-        'courier' => 'Курьер',
-        'expediter' => 'Экспедитор',
         'partner' => financeOnly ? 'Финансы и документы' : 'Оптовые закупки',
         _ => 'Barkad Digital',
       }),
@@ -65,10 +67,6 @@ class Workspace extends StatelessWidget {
             onPressed: logout, tooltip: 'Выйти', icon: const Icon(Icons.logout))
       ],
     );
-    if (role == 'courier' || role == 'expediter') {
-      return DeliveryList(
-          api: api, appBar: appBar, showCourierReport: role == 'courier');
-    }
     return Scaffold(appBar: appBar, body: page);
   }
 }

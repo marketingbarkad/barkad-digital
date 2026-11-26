@@ -25,7 +25,7 @@ def event_time(*actions):
 
 def deliveries(user, params):
     require_role(user, "logist", "director")
-    rows = Delivery.objects.select_related("assignee", "order", "plan", "warehouse_return")
+    rows = Delivery.objects.exclude(status="cancelled").select_related("assignee", "order", "plan", "warehouse_return")
     status, channel, assignee = (params.get(key, "") for key in ("status", "channel", "assignee_id"))
     if status:
         if status not in STATUSES:

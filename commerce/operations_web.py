@@ -77,7 +77,12 @@ def support(request):
                 raise bad_input("flow")
             return redirect("support_office")
         claim_rows = list(claim_photos.with_photos(claims.visible_claims(request.user), request.user)[:60])
-        cancellation_rows = list(operations.cancellations(request.user)[:60])
+        cancellation_rows = list(operations.support_cancellations(request.user)[:60])
+        for row in cancellation_rows:
+            task = getattr(row.order, "picking", None)
+            row.can_confirm_external = (row.status == "external_pending" and row.assigned_stop
+                                        and task is not None and task.status == "pending"
+                                        and operations.externally_cancellable(row.order))
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/support.html", {

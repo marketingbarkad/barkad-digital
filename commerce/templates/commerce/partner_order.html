@@ -16,7 +16,7 @@
     <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
     {% if retail %}<p><a class="button" href="{% url 'storefront' %}?repeat={{ details.id }}#basket-title">{% retail 'Повторить заказ' %}</a></p>{% endif %}
     {% if details.cancellation_status %}
-    <p>{% retail 'Запрос на отмену' %} · {% if details.cancellation_status == 'pending_review' %}{% retail 'На рассмотрении' %}{% elif details.cancellation_status == 'external_pending' %}{% retail 'Ожидает учётной сверки' %}{% else %}{% retail 'Отклонён' %}{% endif %}</p>
+    <p>{% retail 'Запрос на отмену' %} · {% if details.cancellation_status == 'pending_review' %}{% retail 'На рассмотрении' %}{% elif details.cancellation_status == 'external_pending' %}{% retail 'Ожидает учётной сверки' %}{% elif details.cancellation_status == 'cancelled' %}{% retail 'Отмена подтверждена' %}{% else %}{% retail 'Отклонён' %}{% endif %}</p>
     {% endif %}
   </section>
   {% if details.payment_method == 'gopay' %}

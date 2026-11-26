@@ -68,13 +68,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(read, isTrue);
       expect(find.text('Прочитано'), findsOneWidget);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('Маршрутные точки'), findsOneWidget);
       expect(find.text('Отменённая точка'), findsNothing);
     });
   }
-
 
   testWidgets('courier checks route order and confirms a failed stop',
       (tester) async {

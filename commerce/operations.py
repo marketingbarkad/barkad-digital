@@ -2,11 +2,11 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
-from . import referrals
+from . import dispatch, referrals
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, operation_key, text_field
 from .fulfillment import require_role
-from .models import Audit, Cancellation, NotificationReceipt, Order, Outbox, WarehouseReturn
+from .models import Audit, Cancellation, Delivery, NotificationReceipt, Order, Outbox, Picking, WarehouseReturn
 from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
 from .sales import audit, visible_orders
@@ -21,12 +21,14 @@ EVENT_LABELS = {
     "delivery_fail": STAGE_LABELS["failed"],
     "delivery_retry": STAGE_LABELS["retry"],
     "order_cancel_local": STAGE_LABELS["cancelled"],
+    "order_cancel_external": STAGE_LABELS["cancelled"],
     "claim_review": "Претензия рассматривается",
     "claim_accept": "Претензия одобрена",
     "claim_reject": "Претензия отклонена",
     "cancel_request": "Запрос на отмену зарегистрирован",
     "cancel_review": "Запрос на отмену рассмотрен",
 }
+ROUTE_CANCELLATION_LABEL = "Заказ отменён и исключён из маршрута"
 RETURN_DECISIONS = {
     "quarantine": "Карантин", "dispose_review": "Передать на рассмотрение списания",
     "accounting_review": "Передать на учётную проверку",
@@ -140,15 +142,21 @@ def decide_cancellation(user, cancellation_id, data):
         raise missing()
     check_version(row, data)
     action = text_field(data, "action", 16)
-    if row.status != "pending_review" or action not in {"reject", "external", "cancel_local"}:
+    allowed = {"pending_review": {"reject", "external", "cancel_local"},
+               "external_pending": {"confirm_external"}}
+    if action not in allowed.get(row.status, ()):
         raise Problem("invalid_transition", "Действие недоступно для этого запроса.", 409)
     row.review_reason = text_field(data, "reason", 400)
     if action == "cancel_local":
         cancel_before_export(row.order_id, user)
-    row.status = {"reject": "rejected", "external": "external_pending", "cancel_local": "cancelled"}[action]
+    elif action == "confirm_external":
+        confirm_external_cancellation(row.order_id, user, row.review_reason)
+    previous = row.status
+    row.status = {"reject": "rejected", "external": "external_pending",
+                  "cancel_local": "cancelled", "confirm_external": "cancelled"}[action]
     row.version += 1
     row.save(update_fields=("status", "version", "review_reason"))
-    audit(row.order, user, "cancel_review", "pending_review", row.status, row.review_reason)
+    audit(row.order, user, "cancel_review", previous, row.status, row.review_reason)
     return cancellation_view(row)
 
 
@@ -174,19 +182,55 @@ def cancel_before_export(order_id, actor):
     audit(order, actor, "order_cancel_local", "accepted", "cancelled")
 
 
+def externally_cancellable(order):
+    return (order.status == "confirmed" and order.exchange_status == "acknowledged"
+            and order.payment_method == "cash_on_delivery" and order.payment_status == "unpaid"
+            and not order.pricing.get("bonus_minor") and not hasattr(order, "retailreceipt"))
+
+
+def support_cancellations(user):
+    assigned_stop = Delivery.objects.filter(order_id=OuterRef("order_id"), is_current=True, attempt=1,
+                                            plan__isnull=False, position__isnull=False, status="assigned")
+    return cancellations(user).select_related("order__picking", "order__retailreceipt", "order__outbox").annotate(
+        assigned_stop=Exists(assigned_stop),
+    )
+
+
+def confirm_external_cancellation(order_id, actor, reason):
+    dispatch.cancel_stop(order_id, actor, reason)
+    order = Order.objects.select_for_update().get(pk=order_id)
+    task = Picking.objects.select_for_update().filter(order=order, status="pending").first()
+    if not (task and externally_cancellable(order)):
+        raise Problem("invalid_transition", "Подтверждение доступно до начала сборки для заказа без предоплаты и бонусов.", 409)
+    task.status = "cancelled"
+    task.version += 1
+    task.save(update_fields=("status", "version"))
+    order.lines.update(held=False)
+    order.status = "cancelled"
+    order.version += 1
+    order.save(update_fields=("status", "version"))
+    audit(order, actor, "order_cancel_external", "confirmed", "cancelled", reason)
+
+
 def notifications(user):
-    orders = visible_orders(user)
-    if staff_role(user):
+    role = staff_role(user)
+    if role in {"courier", "expediter"}:
+        events = Audit.objects.filter(action=dispatch.CANCEL_STOP, delivery__assignee=user,
+                                      order__site__isnull=role == "courier")
+    elif role:
         raise forbidden()
+    else:
+        events = Audit.objects.filter(order__in=visible_orders(user), action__in=EVENT_LABELS)
     receipts = NotificationReceipt.objects.filter(event_id=OuterRef("pk"), user=user)
-    return Audit.objects.filter(order__in=orders, action__in=EVENT_LABELS).annotate(
+    return events.annotate(
         already_read=Exists(receipts),
     ).order_by("-happened_at", "-pk")
 
 
 def notification_view(event):
+    label = ROUTE_CANCELLATION_LABEL if event.action == dispatch.CANCEL_STOP else EVENT_LABELS[event.action]
     return {"id": event.pk, "order_id": str(event.order_id), "event": event.action,
-            "label": EVENT_LABELS[event.action], "read": event.already_read, "created_at": event.happened_at.isoformat()}
+            "label": label, "read": event.already_read, "created_at": event.happened_at.isoformat()}
 
 
 def mark_notification(user, event_id):

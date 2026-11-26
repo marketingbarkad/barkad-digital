@@ -32,7 +32,7 @@ def overview(user, params):
     for plan, counts in routes.values():
         counts.update(capacity=plan.capacity, route_count=1)
 
-    stops = (Delivery.objects.filter(plan_id__in=routes).select_related("order")
+    stops = (Delivery.objects.filter(plan_id__in=routes).exclude(status="cancelled").select_related("order")
              .only("plan_id", "status", "attempt", "is_current", "retry_starts_at", "retry_ends_at", "order__pricing"))
     for stop in stops.iterator():
         counts = routes[stop.plan_id][1]

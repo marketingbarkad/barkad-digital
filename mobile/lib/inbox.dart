@@ -8,8 +8,9 @@ import 'retail_strings.dart';
 
 class InboxScreen extends StatefulWidget {
   final BarkadApi api;
+  final bool openOrders;
 
-  const InboxScreen({super.key, required this.api});
+  const InboxScreen({super.key, required this.api, this.openOrders = true});
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -41,7 +42,9 @@ class _InboxScreenState extends State<InboxScreen> {
     opening = true;
     try {
       if (!isRead(item)) await markRead(item['id'] as int);
-      if (!mounted || item['order_id'] is! String) return;
+      if (!mounted || !widget.openOrders || item['order_id'] is! String) {
+        return;
+      }
       final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
         builder: (_) =>
             OrderDetailsScreen(api: widget.api, id: item['order_id'] as String),
@@ -105,7 +108,8 @@ class _InboxScreenState extends State<InboxScreen> {
                     trailing: Text(isRead(item)
                         ? context.tr('Прочитано')
                         : context.tr('Новое')),
-                    onTap: !isRead(item) || item['order_id'] is String
+                    onTap: !isRead(item) ||
+                            (widget.openOrders && item['order_id'] is String)
                         ? () => open(item)
                         : null,
                   ),

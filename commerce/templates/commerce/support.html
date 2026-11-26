@@ -43,6 +43,13 @@
       <label>Обоснование для клиента <input name="reason" maxlength="400" required></label>
       <button>Сохранить решение</button>
     </form>
+    {% elif row.can_confirm_external %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
+      <input type="hidden" name="flow" value="cancellation">
+      <label>Подтверждение проведённой учётной сверки <input name="reason" maxlength="400" required></label>
+      <button name="action" value="confirm_external">Подтвердить отмену и убрать точку из маршрута</button>
+    </form>
     {% endif %}
   </article>
   {% empty %}<p>Запросов пока нет.</p>{% endfor %}

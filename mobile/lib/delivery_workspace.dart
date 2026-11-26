@@ -4,19 +4,20 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'courier_report.dart';
+import 'inbox.dart';
 import 'order_details.dart' show localInterval, twoDigits;
 
 class DeliveryList extends StatefulWidget {
   final BarkadApi api;
 
   final bool showCourierReport;
-  final PreferredSizeWidget appBar;
+  final Future<void> Function() logout;
 
   const DeliveryList(
       {super.key,
       required this.api,
-      required this.appBar,
-      this.showCourierReport = false});
+      required this.logout,
+      required this.showCourierReport});
 
   @override
   State<DeliveryList> createState() => _DeliveryListState();
@@ -119,8 +120,9 @@ class _DeliveryListState extends State<DeliveryList> {
     };
   }
 
-  void refresh() => setState(
-      () => tasks = widget.api.get('/my/deliveries', query: {'limit': '100'}));
+  void refresh() => setState(() {
+        tasks = widget.api.get('/my/deliveries', query: {'limit': '100'});
+      });
 
   Widget card(Json item) {
     final labels = {
@@ -229,7 +231,28 @@ class _DeliveryListState extends State<DeliveryList> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: widget.appBar,
+      appBar: AppBar(
+        title: Text(widget.showCourierReport ? 'Курьер' : 'Экспедитор'),
+        actions: [
+          IconButton(
+            tooltip: 'Уведомления',
+            icon: const Icon(Icons.notifications_outlined),
+            onPressed: busy || pending != null
+                ? null
+                : () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) =>
+                          InboxScreen(api: widget.api, openOrders: false),
+                    ));
+                    if (mounted) refresh();
+                  },
+          ),
+          IconButton(
+              onPressed: widget.logout,
+              tooltip: 'Выйти',
+              icon: const Icon(Icons.logout)),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (index) => setState(() => tab = index),

@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
 from django.db.models import F, Q
 
+from .dispatch import CANCEL_STOP
 from .fulfillment import require_role
 from .models import Audit
 
@@ -9,7 +10,8 @@ from .models import Audit
 ASSIGN = "delivery_plan_assign"
 REASSIGN = "delivery_plan_reassign"
 REORDER = "delivery_plan_reorder"
-LABELS = {ASSIGN: "Точка добавлена", REASSIGN: "Смена исполнителя", REORDER: "Изменение порядка"}
+LABELS = {ASSIGN: "Точка добавлена", REASSIGN: "Смена исполнителя", REORDER: "Изменение порядка",
+          CANCEL_STOP: "Точка отменена"}
 
 
 def timeline(actor, plan_id, page_number):

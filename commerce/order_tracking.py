@@ -33,6 +33,7 @@ EVENT_STAGES = {
     "delivery_partial": "partial",
     "delivery_retry": "retry",
     "order_cancel_local": "cancelled",
+    "order_cancel_external": "cancelled",
 }
 PAYMENT_LABELS = {
     "cash_on_delivery": "Оплата при получении",
