@@ -68,3 +68,67 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["audience_count"], 1)
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
+
+    def test_purchase_segments_use_completed_retail_orders_and_current_consent(self):
+        single = get_user_model().objects.create_user("customer:+996555011723")
+        self.assertEqual(self.profile(single, "ru", True, 1).status_code, 200)
+        for user, site, status, key in (
+            (self.russian, None, "cancelled", "cancelled"),
+            (self.russian, self.partner.membership_set.get().site, "delivered", "wholesale"),
+            (self.kyrgyz, None, "delivered", "first"),
+            (self.kyrgyz, None, "delivered", "second"),
+            (self.partner, None, "delivered", "partner"),
+            (single, None, "delivered", "single"),
+        ):
+            Order.objects.create(user=user, site=site, contact="", address="Демо", total_minor=100,
+                                 payment_method="cash_on_delivery", idempotency_key=key,
+                                 request_hash="hash", status=status)
+        self.client.force_login(self.marketer)
+        for rule, language, expected in (
+            ("none", "all", 1), ("purchased", "all", 2), ("repeat", "all", 1),
+            ("purchased", "ru", 1), ("repeat", "ky", 1),
+        ):
+            segment = self.post("/segments", {"name": rule, "language": language, "purchase_history": rule})
+            self.assertEqual(segment.status_code, 201, segment.content)
+            self.assertEqual(segment.json()["purchase_history"], rule)
+            campaign = self.post("/campaigns", {"name": rule, "segment_id": segment.json()["id"],
+                                                 "channel": "in_app", "message": "Новый каталог"})
+            preview_path = f"/campaigns/{campaign.json()['id']}/preview"
+            result = self.post(preview_path, {"version": 1})
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json()["audience_count"], expected)
+            self.assertEqual(result.json()["criteria"]["purchase_history"], rule)
+        Order.objects.filter(user=self.kyrgyz, idempotency_key="second").update(status="accepted")
+        self.assertEqual(self.post(preview_path, {"version": 1}).json()["audience_count"], 0)
+        Order.objects.filter(user=self.kyrgyz, idempotency_key="second").update(status="delivered")
+        self.assertEqual(self.profile(self.kyrgyz, "ky", False, 2).status_code, 200)
+        self.client.force_login(self.marketer)
+        self.assertEqual(self.post(preview_path, {"version": 1}).json()["audience_count"], 0)
+
+    def test_office_purchase_rule_persists_and_previews_keep_original_criteria(self):
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertIn(b'name="purchase_history"', self.client.get(office).content)
+        created = self.client.post(office, {"action": "segment", "name": "Первые покупки",
+                                            "language": "ru", "purchase_history": "none"})
+        self.assertEqual(created.status_code, 302)
+        segment = self.client.get(PREFIX + "/segments").json()["items"][0]
+        segment_path = f"/segments/{segment['id']}"
+        self.assertEqual(segment["purchase_history"], "none")
+        campaign = self.post("/campaigns", {"name": "Анонс", "segment_id": segment["id"],
+                                             "channel": "in_app", "message": "Новый каталог"}).json()
+        campaign_path = f"/campaigns/{campaign['id']}"
+        self.assertEqual(self.post(campaign_path + "/preview", {"version": 1}).status_code, 200)
+        legacy_update = self.post(segment_path, {"version": 1, "name": "Обновлённый", "language": "ru"})
+        self.assertEqual(legacy_update.json()["purchase_history"], "none")
+        invalid = self.post(segment_path, {"version": 2, "name": "Обновлённый", "language": "ru",
+                                           "purchase_history": "invalid"})
+        self.assertEqual(invalid.status_code, 400, invalid.content)
+        updated = self.client.post(office, {"action": "segment", "target": segment["id"], "version": 2,
+                                            "name": "Обновлённый", "language": "ru", "purchase_history": "all"})
+        self.assertEqual(updated.status_code, 302)
+        self.assertEqual(self.post(campaign_path + "/preview", {"version": 1}).status_code, 200)
+        history = self.client.get(PREFIX + campaign_path + "/previews").json()["items"]
+        self.assertEqual([(row["segment_version"], row["criteria"]["purchase_history"]) for row in history],
+                         [(3, "all"), (1, "none")])
+        self.assertContains(self.client.get(office + f"?campaign={campaign['id']}"), "Без доставленных заказов")
