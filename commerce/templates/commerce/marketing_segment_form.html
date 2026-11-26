@@ -5,5 +5,8 @@
   <label>Язык <select name="language">{% for value, label in languages %}
     <option value="{{ value }}" {% if segment.language == value %}selected{% endif %}>{{ label }}</option>
   {% endfor %}</select></label>
+  <label>История покупок <select name="purchase_history">{% for value, label in purchase_history_options %}
+    <option value="{{ value }}" {% if segment.purchase_history == value %}selected{% endif %}>{{ label }}</option>
+  {% endfor %}</select></label>
   <button name="action" value="segment">{% if segment %}Сохранить сегмент{% else %}Добавить сегмент{% endif %}</button>
 </form>

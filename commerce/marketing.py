@@ -4,7 +4,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .contracts import bad_input, check_version, forbidden, identity, missing, natural, text_field
-from .models import AudienceSegment, CampaignDraft, ContentPage, CustomerProfile, MarketingConsent, Membership
+from .models import AudienceSegment, CampaignDraft, ContentPage, CustomerProfile, MarketingConsent, Membership, Order
 
 
 PERMISSION = "commerce.manage_marketing_plans"
@@ -23,7 +23,8 @@ def segments(user):
 
 
 def segment_view(row):
-    return {"id": str(row.pk), "name": row.name, "language": row.language, "version": row.version}
+    return {"id": str(row.pk), "name": row.name, "language": row.language,
+            "purchase_history": row.purchase_history, "version": row.version}
 
 
 @transaction.atomic
@@ -39,6 +40,11 @@ def save_segment(user, data, pk=None):
     language = text_field(data, "language", 3)
     if language not in LANGUAGES:
         raise bad_input("language")
+    if "purchase_history" in data:
+        purchase_history = text_field(data, "purchase_history", 9)
+        if purchase_history not in AudienceSegment.PurchaseHistory.values:
+            raise bad_input("purchase_history")
+        row.purchase_history = purchase_history
     row.name, row.language = text_field(data, "name", 120), language
     row.save()
     return segment_view(row), 200 if pk else 201
@@ -95,7 +101,7 @@ def save_campaign(user, data, pk=None, *, local=False):
     return campaign_view(row), 200 if pk else 201
 
 
-def audience_count(language):
+def audience_count(segment):
     opt_in = MarketingConsent.objects.filter(profile_id=OuterRef("pk")).order_by("-created_at", "-pk")
     organization = Membership.objects.filter(user_id=OuterRef("user_id"), active=True)
     profiles = CustomerProfile.objects.filter(user__is_active=True, user__is_staff=False,
@@ -104,8 +110,18 @@ def audience_count(language):
         profiles.annotate(latest_consent=Subquery(opt_in.values("allowed")[:1]))
         .filter(~Exists(organization), latest_consent=True)
     )
-    if language != "all":
-        profiles = profiles.filter(language=language)
+    if segment.language != "all":
+        profiles = profiles.filter(language=segment.language)
+    history = AudienceSegment.PurchaseHistory
+    rule = segment.purchase_history
+    if rule != history.ALL:
+        delivered = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True, status="delivered")
+        if rule == history.REPEAT:
+            profiles = profiles.filter(Exists(delivered[1:2]))
+        elif rule == history.PURCHASED:
+            profiles = profiles.filter(Exists(delivered))
+        else:
+            profiles = profiles.filter(~Exists(delivered))
     return profiles.count()
 
 
@@ -127,9 +143,10 @@ def preview(user, campaign_id, data):
     if row is None:
         raise missing()
     check_version(row, data)
-    language = row.segment.language
+    segment = row.segment
     return preview_view(row.previews.create(
-        campaign_version=row.version, segment_version=row.segment.version, actor=user,
-        criteria={"customer_type": "b2c", "language": language, "marketing_opt_in": True},
-        audience_count=audience_count(language),
+        campaign_version=row.version, segment_version=segment.version, actor=user,
+        criteria={"customer_type": "b2c", "language": segment.language,
+                  "marketing_opt_in": True, "purchase_history": segment.purchase_history},
+        audience_count=audience_count(segment),
     ))

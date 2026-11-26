@@ -31,7 +31,9 @@
       <button name="action" value="preview">Пересчитать аудиторию с согласием</button>
     </form>
     <h3>История расчётов</h3>
-    <ol>{% for result in history %}<li>{{ result.calculated_at|date:"d.m.Y H:i" }} · человек: {{ result.audience_count }} · язык {{ result.criteria.language }} · версия сегмента {{ result.segment_version }}</li>
+    <ol>{% for result in history %}<li>{{ result.calculated_at|date:"d.m.Y H:i" }} · человек: {{ result.audience_count }} · язык {{ result.criteria.language }}
+      {% for value, label in purchase_history_options %}{% if result.criteria.purchase_history == value %}· {{ label }}{% endif %}{% endfor %}
+      · версия сегмента {{ result.segment_version }}</li>
     {% empty %}<li>Аудитория ещё не рассчитана.</li>{% endfor %}</ol>
     {% elif segments %}
     <h3>Новая кампания</h3>

@@ -892,8 +892,15 @@ class MarketingConsent(models.Model):
 
 
 class AudienceSegment(Identified):
+    class PurchaseHistory(models.TextChoices):
+        ALL = "all", "Любая история покупок"
+        NONE = "none", "Без доставленных заказов"
+        PURCHASED = "purchased", "От одного доставленного заказа"
+        REPEAT = "repeat", "От двух доставленных заказов"
+
     name = models.CharField(max_length=120)
     language = models.CharField(max_length=3, default="all")
+    purchase_history = models.CharField(max_length=9, choices=PurchaseHistory.choices, default=PurchaseHistory.ALL)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 

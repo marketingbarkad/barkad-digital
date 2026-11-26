@@ -8,6 +8,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import marketing, marketing_metrics
 from .contracts import Problem, bad_input, identity, missing
+from .models import AudienceSegment
 
 
 def number(data, field):
@@ -59,7 +60,7 @@ def office(request):
     return render(request, "commerce/marketing_office.html", {
         "segments": group, "drafts": drafts[:50], "selected": selected, "history": history,
         "languages": marketing.LANGUAGES.items(), "channels": marketing.CHANNELS.items(),
-        "error": error,
+        "purchase_history_options": AudienceSegment.PurchaseHistory.choices, "error": error,
     }, status=status)
 
 
