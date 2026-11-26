@@ -52,6 +52,8 @@ urlpatterns = [
          name="finance_document_file"),
     path("office/finance/receivables/", registry_web.finance_receivables, name="finance_receivables"),
     path("office/finance/verification/", registry_web.finance_verification, name="finance_verification"),
+    path("office/finance/verification/discrepancies/<int:discrepancy_id>/review/",
+         registry_web.finance_discrepancy_review, name="finance_discrepancy_review"),
     path("office/finance/verification/<uuid:payment_id>/", registry_web.finance_payment_history, name="finance_payment_history"),
     path("office/finance/refunds/", registry_web.refund_cases, name="refund_cases"),
     path("office/clients/bulk-transfer/", registry_web.bulk_transfer, name="bulk_transfer_office"),

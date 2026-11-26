@@ -480,6 +480,13 @@ class GoPayDiscrepancy(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class GoPayDiscrepancyReview(models.Model):
+    discrepancy = models.OneToOneField(GoPayDiscrepancy, related_name="review", on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    note = models.CharField(max_length=400)
+    reviewed_at = models.DateTimeField(auto_now_add=True)
+
+
 class RefundCase(Identified):
     payment = models.ForeignKey(GoPayPayment, related_name="refund_cases", on_delete=models.PROTECT)
     proposed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,

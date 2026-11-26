@@ -38,12 +38,28 @@
   </table></div>
   <h2>Расхождения подписанных уведомлений GoPay</h2>
   <div class="table-wrap"><table>
-    <thead><tr><th>Внешний номер заказа</th><th>ID GoPay</th><th>Причина</th><th>Сумма, тыйын</th><th>Ожидалось, тыйын</th><th>Получено</th></tr></thead>
+    <thead><tr><th>Внешний номер заказа</th><th>ID GoPay</th><th>Причина</th><th>Сумма, тыйын</th><th>Ожидалось, тыйын</th><th>Получено</th><th>Разбор</th></tr></thead>
     <tbody>{% for row in discrepancies %}<tr>
       <td>{{ row.order_ref }}</td><td>{{ row.provider_id|default:"—" }}</td>
       <td>{% if row.reason == 'amount_mismatch' %}Сумма расходится{% elif row.reason == 'unknown_order' %}Платёж не найден{% else %}Реквизиты расходятся{% endif %}</td>
       <td>{{ row.amount_minor|default_if_none:"—" }}</td><td>{{ row.expected_minor|default_if_none:"—" }}</td><td>{{ row.created_at }}</td>
-    </tr>{% empty %}<tr><td colspan="6">Расхождений нет.</td></tr>{% endfor %}</tbody>
+      <td>
+        {% if row.review %}
+          <strong>Решение записано</strong>
+          <p>{{ row.review.note }}</p>
+          <p>{{ row.review.reviewer }} · {{ row.review.reviewed_at }}</p>
+        {% else %}
+          <p>Ожидает разбора</p>
+          {% if perms.commerce.change_gopaydiscrepancy %}
+            <form method="post" action="{% url 'finance_discrepancy_review' row.id %}">
+              {% csrf_token %}
+              <label>Решение и основание <textarea name="note" maxlength="400" rows="2" required></textarea></label>
+              <button type="submit">Сохранить решение</button>
+            </form>
+          {% endif %}
+        {% endif %}
+      </td>
+    </tr>{% empty %}<tr><td colspan="7">Расхождений нет.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
   {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}

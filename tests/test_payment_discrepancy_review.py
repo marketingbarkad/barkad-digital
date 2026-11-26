@@ -43,5 +43,9 @@ class PaymentDiscrepancyReviewTests(TestCase):
         self.assertEqual(self.client.post(self.url, {"note": "Запись"}).status_code, 403)
         self.client.force_login(self.reviewer)
         self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.client.post(self.url, {"note": "Разбор завершён"})
+        self.client.force_login(self.observer)
+        self.assertContains(self.client.get(self.register), "Разбор завершён")
+        self.client.force_login(self.reviewer)
         self.assertEqual(self.client.post(self.url.replace(f"/{self.discrepancy.pk}/", "/999999/"),
                                           {"note": "Запись"}).status_code, 404)

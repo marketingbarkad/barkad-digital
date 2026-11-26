@@ -118,6 +118,17 @@ def finance_verification(request):
 
 @never_cache
 @login_required
+@require_http_methods(["POST"])
+def finance_discrepancy_review(request, discrepancy_id):
+    try:
+        payment_register.review_discrepancy(request.user, discrepancy_id, request.POST)
+    except Problem as problem:
+        return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
+    return redirect("finance_verification")
+
+
+@never_cache
+@login_required
 @require_http_methods(["GET"])
 def finance_payment_history(request, payment_id):
     template = "commerce/payment_history.html"

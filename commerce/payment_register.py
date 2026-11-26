@@ -5,8 +5,8 @@ from django.db.models.functions import Cast, Coalesce
 from django.utils.dateparse import parse_date
 
 from . import gopay
-from .contracts import bad_input
-from .models import FreedomPayTestPayment, GoPayDiscrepancy, GoPayPayment, GoPayStatusChange
+from .contracts import Problem, bad_input, forbidden, missing, text_field
+from .models import FreedomPayTestPayment, GoPayDiscrepancy, GoPayDiscrepancyReview, GoPayPayment, GoPayStatusChange
 
 
 PROVIDERS = {"gopay": "GoPay", "freedompay": "Freedom Pay"}
@@ -87,6 +87,31 @@ def payment_view(row):
             "status_label": STATUSES.get(status, status), "source_label": SOURCES.get(source, "—")}
 
 
+def review_discrepancy(user, discrepancy_id, data):
+    gopay.require_verification_access(user)
+    if not user.has_perm("commerce.change_gopaydiscrepancy"):
+        raise forbidden()
+    note = text_field(data, "note", 400)
+    discrepancy = GoPayDiscrepancy.objects.filter(pk=discrepancy_id).first()
+    if discrepancy is None:
+        raise missing()
+    review, created = GoPayDiscrepancyReview.objects.get_or_create(
+        discrepancy=discrepancy, defaults={"reviewer": user, "note": note},
+    )
+    if not created and (review.reviewer_id != user.pk or review.note != note):
+        raise Problem("discrepancy_already_reviewed", "Решение по этому расхождению уже сохранено.", 409)
+
+
+def discrepancy_view(row):
+    review = getattr(row, "review", None)
+    return {"id": row.pk, "order_ref": row.order_ref, "provider_id": row.provider_id, "event": row.event,
+            "reason": row.reason, "amount_minor": row.amount_minor, "expected_minor": row.expected_minor,
+            "created_at": row.created_at.isoformat(), "review": None if review is None else {
+                "note": review.note, "reviewer": review.reviewer.get_username(),
+                "reviewed_at": review.reviewed_at.isoformat(),
+            }}
+
+
 def register(user, params, offset, limit):
     gopay.require_verification_access(user)
     provider = selected(params, "provider", PROVIDERS)
@@ -108,13 +133,12 @@ def register(user, params, offset, limit):
     if query:
         discrepancies = discrepancies.filter(Q(order_ref__icontains=query.replace("-", ""))
                                              | Q(provider_id__icontains=query))
-    discrepancies = list(discrepancies.order_by("-created_at", "-pk")[offset:offset + limit + 1])
+    discrepancies = list(discrepancies.select_related("review__reviewer")
+                         .order_by("-created_at", "-pk")[offset:offset + limit + 1])
     return {
         "mode": "test",
         "payments": [payment_view(row) for row in payments[:limit]],
-        "discrepancies": [{"order_ref": row.order_ref, "provider_id": row.provider_id, "event": row.event,
-                           "reason": row.reason, "amount_minor": row.amount_minor, "expected_minor": row.expected_minor,
-                           "created_at": row.created_at.isoformat()} for row in discrepancies[:limit]],
+        "discrepancies": [discrepancy_view(row) for row in discrepancies[:limit]],
         "next_offset": offset + limit if max(len(payments), len(discrepancies)) > limit else None,
         "filters": {"provider": PROVIDERS, "channel": CHANNELS, "method": METHODS, "status": STATUSES},
     }
