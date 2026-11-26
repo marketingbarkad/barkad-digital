@@ -5,10 +5,50 @@
 <main class="bound office">
   <h1>Возвраты на склад</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if role %}
+  <section class="work-item" aria-labelledby="unknown-returns">
+    <h2 id="unknown-returns">Неопознанные возвраты</h2>
+    {% if role == 'warehouse' %}
+    <details>
+      <summary>Зарегистрировать возврат без установленной поставки</summary>
+      <form method="post">
+        {% csrf_token %}<input type="hidden" name="flow" value="register_unidentified">
+        <label>Что фактически получено <input name="reported_product" maxlength="120"></label>
+        <label>Количество <input name="quantity" type="number" min="1" required></label>
+        <label>Состояние <select name="condition">{% for value, label in conditions.items %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+        <label>Документы и обстоятельства <textarea name="notes" maxlength="400" required></textarea></label>
+        <button>Добавить в очередь разбора</button>
+      </form>
+    </details>
+    {% endif %}
+    {% for entry in unidentified %}
+    <article>
+      <h3>{{ entry.reported_product|default:"Товар не определён" }} · {{ entry.quantity }}</h3>
+      <p>{{ entry.notes }} · {{ entry.registered_by.get_username }} · {{ entry.created_at|date:"d.m.Y H:i" }}</p>
+      {% for value, label in conditions.items %}{% if value == entry.condition %}<p>{{ label }}</p>{% endif %}{% endfor %}
+      {% if role == 'warehouse' %}
+      <form method="post">
+        {% csrf_token %}<input type="hidden" name="flow" value="identify_return"><input type="hidden" name="entry_id" value="{{ entry.pk }}">
+        <label>ID существующей поставки <input name="delivery_id" required maxlength="36"></label>
+        <label>Основание сопоставления <input name="resolution" required maxlength="400"></label>
+        <button>Связать с поставкой</button>
+      </form>
+      {% endif %}
+    </article>
+    {% empty %}<p>Очередь пуста.</p>{% endfor %}
+    {% if unidentified.has_previous %}<a href="?queue={{ unidentified.previous_page_number }}#unknown-returns">Предыдущая страница очереди</a>{% endif %}
+    {% if unidentified.has_next %}<a href="?queue={{ unidentified.next_page_number }}#unknown-returns">Следующая страница очереди</a>{% endif %}
+  </section>
+  {% endif %}
   {% for row in tasks %}
   <section class="work-item">
     <h2>Возврат по заказу {{ row.delivery.order_id }} · попытка {{ row.delivery.attempt }}</h2>
-    <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision }}{% endif %}</p>
+    <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision_label }}{% endif %}</p>
+    <p>ID поставки <code>{{ row.delivery_id }}</code></p>
+    {% for entry in row.identified_entries.all %}
+    <p>Запись из очереди разбора · {{ entry.reported_product|default:"Товар не определён" }} × {{ entry.quantity }} · {{ entry.notes }} · {{ entry.registered_by.get_username }} · {{ entry.created_at|date:"d.m.Y H:i" }}{% for value, label in conditions.items %}{% if value == entry.condition %} · {{ label }}{% endif %}{% endfor %}</p>
+    <p>{{ entry.resolution }} · {{ entry.identified_by.get_username }} · {{ entry.identified_at|date:"d.m.Y H:i" }}</p>
+    {% endfor %}
     {% if row.delivery.acceptance %}
     <p>Получатель {{ row.delivery.acceptance.recipient }}</p>
     <table>
@@ -19,12 +59,26 @@
       {% endfor %}</tbody>
     </table>
     {% endif %}
-    {% if row.received_at %}<p>Принято {{ row.received_at|date:"d.m.Y H:i" }} · {% for sku, qty in row.actual_lines.items %}{{ sku }} × {{ qty }} {% endfor %}</p>{% endif %}
+    {% if row.received_at %}
+    <p>Принято {{ row.received_at|date:"d.m.Y H:i" }}</p>
+    <ul>{% for sku, qty, condition in row.received %}<li>{{ sku }} × {{ qty }}{% if qty %} · {{ condition }}{% endif %}</li>{% endfor %}</ul>
+    {% if row.transport_notes %}<p>{{ row.transport_notes }}</p>{% endif %}
+    {% endif %}
+    {% if row.delivery.return_history %}
+    <ul>{% for event in row.delivery.return_history %}
+      <li>{{ event.label }} · {{ event.actor.get_username }} · {{ event.happened_at|date:"d.m.Y H:i" }}{% if event.reason %} · {{ event.reason }}{% endif %}</li>
+    {% endfor %}</ul>
+    {% endif %}
     {% if role == 'warehouse' and row.status == 'expected' %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
-      {% for sku, qty in row.expected %}<label>{{ sku }} · ожидается {{ qty }}
-        <input name="quantity" type="number" value="{{ qty }}" min="0" max="{{ qty }}" required></label>{% endfor %}
+      {% for sku, qty in row.expected %}
+      <fieldset><legend>{{ sku }} · ожидается {{ qty }}</legend>
+        <label>Получено <input name="quantity" type="number" value="{{ qty }}" min="0" max="{{ qty }}" required></label>
+        <label>Состояние <select name="condition">{% for value, label in conditions.items %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+      </fieldset>
+      {% endfor %}
+      <label>Условия перевозки и время вне хранения <textarea name="transport_notes" maxlength="400"></textarea></label>
       <label>Причина расхождения <input name="reason" maxlength="400"></label>
       <button>Принять на склад</button>
     </form>

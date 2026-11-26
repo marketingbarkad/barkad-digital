@@ -4,9 +4,10 @@ from django.utils import timezone
 
 from . import dispatch, referrals
 from .access import staff_role
-from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, operation_key, text_field
+from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import PICKING_READY_ACTIONS, require_role
-from .models import Audit, Cancellation, Delivery, NotificationReceipt, Order, Outbox, Picking, WarehouseReturn
+from .models import (Audit, Cancellation, Delivery, NotificationReceipt, Order, Outbox, Picking,
+                     UnidentifiedReturn, WarehouseReturn)
 from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
 from .sales import audit, visible_orders
@@ -30,7 +31,9 @@ EVENT_LABELS = {
 }
 SHIPPING_READY_LABEL = "Заказ готов к отгрузке"
 ROUTE_CANCELLATION_LABEL = "Заказ отменён и исключён из маршрута"
+RETURN_CONDITIONS = {"unknown": "Не определено", "intact": "Без видимых повреждений", "damaged": "Повреждён"}
 RETURN_DECISIONS = {
+    "recheck": "Дополнительная проверка", "reject": "Отклонить возврат",
     "quarantine": "Карантин", "dispose_review": "Передать на рассмотрение списания",
     "accounting_review": "Передать на учётную проверку",
     REDISPATCH_DECISION: "Разрешить повторную доставку",
@@ -42,10 +45,54 @@ def return_tasks(user):
     return WarehouseReturn.objects.select_related("delivery").order_by("-created_at", "pk")
 
 
+def unidentified_returns(user):
+    require_role(user, "warehouse", "quality")
+    return (UnidentifiedReturn.objects.filter(warehouse_return__isnull=True)
+            .select_related("registered_by").order_by("created_at", "pk"))
+
+
+def return_condition(data):
+    condition = text_field(data, "condition", 12, required=False) or "unknown"
+    if condition not in RETURN_CONDITIONS:
+        raise bad_input("condition")
+    return condition
+
+
+def register_unidentified_return(user, data):
+    require_role(user, "warehouse")
+    return UnidentifiedReturn.objects.create(
+        reported_product=text_field(data, "reported_product", 120, required=False),
+        quantity=natural(data, "quantity"), condition=return_condition(data),
+        notes=text_field(data, "notes", 400), registered_by=user,
+    )
+
+
+@transaction.atomic
+def identify_return(user, data):
+    require_role(user, "warehouse")
+    entry_id = identity(data.get("entry_id"))
+    delivery_id = identity(data.get("delivery_id"))
+    resolution = text_field(data, "resolution", 400)
+    entry = UnidentifiedReturn.objects.select_for_update().filter(pk=entry_id).first()
+    if entry is None:
+        raise missing()
+    if entry.warehouse_return_id:
+        raise Problem("invalid_transition", "Поставка по этому возврату уже установлена.", 409)
+    row = WarehouseReturn.objects.select_for_update().filter(delivery_id=delivery_id).first()
+    if row is None:
+        raise missing()
+    entry.warehouse_return = row
+    entry.identified_by = user
+    entry.identified_at = timezone.now()
+    entry.resolution = resolution
+    entry.save(update_fields=("warehouse_return", "identified_by", "identified_at", "resolution"))
+
+
 def return_view(row):
     return {"id": str(row.pk), "order_id": str(row.delivery.order_id), "delivery_id": str(row.delivery_id),
             "status": row.status, "version": row.version, "expected_lines": row.expected_lines,
             "actual_lines": row.actual_lines, "decision": row.decision,
+            "conditions": row.conditions or {}, "transport_notes": row.transport_notes,
             **({"acceptance": row.delivery.acceptance} if row.delivery.acceptance else {}),
             "received_at": row.received_at.isoformat() if row.received_at else None,
             "assessed_at": row.assessed_at.isoformat() if row.assessed_at else None}
@@ -69,6 +116,7 @@ def receive_return(user, return_id, data):
     if not isinstance(lines, list) or len(lines) != len(row.expected_lines):
         raise bad_input("actual_lines")
     actual = {}
+    conditions = {}
     for line in lines:
         if not isinstance(line, dict):
             raise bad_input("actual_lines")
@@ -76,13 +124,18 @@ def receive_return(user, return_id, data):
         if sku in actual or sku not in row.expected_lines:
             raise bad_input("actual_lines")
         actual[sku] = natural(line, "quantity", 0, row.expected_lines[sku])
+        condition = return_condition(line)
+        if actual[sku]:
+            conditions[sku] = condition
     reason = text_field(data, "reason", 400, required=actual != row.expected_lines)
     row.status = "received"
     row.actual_lines = actual
+    row.conditions = conditions
+    row.transport_notes = text_field(data, "transport_notes", 400, required=False)
     row.version += 1
     row.received_at = timezone.now()
-    row.save(update_fields=("status", "actual_lines", "version", "received_at"))
-    audit(row.delivery.order, user, "warehouse_receive", "expected", row.status, reason)
+    row.save(update_fields=("status", "actual_lines", "conditions", "transport_notes", "version", "received_at"))
+    audit(row.delivery.order, user, "warehouse_receive", "expected", row.status, reason, delivery=row.delivery)
     return return_view(row)
 
 
@@ -94,14 +147,14 @@ def assess_return(user, return_id, data):
     if decision not in RETURN_DECISIONS:
         raise bad_input("decision")
     if decision == REDISPATCH_DECISION and not may_release(row):
-        raise Problem("invalid_transition", "Повтор доступен после полного возврата неудачной доставки в демо.", 409)
+        raise Problem("invalid_transition", "Для повтора в демо нужен полный возврат после сбоя и отметка об отсутствии повреждений по каждой позиции.", 409)
     reason = text_field(data, "reason", 400)
-    row.status = "assessed"
+    row.status = "received" if decision == "recheck" else "assessed"
     row.decision = decision
     row.version += 1
-    row.assessed_at = timezone.now()
+    row.assessed_at = timezone.now() if row.status == "assessed" else None
     row.save(update_fields=("status", "decision", "version", "assessed_at"))
-    audit(row.delivery.order, user, "warehouse_quality", "received", decision, reason)
+    audit(row.delivery.order, user, "warehouse_quality", "received", decision, reason, delivery=row.delivery)
     return return_view(row)
 
 

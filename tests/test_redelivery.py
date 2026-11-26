@@ -44,7 +44,7 @@ class RedeliveryTests(TestCase):
     def receive(self, quantity):
         base = f"/warehouse-returns/{self.returned.pk}"
         received = self.post("warehouse", base + "/receive", {
-            "version": 1, "actual_lines": [{"sku": "P", "quantity": quantity}], "reason": "Проверено на складе",
+            "version": 1, "actual_lines": [{"sku": "P", "quantity": quantity, "condition": "intact"}], "reason": "Проверено на складе",
         })
         self.assertEqual(received.status_code, 200, received.content)
         return self.post("quality", base + "/quality", {

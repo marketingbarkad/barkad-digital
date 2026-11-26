@@ -13,8 +13,11 @@ REDISPATCH_DECISION = "redelivery"
 
 
 def may_release(row):
+    complete = bool(row.expected_lines) and row.actual_lines == row.expected_lines
+    intact = row.conditions == dict.fromkeys(row.expected_lines, "intact")
+    legacy_approval = row.conditions is None and row.status == "assessed" and row.decision == REDISPATCH_DECISION
     return (settings.BARKAD_DEMO and row.delivery.is_current and row.delivery.status == "failed"
-            and bool(row.expected_lines) and row.actual_lines == row.expected_lines)
+            and complete and (intact or legacy_approval))
 
 
 def planned_interval(data, *, local=False):

@@ -803,6 +803,24 @@ class WarehouseReturn(Identified):
     created_at = models.DateTimeField(auto_now_add=True)
     received_at = models.DateTimeField(null=True)
     assessed_at = models.DateTimeField(null=True)
+    conditions = models.JSONField(null=True, blank=True)
+    transport_notes = models.CharField(max_length=400, blank=True)
+
+
+class UnidentifiedReturn(Identified):
+    reported_product = models.CharField(max_length=120, blank=True)
+    quantity = models.PositiveIntegerField()
+    condition = models.CharField(max_length=12)
+    notes = models.CharField(max_length=400)
+    registered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                      related_name="unidentified_returns_registered")
+    created_at = models.DateTimeField(auto_now_add=True)
+    warehouse_return = models.ForeignKey(WarehouseReturn, null=True, blank=True, on_delete=models.PROTECT,
+                                         related_name="identified_entries")
+    identified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT,
+                                      related_name="unidentified_returns_identified")
+    identified_at = models.DateTimeField(null=True)
+    resolution = models.CharField(max_length=400, blank=True)
 
 
 class Cancellation(Identified):

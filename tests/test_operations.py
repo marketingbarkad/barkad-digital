@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from commerce.models import Delivery, Order, OrderLine, Product, StaffProfile
+from commerce.models import Delivery, Order, OrderLine, Product, StaffProfile, WarehouseReturn
 from commerce.sales import audit
 
 
@@ -60,6 +60,76 @@ class OperationsTests(TestCase):
         self.assertEqual(self.product.available, 15)
         self.assertEqual(self.order.status, "exception")
         self.assertEqual(self.order.payment_status, "paid")
+
+    def test_damaged_complete_return_is_documented_and_requires_quality_disposition(self):
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
+        row = WarehouseReturn.objects.create(delivery=delivery, expected_lines={"MANTI": 4})
+        endpoint = f"/warehouse-returns/{row.pk}"
+        self.client.force_login(self.warehouse)
+        data = {"version": 1, "actual_lines": [{"sku": "MANTI", "quantity": 4, "condition": "damaged"}],
+                "transport_notes": "Упаковка порвана; время вне холода неизвестно"}
+        invalid = data | {"actual_lines": [data["actual_lines"][0] | {"condition": "invalid"}]}
+        self.assertEqual(self.post(endpoint + "/receive", invalid).status_code, 400)
+        receipt = self.post(endpoint + "/receive", data)
+        self.assertEqual(receipt.status_code, 200, receipt.content)
+        self.assertEqual(receipt.json()["conditions"], {"MANTI": "damaged"})
+        self.assertEqual(receipt.json()["transport_notes"], data["transport_notes"])
+        self.client.force_login(self.quality)
+        office = self.client.get("/office/returns/")
+        self.assertContains(office, "Упаковка порвана")
+        self.assertContains(office, "Повреждён")
+        self.assertNotContains(office, 'value="redelivery"')
+        with self.settings(BARKAD_DEMO=True):
+            denied = self.post(endpoint + "/quality", {"version": 2, "decision": "redelivery", "reason": "Повтор"})
+        self.assertEqual(denied.status_code, 409)
+        result = self.post(endpoint + "/quality", {"version": 2, "decision": "recheck", "reason": "Сверить условия"})
+        self.assertEqual(result.json()["status"], "received")
+        result = self.post(endpoint + "/quality", {"version": 3, "decision": "quarantine", "reason": "Повреждение"})
+        self.assertEqual(result.json()["decision"], "quarantine")
+        self.assertContains(self.client.get("/office/returns/"), "Сверить условия")
+        self.assertEqual(list(self.order.audit.filter(delivery=delivery).values_list("actor_id", flat=True)),
+                         [self.warehouse.pk, self.quality.pk, self.quality.pk])
+        self.product.refresh_from_db()
+        self.assertEqual((self.product.available, self.product.stock_version), (15, 4))
+
+    def test_unidentified_return_stays_in_queue_until_warehouse_links_real_delivery(self):
+        url = "/office/returns/"
+        delivered = {"flow": "register_unidentified", "reported_product": "Пакет с биркой М-42",
+                     "quantity": "2", "condition": "unknown", "notes": "Документ отсутствует"}
+        self.client.force_login(self.quality)
+        self.assertEqual(self.client.post(url, delivered).status_code, 403)
+        self.client.force_login(self.warehouse)
+        self.assertRedirects(self.client.post(url, delivered), url)
+        page = self.client.get(url)
+        self.assertContains(page, "Пакет с биркой М-42")
+        entry = page.context["unidentified"][0]
+        self.assertIsNone(entry.warehouse_return_id)
+        self.assertEqual(entry.registered_by, self.warehouse)
+        self.assertEqual(Delivery.objects.count(), 0)
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
+        row = WarehouseReturn.objects.create(delivery=delivery, expected_lines={"MANTI": 4})
+        link = {"flow": "identify_return", "entry_id": entry.pk, "delivery_id": delivery.pk,
+                "resolution": "Поставку подтвердил курьер"}
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(url), "М-42", status_code=403)
+        self.client.force_login(self.quality)
+        self.assertContains(self.client.get(url), "М-42")
+        self.assertEqual(self.client.post(url, link).status_code, 403)
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.post(url, link | {"delivery_id": entry.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(url, link), url)
+        self.assertEqual(self.client.post(url, link).status_code, 409)
+        self.assertEqual(list(self.client.get(url).context["unidentified"]), [])
+        entry.refresh_from_db()
+        row.refresh_from_db()
+        self.assertEqual((entry.warehouse_return, entry.identified_by), (row, self.warehouse))
+        self.assertEqual((row.status, row.actual_lines), ("expected", {}))
+        self.assertContains(self.client.get(url), "Поставку подтвердил курьер")
+        receipt = {"id": row.pk, "version": 1, "quantity": "2", "condition": "unknown",
+                   "reason": "Возвращена часть партии", "transport_notes": "Температура не подтверждена"}
+        self.assertRedirects(self.client.post(url, receipt), url)
+        row.refresh_from_db()
+        self.assertEqual((row.actual_lines, row.conditions), ({"MANTI": 2}, {"MANTI": "unknown"}))
 
     def test_claim_resolution_records_reason_and_releases_rejected_quantity(self):
         Delivery.objects.create(order=self.order, assignee=self.courier, status="delivered")
