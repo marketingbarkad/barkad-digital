@@ -17,6 +17,9 @@
     {% if staff_role == 'warehouse' or staff_role == 'quality' %}
     <a href="{% url 'picking_office' %}"{% if active == 'picking_office' %} aria-current="page"{% endif %}>Комплектация</a>
     {% endif %}
+    {% if staff_role == 'warehouse' or staff_role == 'logist' %}
+    <a href="{% url 'shipping_office' %}"{% if active == 'shipping_office' %} aria-current="page"{% endif %}>Готовые к отгрузке</a>
+    {% endif %}
     {% if staff_role == 'warehouse' or staff_role == 'director' %}
     <a href="{% url 'stock_office' %}"{% if active == 'stock_office' %} aria-current="page"{% endif %}>Склад и остатки</a>
     {% endif %}

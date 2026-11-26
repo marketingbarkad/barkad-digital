@@ -5,7 +5,7 @@ from django.utils import timezone
 from . import dispatch, referrals
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, natural, operation_key, text_field
-from .fulfillment import require_role
+from .fulfillment import PICKING_READY_ACTIONS, require_role
 from .models import Audit, Cancellation, Delivery, NotificationReceipt, Order, Outbox, Picking, WarehouseReturn
 from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
@@ -28,6 +28,7 @@ EVENT_LABELS = {
     "cancel_request": "Запрос на отмену зарегистрирован",
     "cancel_review": "Запрос на отмену рассмотрен",
 }
+SHIPPING_READY_LABEL = "Заказ готов к отгрузке"
 ROUTE_CANCELLATION_LABEL = "Заказ отменён и исключён из маршрута"
 RETURN_DECISIONS = {
     "quarantine": "Карантин", "dispose_review": "Передать на рассмотрение списания",
@@ -218,6 +219,8 @@ def notifications(user):
     if role in {"courier", "expediter"}:
         events = Audit.objects.filter(action=dispatch.CANCEL_STOP, delivery__assignee=user,
                                       order__site__isnull=role == "courier")
+    elif role == "logist":
+        events = Audit.objects.filter(action__in=PICKING_READY_ACTIONS, current="ready")
     elif role:
         raise forbidden()
     else:
@@ -229,7 +232,12 @@ def notifications(user):
 
 
 def notification_view(event):
-    label = ROUTE_CANCELLATION_LABEL if event.action == dispatch.CANCEL_STOP else EVENT_LABELS[event.action]
+    if event.action == dispatch.CANCEL_STOP:
+        label = ROUTE_CANCELLATION_LABEL
+    elif event.action in PICKING_READY_ACTIONS:
+        label = SHIPPING_READY_LABEL
+    else:
+        label = EVENT_LABELS[event.action]
     return {"id": event.pk, "order_id": str(event.order_id), "event": event.action,
             "label": label, "read": event.already_read, "created_at": event.happened_at.isoformat()}
 

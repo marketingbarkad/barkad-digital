@@ -7,6 +7,9 @@ from commerce.models import (
 )
 
 
+from .test_shipping import receive_full_handoff
+
+
 API = "/api/v1"
 
 
@@ -185,7 +188,9 @@ class ReleaseTests(TestCase):
         self.assertEqual(self.client.get(API + "/my/deliveries").json()["items"], [])
         self.assertEqual(self.post(f"/deliveries/{delivery['id']}/actions", {"action": "collect", "version": 1}).status_code, 404)
         self.client.force_login(self.courier)
-        for version, action in enumerate(("collect", "depart", "deliver"), start=1):
+        receipt = Delivery.objects.get(pk=delivery["id"])
+        receive_full_handoff(self.client, self.warehouse, receipt)
+        for version, action in enumerate(("depart", "deliver"), start=receipt.version):
             result = self.post(f"/deliveries/{delivery['id']}/actions", {
                 "version": version, "action": action, "reason": "Получил покупатель",
             })

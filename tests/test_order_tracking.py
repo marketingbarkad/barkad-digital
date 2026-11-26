@@ -5,7 +5,10 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from commerce.access import new_session
-from commerce.models import DeliveryWindow, NotificationReceipt, Outbox, Product, StaffProfile, WarehouseReturn
+from commerce.models import Delivery, DeliveryWindow, NotificationReceipt, Outbox, Product, StaffProfile, WarehouseReturn
+
+
+from .test_shipping import receive_full_handoff
 
 
 @override_settings(BARKAD_1C_TOKEN="training-tracking-token")
@@ -73,9 +76,10 @@ class RetailTrackingTests(TestCase):
                 }, status=201)
                 path = f'/deliveries/{delivery["id"]}/actions'
                 courier = self.as_role("courier")
-                self.post(courier, path, {"action": "collect", "version": 1})
-                self.post(courier, path, {"action": "depart", "version": 2})
-                action = {"action": outcome, "version": 3, "reason": "Внутренние данные курьера"}
+                receipt = Delivery.objects.get(pk=delivery["id"])
+                receive_full_handoff(courier, self.staff["warehouse"], receipt)
+                self.post(courier, path, {"action": "depart", "version": receipt.version})
+                action = {"action": outcome, "version": receipt.version + 1, "reason": "Внутренние данные курьера"}
                 self.post(courier, path, action, HTTP_IDEMPOTENCY_KEY=outcome)
                 self.post(courier, path, action, HTTP_IDEMPOTENCY_KEY=outcome)
                 self.assertEqual(WarehouseReturn.objects.filter(delivery_id=delivery["id"]).count(), int(outcome == "fail"))

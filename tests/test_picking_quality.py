@@ -4,6 +4,9 @@ from django.test import TestCase
 from commerce.models import Delivery, Order, OrderLine, Picking, Product, StaffProfile
 
 
+from .test_shipping import receive_full_handoff
+
+
 class PickingQualityTests(TestCase):
     office = "/office/picking/"
     preparation = {"packaging_intact": True, "label_readable": True}
@@ -72,7 +75,9 @@ class PickingQualityTests(TestCase):
         self.assertEqual(response.status_code, 302, response.content)
         self.task.refresh_from_db()
         self.assertEqual(self.task.status, "ready")
-        self.assertEqual(self.collect().status_code, 200)
+        self.client.force_login(self.courier)
+        receive_full_handoff(self.client, self.picker, self.delivery)
+        self.assertEqual(self.delivery.status, "collected")
 
     def test_back_office_can_report_damage_with_full_quantity_without_separate_check(self):
         self.task.quality_required = False

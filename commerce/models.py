@@ -256,6 +256,8 @@ class Delivery(Identified):
     is_current = models.BooleanField(default=True)
     retry_starts_at = models.DateTimeField(null=True, blank=True)
     retry_ends_at = models.DateTimeField(null=True, blank=True)
+    handoff_scheduled_at = models.DateTimeField(null=True, blank=True)
+    transport_notes = models.CharField(max_length=400, blank=True, default="")
 
     class Meta:
         constraints = [
@@ -263,6 +265,25 @@ class Delivery(Identified):
             models.UniqueConstraint(fields=["order", "attempt"], name="unique_order_delivery_attempt"),
             models.UniqueConstraint(fields=["order"], condition=models.Q(is_current=True), name="unique_current_delivery"),
         ]
+
+
+class DeliveryHandoff(models.Model):
+    delivery = models.ForeignKey(Delivery, related_name="handoffs", on_delete=models.PROTECT)
+    collector = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="warehouse_receipts", on_delete=models.PROTECT)
+    delivery_version = models.PositiveIntegerField()
+    status = models.CharField(max_length=16)
+    packed_lines = models.JSONField()
+    received_lines = models.JSONField()
+    places = models.PositiveIntegerField()
+    reason = models.CharField(max_length=400, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    warehouse_user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="warehouse_confirmations",
+                                       null=True, on_delete=models.PROTECT)
+    warehouse_at = models.DateTimeField(null=True)
+    warehouse_reason = models.CharField(max_length=400, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["delivery", "delivery_version"], name="unique_handoff_revision")]
 
 
 class DeliveryActionReceipt(models.Model):

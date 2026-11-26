@@ -1,0 +1,103 @@
+from django import forms
+from django.contrib.auth.decorators import login_required
+from django.db.models import OuterRef, Prefetch, Subquery
+from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from . import delivery_review, fulfillment, operations
+from .access import staff_role
+from .api import listing
+from .contracts import Problem, bad_input, identity
+from .models import Audit, Delivery, Picking
+from .operations_web import submission
+from .registry_web import register_page
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def shipping(request):
+    actor = request.user
+    role = staff_role(actor)
+    template = "commerce/shipping.html"
+    if request.method == "POST":
+        try:
+            decision = request.POST.get("decision")
+            if decision == "read_notice":
+                fulfillment.require_role(actor, "logist")
+                try:
+                    notice_id = int(request.POST.get("notice_id", ""))
+                except ValueError:
+                    raise bad_input("notice_id") from None
+                operations.mark_notification(actor, notice_id)
+            elif decision == "schedule":
+                fulfillment.require_role(actor, "logist")
+                delivery_id, data = submission(request)
+                try:
+                    data["scheduled_at"] = forms.DateTimeField(required=False).clean(data.get("scheduled_at"))
+                except (forms.ValidationError, OverflowError):
+                    raise bad_input("scheduled_at") from None
+                fulfillment.schedule_handoff(actor, delivery_id, data)
+            else:
+                fulfillment.require_role(actor, "warehouse")
+                delivery_id, data = submission(request)
+                fulfillment.confirm_handoff(actor, delivery_id, data)
+        except Problem as problem:
+            return render(request, template, {"error": str(problem)}, status=problem.status)
+        return redirect("shipping_office")
+
+    def load_rows():
+        fulfillment.require_role(actor, "warehouse", "logist")
+        state = request.GET.get("state", "ready")
+        if state not in ("ready", "handed_off"):
+            raise bad_input("state")
+        if role == "logist" or actor.has_perm("commerce.dispatch_picking"):
+            rows = Picking.objects.all()
+        else:
+            rows = fulfillment.visible_picking(actor)
+        rows = rows.filter(status=state)
+        channel = request.GET.get("channel", "")
+        if channel:
+            if channel not in ("b2b", "b2c"):
+                raise bad_input("channel")
+            rows = rows.filter(order__site__isnull=channel == "b2c")
+        plan = request.GET.get("plan", "")
+        if plan:
+            rows = rows.filter(order__delivery_attempts__plan_id=identity(plan), order__delivery_attempts__is_current=True)
+        ready_time = Audit.objects.filter(order_id=OuterRef("order_id"), current="ready",
+                                          action__in=fulfillment.PICKING_READY_ACTIONS)
+        deliveries = Delivery.objects.filter(is_current=True).select_related("plan", "assignee")
+        rows = rows.select_related("order__site", "order__outbox").annotate(
+            ready_at=Subquery(ready_time.order_by("-happened_at", "-pk").values("happened_at")[:1]),
+        ).prefetch_related(Prefetch("order__delivery_attempts", queryset=deliveries, to_attr="shipping_deliveries"))
+        page = listing(request, fulfillment.order_picking_queue(rows), lambda row: row)
+        documents = delivery_review.revisions().filter(
+            document__order_id__in=[row.order_id for row in page["items"]],
+        ).select_related("document").defer("payload").order_by("kind", "number")
+        documents_by_order = {}
+        for doc in documents:
+            documents_by_order.setdefault(doc.document.order_id, []).append(doc)
+        for row in page["items"]:
+            row.packed_count = sum(row.actual_lines.values()) if row.actual_lines else None
+            row.documents = documents_by_order.get(row.order_id, [])
+            row.delivery = next(iter(row.order.shipping_deliveries), None)
+            row.history = []
+            row.can_confirm = False
+            row.can_schedule = False
+            if row.delivery:
+                row.history = list(row.delivery.handoffs.select_related("collector", "warehouse_user").order_by("-pk")[:5])
+                waiting = (row.history and row.history[0].status == "waiting"
+                           and row.history[0].collector_id == row.delivery.assignee_id
+                           and row.history[0].delivery_version == row.delivery.version)
+                row.can_confirm = role == "warehouse" and state == "ready" and waiting
+                row.can_schedule = role == "logist" and state == "ready" and row.delivery.status == "assigned" and not waiting
+                for receipt in row.history:
+                    receipt.quantities = [(sku, count, receipt.received_lines.get(sku))
+                                          for sku, count in receipt.packed_lines.items()]
+        notices = operations.notifications(actor).filter(already_read=False) if role == "logist" else None
+        return {**page, "state": state, "channel": channel, "plan": plan,
+                "notice_count": notices.count() if notices is not None else 0,
+                "notices": list(notices[:5]) if notices is not None else []}
+
+    return register_page(request, template, load_rows)

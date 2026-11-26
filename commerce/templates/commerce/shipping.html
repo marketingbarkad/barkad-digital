@@ -1,0 +1,72 @@
+{% extends "commerce/base.html" %}
+{% block title %}Готовые к отгрузке · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office operations-office">
+  <header class="operations-heading"><h1>Готовые к отгрузке</h1></header>
+  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'shipping_office' %}">К очереди отгрузки</a></p>
+  {% else %}
+  {% if notices %}<section class="work-item operations-panel" aria-label="Уведомления логистики">
+    <h2>Новых готовых заказов · {{ notice_count }}</h2>
+    {% for notice in notices %}<form method="post">{% csrf_token %}
+      <input type="hidden" name="notice_id" value="{{ notice.pk }}">
+      <span>{{ notice.order_id }} · {{ notice.happened_at|date:"d.m.Y H:i" }}</span>
+      <button name="decision" value="read_notice">Отметить прочитанным</button>
+    </form>{% endfor %}
+  </section>{% endif %}
+  <form method="get" class="filters" aria-label="Фильтры отгрузки">
+    <label>Статус <select name="state">
+      <option value="ready"{% if state == 'ready' %} selected{% endif %}>Готовы к передаче</option>
+      <option value="handed_off"{% if state == 'handed_off' %} selected{% endif %}>Переданы</option>
+    </select></label>
+    <label>Канал <select name="channel">
+      <option value="">Все</option><option value="b2c"{% if channel == 'b2c' %} selected{% endif %}>Розница</option>
+      <option value="b2b"{% if channel == 'b2b' %} selected{% endif %}>Опт</option>
+    </select></label>
+    {% if plan %}<input type="hidden" name="plan" value="{{ plan }}">{% endif %}
+    <button>Показать</button><a href="{% url 'shipping_office' %}">Сбросить</a>
+  </form>
+  {% for task in items %}
+  <section class="work-item operations-panel">
+    <h2>Заказ {{ task.order_id }} · {% if task.order.site_id %}B2B{% else %}B2C{% endif %}</h2>
+    <dl>
+      <dt>Задание склада</dt><dd>{{ task.pk }}</dd>
+      {% if task.order.site_id %}<dt>Торговая точка</dt><dd>{{ task.order.site.name }}</dd>{% endif %}
+      <dt>Адрес</dt><dd>{{ task.order.address }}</dd>
+      <dt>Готов с</dt><dd>{{ task.ready_at|date:"d.m.Y H:i"|default:"Время не зафиксировано" }}</dd>
+      <dt>Контроль качества</dt><dd>{% if task.quality_required %}Пройден{% else %}Отдельная проверка не требовалась{% endif %}</dd>
+      <dt>Собрано единиц продукции</dt><dd>{{ task.packed_count|default_if_none:"Не зафиксировано" }}</dd>
+      <dt>Исполнитель</dt><dd>{{ task.delivery.assignee.username|default:"Не назначен" }}</dd>
+      <dt>Плановое время передачи</dt><dd>{{ task.delivery.handoff_scheduled_at|date:"d.m.Y H:i"|default:"Не назначено" }}</dd>
+      {% if task.delivery.transport_notes %}<dt>Условия перевозки</dt><dd>{{ task.delivery.transport_notes }}</dd>{% endif %}
+      {% if task.delivery.plan_id %}<dt>Маршрут</dt><dd><a href="?plan={{ task.delivery.plan_id }}&amp;state={{ state }}">{{ task.delivery.plan.name }}</a> · {{ task.delivery.plan.day|date:"d.m.Y" }}</dd>{% endif %}
+      {% if task.order.outbox.external_id %}<dt>Документ заказа в 1С</dt><dd>{{ task.order.outbox.external_id }}</dd>{% endif %}
+      {% if task.documents %}<dt>Документы поставки</dt><dd>{% for doc in task.documents %}{{ doc.number }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+    </dl>
+    {% if task.history %}<h3>Подтверждения получения</h3>
+    <ul class="operations-lines">{% for receipt in task.history %}<li><div>
+      <strong>{{ receipt.places }} груз. мест · {{ receipt.collector.username }} · {{ receipt.received_at|date:"d.m.Y H:i" }}</strong>
+      {% if receipt.reason %}<p>{{ receipt.reason }}</p>{% endif %}
+      <ul>{% for sku, packed, received in receipt.quantities %}<li>{{ sku }} · собрано {{ packed }}, принято {{ received }}</li>{% endfor %}</ul>
+      {% if receipt.warehouse_at %}<p>Склад · {{ receipt.warehouse_user.username }} · {{ receipt.warehouse_at|date:"d.m.Y H:i" }}</p>{% endif %}
+      {% if receipt.warehouse_reason %}<p>{{ receipt.warehouse_reason }}</p>{% endif %}
+      {% if receipt.status == 'discrepancy' %}<p>Расхождение</p>{% elif receipt.status == 'confirmed' %}<p>Передано</p>{% elif forloop.first and receipt.delivery_version == task.delivery.version %}<p>Ожидает подтверждения склада</p>{% else %}<p>Запись из предыдущего назначения</p>{% endif %}
+    </div></li>{% endfor %}</ul>
+    {% endif %}
+    {% if task.can_schedule %}<form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">
+      <label>Плановое время передачи по Бишкеку <input type="datetime-local" name="scheduled_at" value="{{ task.delivery.handoff_scheduled_at|date:"Y-m-d\TH:i" }}"></label>
+      <label>Условия перевозки <input name="transport_notes" maxlength="400" value="{{ task.delivery.transport_notes }}"></label>
+      <button name="decision" value="schedule">Сохранить план передачи</button>
+    </form>{% endif %}
+    {% if task.can_confirm %}<form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">
+      <label>Причина расхождения <input name="reason" maxlength="400"></label>
+      <button name="decision" value="confirm">Подтвердить передачу</button>
+      <button name="decision" value="reject">Зафиксировать расхождение</button>
+    </form>{% endif %}
+  </section>
+  {% empty %}<p>Заказов по этому фильтру нет.</p>{% endfor %}
+  {% include "commerce/operations_pagination.html" %}
+  {% endif %}
+</main>
+{% endblock %}

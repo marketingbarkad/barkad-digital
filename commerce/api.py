@@ -892,7 +892,7 @@ def plan_reassign(request, user, data, plan_id):
 
 @api("GET")
 def deliveries(request, user, data):
-    queryset = fulfillment.own_deliveries(user).select_related("order__site", "order__retailreceipt", "plan").order_by(
+    queryset = fulfillment.own_deliveries(user).select_related("order__site", "order__retailreceipt", "order__picking", "plan").order_by(
         "-plan__day", "plan_id", "position", "-created_at", "pk",
     )
     return listing(request, queryset, fulfillment.delivery_view)

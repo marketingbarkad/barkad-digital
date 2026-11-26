@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from .access import staff_role
 from .contracts import bad_input, check_version, identity, missing, natural, text_field
-from .fulfillment import conflict, delivery_view, eligible_assignee, require_role
+from .fulfillment import conflict, delivery_view, eligible_assignee, handoff_in_progress, require_role
 from .models import Delivery, DeliveryPlan, Order
 from .reporting import date_field
 from .sales import audit
@@ -28,7 +28,7 @@ def plan_view(plan, *, include_stops=True):
                 "assignee_id": plan.assignee_id, "version": plan.version,
                 "closed_at": plan.closed_at.isoformat() if plan.closed_at else None}
     if include_stops:
-        stops = plan.stops.exclude(status="cancelled").select_related("order__site", "order__retailreceipt", "plan")
+        stops = plan.stops.exclude(status="cancelled").select_related("order__site", "order__retailreceipt", "order__picking", "plan")
         response["stops"] = [delivery_view(row) for row in stops.order_by("position")]
     return response
 
@@ -91,7 +91,7 @@ def change(user, plan_id, data, *, reassign=False):
     if plan.closed_at:
         raise conflict("Рейс уже закрыт.")
     stops = list(Delivery.objects.select_for_update().filter(plan=plan).exclude(status="cancelled").order_by("pk"))
-    if not stops or any(row.status != "assigned" for row in stops):
+    if not stops or any(row.status != "assigned" or handoff_in_progress(row) for row in stops):
         raise conflict("Изменение доступно до получения товара со склада.")
     reason = text_field(data, "reason", 400)
     if reassign:

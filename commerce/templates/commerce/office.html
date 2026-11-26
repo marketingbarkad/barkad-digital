@@ -46,6 +46,7 @@
   </section>
   <nav class="office-shortcuts" aria-label="Рабочие разделы">
   {% if role == 'warehouse' or role == 'director' %}<a href="{% url 'stock_office' %}">Мониторинг остатков</a>{% endif %}
+  {% if role == 'logist' or role == 'warehouse' %}<a href="{% url 'shipping_office' %}">Готовые к отгрузке</a>{% endif %}
   {% if role == 'logist' or role == 'director' %}<a href="{% url 'delivery_control' %}">Контроль доставок</a>{% endif %}
   {% if perms.commerce.view_gopaypayment %}<a href="{% url 'finance_verification' %}">Тестовые платежи GoPay</a>{% endif %}
   {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}<a href="{% url 'refund_cases' %}">Согласование возвратов</a>{% endif %}

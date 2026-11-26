@@ -13,7 +13,7 @@ from . import delivery_review, order_tracking, retail_rewards
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
-from .models import Claim, Delivery, DeliveryActionReceipt, Order, Picking, PickingCheck, WarehouseReturn
+from .models import Claim, Delivery, DeliveryActionReceipt, DeliveryHandoff, Order, Picking, PickingCheck, WarehouseReturn
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -56,11 +56,11 @@ DELIVERY_ACTIONS = {
     "collected": ("depart",),
     "in_transit": ("deliver", "partial", "fail"),
 }
-DELIVERY_STATES = {"collect": "collected", "depart": "in_transit", "deliver": "delivered",
+DELIVERY_STATES = {"depart": "in_transit", "deliver": "delivered",
                    "partial": "partial", "fail": "failed"}
 
 
-def counted_quantities(order, data):
+def counted_quantities(order, data, *, allow_excess=False):
     expected = dict(order.lines.values_list("sku", "quantity"))
     rows = data.get("actual_lines")
     if not isinstance(rows, list) or len(rows) != len(expected):
@@ -72,7 +72,7 @@ def counted_quantities(order, data):
         sku = text_field(row, "sku", 64)
         if sku not in expected or sku in actual:
             raise bad_input("actual_lines")
-        actual[sku] = natural(row, "quantity", 0, expected[sku])
+        actual[sku] = natural(row, "quantity", 0) if allow_excess else natural(row, "quantity", 0, expected[sku])
     return actual, expected
 
 
@@ -99,6 +99,7 @@ def partial_acceptance(data, accepted, shipped):
     ]}
 
 
+PICKING_READY_ACTIONS = ("picking_submit", "picking_quality", "picking_ready")
 PACKAGING_CHECKS = {"packaging_intact": "Упаковка целая", "label_readable": "Маркировка читаема"}
 QUALITY_CHECKS = {**PACKAGING_CHECKS, "items_match": "Товар соответствует заказу",
                   "quantity_verified": "Количество проверено"}
@@ -271,15 +272,117 @@ def delivery_payment(order):
     return {"method": method, "status": status, "cash_due_minor": due, "cash_receipt_recorded": received}
 
 
+def current_handoff(delivery):
+    history = delivery.handoffs.filter(collector_id=delivery.assignee_id)
+    if delivery.status == "assigned":
+        return history.filter(delivery_version=delivery.version).first()
+    return history.filter(status="confirmed").first()
+
+
+def handoff_in_progress(delivery):
+    return delivery.handoffs.filter(collector_id=delivery.assignee_id, delivery_version=delivery.version,
+                                    status="waiting").exists()
+
+
+def receive_handoff(delivery, order, actor, data):
+    task = Picking.objects.select_for_update().filter(order=order, status="ready").first()
+    if task is None:
+        raise conflict("Склад ещё не подтвердил готовность.")
+    previous = current_handoff(delivery)
+    if previous and previous.status == "waiting":
+        raise conflict("Получение уже подтверждено. Дождитесь отметки склада.")
+    received, ordered = counted_quantities(order, data, allow_excess=True)
+    # Older ready tasks may predate the requirement to record picking quantities.
+    packed = task.actual_lines or ordered
+    discrepancy = received != packed
+    reason = text_field(data, "reason", 400, required=discrepancy)
+    places = natural(data, "places", minimum=0 if discrepancy else 1)
+    delivery.version += 1
+    delivery.save(update_fields=("version",))
+    DeliveryHandoff.objects.create(delivery=delivery, collector=actor, delivery_version=delivery.version,
+                                   status="discrepancy" if discrepancy else "waiting", packed_lines=packed,
+                                   received_lines=received, places=places, reason=reason)
+    return delivery_view(delivery)
+
+
+@transaction.atomic
+def confirm_handoff(actor, delivery_id, data):
+    require_role(actor, "warehouse")
+    delivery = Delivery.objects.select_for_update().filter(pk=delivery_id, is_current=True).first()
+    if delivery is None:
+        raise missing()
+    order = Order.objects.select_for_update().get(pk=delivery.order_id)
+    task = Picking.objects.select_for_update().filter(order=order).first()
+    if task is None or (task.assignee_id not in (None, actor.pk) and not actor.has_perm("commerce.dispatch_picking")):
+        raise missing()
+    check_version(delivery, data)
+    if delivery.status != "assigned" or task.status != "ready" or order.status != "confirmed":
+        raise conflict("Передача сейчас недоступна.")
+    receipt = current_handoff(delivery)
+    if receipt is None or receipt.status != "waiting":
+        raise conflict("Нужно подтверждение исполнителя без расхождений.")
+    decision = data.get("decision")
+    if decision not in ("confirm", "reject"):
+        raise bad_input("decision")
+    receipt.warehouse_reason = text_field(data, "reason", 400, required=decision == "reject")
+    receipt.warehouse_user = actor
+    receipt.warehouse_at = timezone.now()
+    receipt.status = "confirmed" if decision == "confirm" else "discrepancy"
+    receipt.save(update_fields=("status", "warehouse_user", "warehouse_at", "warehouse_reason"))
+    if decision == "reject":
+        return
+    task.status = "handed_off"
+    task.version += 1
+    task.save(update_fields=("status", "version"))
+    delivery.status = "collected"
+    delivery.version += 1
+    delivery.save(update_fields=("status", "version"))
+    order.status = "in_progress"
+    order.version += 1
+    order.save(update_fields=("status", "version"))
+    audit(order, actor, "picking_handoff", "ready", task.status, delivery=delivery)
+    audit(order, receipt.collector, "delivery_collect", "assigned", delivery.status, delivery=delivery)
+    audit(order, actor, "order_collect", "confirmed", order.status)
+
+
+@transaction.atomic
+def schedule_handoff(actor, delivery_id, data):
+    require_role(actor, "logist")
+    delivery = Delivery.objects.select_for_update().filter(pk=delivery_id, is_current=True).first()
+    if delivery is None:
+        raise missing()
+    check_version(delivery, data)
+    receipt = current_handoff(delivery)
+    if delivery.status != "assigned" or (receipt and receipt.status == "waiting"):
+        raise conflict("Изменить план передачи можно до подтверждения исполнителя.")
+    notes = text_field(data, "transport_notes", 400, required=False)
+    delivery.handoff_scheduled_at = data["scheduled_at"]
+    delivery.transport_notes = notes
+    delivery.version += 1
+    delivery.save(update_fields=("handoff_scheduled_at", "transport_notes", "version"))
+    audit(delivery.order, actor, "handoff_schedule", "", "scheduled", notes, delivery=delivery)
+
+
 def delivery_view(delivery):
     order = delivery.order
     window = order_tracking.delivery_window(order.pricing)
+    receipt = current_handoff(delivery)
+    actions = [action for action in DELIVERY_ACTIONS.get(delivery.status, ()) if action != "partial" or order.site_id]
+    ready = None
+    if delivery.status == "assigned":
+        ready = getattr(getattr(order, "picking", None), "status", None) == "ready"
+        if not ready or (receipt and receipt.status == "waiting"):
+            actions = []
     return {
         "id": str(delivery.pk), "order_id": str(delivery.order_id), "status": delivery.status,
         "version": delivery.version, "address": order.address, "contact": order.contact,
         "payment": delivery_payment(order),
-        "actions": [action for action in DELIVERY_ACTIONS.get(delivery.status, ())
-                    if action != "partial" or order.site_id],
+        "actions": actions,
+        "ready_for_handoff": ready,
+        "handoff_scheduled_at": delivery.handoff_scheduled_at.isoformat() if delivery.handoff_scheduled_at else None,
+        "transport_notes": delivery.transport_notes,
+        "handoff": {"status": receipt.status, "places": receipt.places,
+                    "reason": receipt.warehouse_reason or receipt.reason} if receipt else None,
         "actual_lines": delivery.actual_lines,
         **({"acceptance": delivery.acceptance} if delivery.acceptance else {}),
         "plan_id": str(delivery.plan_id) if delivery.plan_id else None,
@@ -329,7 +432,7 @@ def reassign(user, delivery_id, data):
     if delivery is None:
         raise missing()
     check_version(delivery, data)
-    if delivery.status != "assigned":
+    if delivery.status != "assigned" or handoff_in_progress(delivery):
         raise conflict("Переназначение доступно до получения товара со склада.")
     if delivery.plan_id:
         raise conflict("Измените исполнителя всего маршрута.")
@@ -380,13 +483,19 @@ def delivery_action(user, delivery_id, data, key=None):
         if delivery.plan_id:
             delivery.acceptance = partial_acceptance(data, accepted, shipped)
     if action == "collect":
-        task = Picking.objects.select_for_update().filter(order=order, status="ready").first()
-        if task is None:
-            raise conflict("Склад ещё не подтвердил готовность.")
-        task.status = "handed_off"
-        task.version += 1
-        task.save(update_fields=("status", "version"))
-        audit(order, user, "picking_handoff", "ready", task.status)
+        if order.status != "confirmed":
+            raise conflict("Заказ недоступен для передачи.")
+        result = receive_handoff(delivery, order, user, data)
+    else:
+        result = advance_delivery(delivery, order, user, action, reason)
+    if key is not None:
+        snapshot = {field: value for field, value in result.items() if field not in {"address", "contact"}}
+        DeliveryActionReceipt.objects.create(delivery=delivery, actor=user, key=key,
+                                             request_hash=fingerprint, result=snapshot)
+    return result
+
+
+def advance_delivery(delivery, order, user, action, reason):
     previous = delivery.status
     delivery.status = DELIVERY_STATES[action]
     delivery.version += 1
@@ -398,21 +507,16 @@ def delivery_action(user, delivery_id, data, key=None):
                     if count > delivery.actual_lines.get(sku, 0)}
         if expected:
             WarehouseReturn.objects.create(delivery=delivery, expected_lines=expected)
-    if action in {"collect", "deliver", "fail", "partial"}:
+    if action in {"deliver", "fail", "partial"}:
         previous = order.status
-        order.status = {"collect": "in_progress", "deliver": "fulfilled", "fail": "exception",
+        order.status = {"deliver": "fulfilled", "fail": "exception",
                         "partial": "exception"}[action]
         order.version += 1
         order.save(update_fields=("status", "version"))
         audit(order, user, "order_" + action, previous, order.status)
         if action == "deliver":
             retail_rewards.after_delivery(order)
-    result = delivery_view(delivery)
-    if key is not None:
-        snapshot = {field: value for field, value in result.items() if field not in {"address", "contact"}}
-        DeliveryActionReceipt.objects.create(delivery=delivery, actor=user, key=key,
-                                             request_hash=fingerprint, result=snapshot)
-    return result
+    return delivery_view(delivery)
 
 
 def order_details(user, order_id):

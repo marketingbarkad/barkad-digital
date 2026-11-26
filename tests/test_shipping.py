@@ -1,0 +1,146 @@
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+
+from commerce.models import Audit, Company, Delivery, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
+
+
+def receive_full_handoff(client, warehouse_user, delivery):
+    result = client.post(f"/api/v1/deliveries/{delivery.pk}/actions", {
+        "action": "collect", "version": delivery.version, "places": 1,
+        "actual_lines": list(delivery.order.lines.values("sku", "quantity")),
+    }, content_type="application/json")
+    assert result.status_code == 200, result.content
+    delivery.refresh_from_db()
+    warehouse = Client()
+    warehouse.force_login(warehouse_user)
+    response = confirm_handoff(warehouse, delivery)
+    assert response.status_code == 302, response.content
+    delivery.refresh_from_db()
+
+
+def confirm_handoff(client, delivery, *, decision="confirm", reason=""):
+    return client.post("/office/shipping/", {
+        "id": delivery.pk, "version": delivery.version, "decision": decision, "reason": reason,
+    })
+
+
+class ShippingTests(TestCase):
+    office = "/office/shipping/"
+
+    def setUp(self):
+        users = get_user_model().objects
+        self.staff = {}
+        for username, role in (("warehouse", "warehouse"), ("other", "warehouse"), ("reserve", "courier"),
+                               ("logist", "logist"), ("courier", "courier"), ("expediter", "expediter")):
+            user = users.create_user(username)
+            StaffProfile.objects.create(user=user, role=role)
+            self.staff[username] = user
+        self.buyer = users.create_user("buyer")
+        self.site = Site.objects.create(company=Company.objects.create(name="Barkad Partner"), name="Точка А")
+        self.product = Product.objects.create(external_id="handoff", sku="BOX", name="Манты", retail_price_minor=50)
+
+    def order(self, channel, status="ready"):
+        order = Order.objects.create(user=self.buyer, site=self.site if channel == "b2b" else None,
+                                     address="Учебный адрес", idempotency_key=f"{channel}-{status}",
+                                     request_hash="hash", total_minor=100, status="confirmed")
+        OrderLine.objects.create(order=order, product=self.product, sku="BOX", name="Манты",
+                                 quantity=2, unit="шт", unit_price_minor=50)
+        Picking.objects.create(order=order, assignee=self.staff["warehouse"], status=status, actual_lines={"BOX": 2})
+        Outbox.objects.create(order=order, payload={}, state="acknowledged", external_id=f"1C-{channel}-{status}")
+        return Delivery.objects.create(order=order, assignee=self.staff["expediter" if channel == "b2b" else "courier"])
+
+    def login(self, name):
+        client = Client()
+        client.force_login(self.staff[name])
+        return client
+
+    def post(self, client, delivery, action="collect", **fields):
+        key = fields.pop("key", "")
+        headers = {"HTTP_IDEMPOTENCY_KEY": key} if key else {}
+        return client.post(f"/api/v1/deliveries/{delivery.pk}/actions", {
+            "action": action, "version": delivery.version, **fields,
+        }, content_type="application/json", **headers)
+
+    def test_shipping_queue_filters_ready_orders_and_respects_roles(self):
+        retail = self.order("b2c")
+        partner = self.order("b2b")
+        unfinished = self.order("b2c", status="quality_pending")
+        logist = self.login("logist")
+        response = logist.get(self.office, {"channel": "b2b"})
+        self.assertContains(response, "Готовые к отгрузке")
+        self.assertContains(response, partner.order_id)
+        self.assertContains(response, "Точка А")
+        self.assertContains(response, "1C-b2b")
+        self.assertNotContains(response, retail.order_id)
+        response = self.login("warehouse").get(self.office)
+        self.assertContains(response, retail.order_id)
+        self.assertNotContains(response, unfinished.order_id)
+        self.assertNotContains(self.login("other").get(self.office), retail.order_id)
+        self.assertEqual(self.login("courier").get(self.office).status_code, 403)
+
+    def test_logist_sees_readiness_notice_and_plans_warehouse_pickup(self):
+        delivery = self.order("b2b")
+        Audit.objects.create(order=delivery.order, actor=self.staff["warehouse"],
+                             action="picking_submit", previous="working", current="ready")
+        logist = self.login("logist")
+        feed = logist.get("/api/v1/notifications")
+        self.assertEqual(feed.status_code, 200)
+        self.assertEqual(feed.json()["items"][0]["label"], "Заказ готов к отгрузке")
+        self.assertContains(logist.get(self.office), "Новых готовых заказов")
+        response = logist.post(self.office, {
+            "id": delivery.pk, "version": delivery.version, "decision": "schedule",
+            "scheduled_at": "2026-11-27T10:30", "transport_notes": "Выдача у ворот 2",
+        })
+        self.assertEqual(response.status_code, 302, response.content)
+        page = self.login("warehouse").get(self.office)
+        self.assertContains(page, "27.11.2026 10:30")
+        self.assertContains(page, "Выдача у ворот 2")
+        self.assertNotContains(self.login("other").get(self.office), "Выдача у ворот 2")
+
+    def test_reassignment_waits_until_the_warehouse_resolves_pending_receipt(self):
+        delivery = self.order("b2c")
+        courier = self.login("courier")
+        logist = self.login("logist")
+        result = self.post(courier, delivery, places=1, actual_lines=[{"sku": "BOX", "quantity": 2}])
+        self.assertEqual(result.status_code, 200, result.content)
+        delivery.refresh_from_db()
+        path = f"/api/v1/deliveries/{delivery.pk}/reassign"
+        data = {"version": delivery.version, "assignee_id": self.staff["reserve"].pk, "reason": "Замена смены"}
+        self.assertEqual(logist.post(path, data, content_type="application/json").status_code, 409)
+        self.assertEqual(confirm_handoff(self.login("warehouse"), delivery, decision="reject",
+                                         reason="Курьер вернул все места").status_code, 302)
+        self.assertEqual(logist.post(path, data, content_type="application/json").status_code, 200)
+        delivery.refresh_from_db()
+        self.assertEqual(self.post(courier, delivery, places=1, actual_lines=[{"sku": "BOX", "quantity": 2}]).status_code, 404)
+
+    def test_both_channels_require_matching_receipt_and_warehouse_confirmation(self):
+        for channel, role in (("b2c", "courier"), ("b2b", "expediter")):
+            with self.subTest(channel=channel):
+                delivery = self.order(channel)
+                recipient = self.login(role)
+                warehouse = self.login("warehouse")
+                self.assertEqual(self.post(recipient, delivery).status_code, 400)
+                shortage = self.post(recipient, delivery, places=1, reason="Не хватает товара",
+                                     actual_lines=[{"sku": "BOX", "quantity": 1}])
+                self.assertEqual(shortage.status_code, 200, shortage.content)
+                self.assertEqual(shortage.json()["handoff"]["status"], "discrepancy")
+                delivery.refresh_from_db()
+                self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 409)
+                fields = {"places": 2, "actual_lines": [{"sku": "BOX", "quantity": 2}], "key": f"receipt-{role}"}
+                result = self.post(recipient, delivery, **fields)
+                self.assertEqual(result.status_code, 200, result.content)
+                self.assertEqual(result.json()["handoff"]["status"], "waiting")
+                self.assertEqual(self.post(recipient, delivery, **fields).json(), result.json())
+                self.assertEqual(result.json()["actions"], [])
+                delivery.refresh_from_db()
+                self.assertEqual(self.post(recipient, delivery, "depart").status_code, 409)
+                self.assertEqual(confirm_handoff(self.login("logist"), delivery).status_code, 403)
+                self.assertEqual(confirm_handoff(self.login("other"), delivery).status_code, 404)
+                self.assertContains(warehouse.get(self.office), "Не хватает товара")
+                self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 302)
+                self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 409)
+                delivery.refresh_from_db()
+                self.assertEqual(delivery.status, "collected")
+                self.assertEqual(Audit.objects.filter(order=delivery.order, action="picking_handoff").count(), 1)
+                self.assertContains(warehouse.get(self.office, {"state": "handed_off"}), delivery.order_id)
+                self.assertEqual(self.post(recipient, delivery, "depart").status_code, 200)

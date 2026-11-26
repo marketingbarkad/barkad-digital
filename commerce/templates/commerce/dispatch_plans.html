@@ -11,7 +11,7 @@
   {% if selected %}
   <section class="work-item operations-panel">
     <h2>{{ selected.name }}</h2>
-    <p><a href="#route-history">К истории изменений</a></p>
+    <p><a href="#route-history">К истории изменений</a> · <a href="{% url 'shipping_office' %}?plan={{ selected.id }}">Отгрузка по маршруту</a></p>
     <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>
     <ol>{% for row in selected.stops %}<li>{{ row.address }} · {{ row.status }} · {{ row.order_id }}</li>{% endfor %}</ol>
     {% if selected.report %}

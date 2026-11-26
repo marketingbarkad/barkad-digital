@@ -7,7 +7,7 @@ import 'courier_report.dart';
 import 'delivery_site.dart';
 import 'expediter_reports.dart';
 import 'inbox.dart';
-import 'order_details.dart' show localInterval, twoDigits;
+import 'order_details.dart' show bishkekTime, clock, localInterval, twoDigits;
 
 class DeliveryList extends StatefulWidget {
   final BarkadApi api;
@@ -47,7 +47,18 @@ class _DeliveryListState extends State<DeliveryList> {
     setState(() => busy = true);
     try {
       Json evidence = {};
-      if (action == 'deliver' || action == 'fail' || action == 'partial') {
+      if (action == 'collect') {
+        final result = await showDialog<Json>(
+          context: context,
+          builder: (_) => _WarehouseReceipt(
+            lines: (item['lines'] as List).cast<Json>(),
+          ),
+        );
+        if (result == null || !mounted) return;
+        evidence = result;
+      } else if (action == 'deliver' ||
+          action == 'fail' ||
+          action == 'partial') {
         final result = await showDialog<Json>(
           context: context,
           builder: (context) => DeliveryConfirmation(
@@ -464,6 +475,23 @@ class _DeliveryCard extends StatelessWidget {
                 when contact.isNotEmpty)
               Text(contact),
             if (paymentLabel case final label?) Text(label),
+            if (status == 'assigned' && item['handoff_scheduled_at'] is String)
+              Text(
+                  'Выдача на складе · ${pickupTime(item['handoff_scheduled_at'] as String)} (Бишкек)'),
+            if (item['transport_notes'] case final String notes
+                when notes.isNotEmpty)
+              Text(notes),
+            if (item['handoff'] case final Json receipt)
+              if (receipt['status'] == 'waiting')
+                const Text('Ожидает подтверждения склада')
+              else if (receipt['status'] == 'discrepancy') ...[
+                const Text('Расхождение при получении'),
+                if (receipt['reason'] case final String reason
+                    when reason.isNotEmpty)
+                  Text(reason),
+              ],
+            if (item['ready_for_handoff'] == false)
+              const Text('Склад ещё не подтвердил готовность'),
             if ((item['actions'] as List).isNotEmpty)
               const SizedBox(height: 12),
             Wrap(
@@ -486,6 +514,98 @@ class _DeliveryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+String pickupTime(String value) {
+  final date = bishkekTime(value);
+  return '${twoDigits(date.day)}.${twoDigits(date.month)} ${clock(date)}';
+}
+
+class _WarehouseReceipt extends StatefulWidget {
+  final List<Json> lines;
+
+  const _WarehouseReceipt({required this.lines});
+
+  @override
+  State<_WarehouseReceipt> createState() => _WarehouseReceiptState();
+}
+
+class _WarehouseReceiptState extends State<_WarehouseReceipt> {
+  int places = -1;
+  String reason = '';
+  late final quantities = {
+    for (final row in widget.lines)
+      row['sku'] as String: row['quantity'] as int,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final mismatch = widget.lines.any(
+      (row) => quantities[row['sku']] != row['quantity'],
+    );
+    final valid = quantities.values.every((quantity) => quantity >= 0) &&
+        places >= (mismatch ? 0 : 1) &&
+        (!mismatch || reason.isNotEmpty);
+    return AlertDialog(
+      title: const Text('Получение со склада'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Сверьте товары и укажите количество грузовых мест.'),
+          TextField(
+            key: const ValueKey('handoff-places'),
+            decoration: const InputDecoration(labelText: 'Грузовых мест'),
+            keyboardType: TextInputType.number,
+            onChanged: (value) =>
+                setState(() => places = int.tryParse(value) ?? -1),
+          ),
+          for (final row in widget.lines)
+            TextFormField(
+              key: ValueKey('handoff-quantity-${row['sku']}'),
+              initialValue: row['quantity'].toString(),
+              decoration: InputDecoration(
+                labelText:
+                    "${row['name']} · собрано ${row['quantity']} ${row['unit']}",
+              ),
+              keyboardType: TextInputType.number,
+              onChanged: (value) => setState(() {
+                quantities[row['sku'] as String] = int.tryParse(value) ?? -1;
+              }),
+            ),
+          if (mismatch)
+            TextFormField(
+              key: const ValueKey('handoff-reason'),
+              initialValue: reason,
+              decoration:
+                  const InputDecoration(labelText: 'Причина расхождения'),
+              maxLength: 400,
+              onChanged: (value) => setState(() => reason = value.trim()),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Назад'),
+        ),
+        FilledButton(
+          onPressed: !valid
+              ? null
+              : () => Navigator.pop(context, {
+                    'places': places,
+                    'reason': mismatch ? reason : '',
+                    'actual_lines': [
+                      for (final entry in quantities.entries)
+                        {'sku': entry.key, 'quantity': entry.value},
+                    ],
+                  }),
+          child: const Text('Подтвердить получение'),
+        ),
+      ],
     );
   }
 }

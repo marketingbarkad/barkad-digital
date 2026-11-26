@@ -7,6 +7,9 @@ from django.utils import timezone
 from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Outbox, Picking, Product, RetailReceipt, Site, StaffProfile
 
 
+from .test_shipping import receive_full_handoff
+
+
 API = "/api/v1"
 
 
@@ -73,7 +76,7 @@ class DispatchTests(TestCase):
         self.assertEqual(self.client.get(API + plan_path).status_code, 200)
         Picking.objects.filter(order=second).update(status="ready")
         stop = reordered.json()["stops"][0]
-        self.assertEqual(self.post(f"/deliveries/{stop['id']}/actions", {"version":1,"action":"collect"}).status_code, 200)
+        receive_full_handoff(self.client, self.warehouse, Delivery.objects.get(pk=stop["id"]))
         self.client.force_login(self.logist)
         self.assertEqual(self.post(plan_path + "/reorder", {**reverse, "version":2}).status_code, 409)
 
@@ -148,7 +151,7 @@ class DispatchTests(TestCase):
         Picking.objects.filter(order=order).update(status="ready")
         self.client.force_login(self.expediter)
         stop = route["stops"][0]
-        self.assertEqual(self.post(f"/deliveries/{stop['id']}/actions", {"version": 1, "action": "collect"}).status_code, 200)
+        receive_full_handoff(self.client, self.warehouse, Delivery.objects.get(pk=stop["id"]))
         self.client.force_login(self.manager)
         self.assertEqual(self.post(url, decision | {"version": 2}).status_code, 409)
         row.refresh_from_db()
