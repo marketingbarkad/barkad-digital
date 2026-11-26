@@ -170,6 +170,8 @@ def office(request):
             return redirect("settings_office")
         if request.user.has_perm("commerce.view_accountsnapshot"):
             return redirect("finance_receivables")
+        if request.user.has_perm("commerce.view_accountingdocument"):
+            return redirect("finance_documents")
         if request.user.has_perm("commerce.view_gopaypayment"):
             return redirect("finance_verification")
         if request.user.has_perm("commerce.manage_marketing_plans"):

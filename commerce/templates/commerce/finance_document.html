@@ -1,0 +1,37 @@
+{% extends "commerce/base.html" %}
+{% block title %}Финансовый документ · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'finance_documents' %}">К реестру документов</a></p>
+  {% if error %}
+    <h1>Финансовый документ</h1>
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <h1>{{ document.kind_label }} № {{ document.number }}</h1>
+    <dl class="office-metrics">
+      <div><dt>Статус</dt><dd>{{ document.status_label }}</dd></div>
+      <div><dt>Текущая версия</dt><dd>{{ document.version }}</dd></div>
+      <div><dt>Дата документа</dt><dd>{{ document.issued_on|date:"d.m.Y"|default:"—" }}</dd></div>
+      <div><dt>Компания и торговая точка</dt><dd>{{ document.company }} · {{ document.site }}</dd></div>
+      <div><dt>Заказ</dt><dd>{% if document.order_id and can_open_order %}<a href="{% url 'sales_order' document.order_id %}">{{ document.order_id }}</a>{% else %}{{ document.order_id|default_if_none:"—" }}{% endif %}</dd></div>
+      <div><dt>ID документа в 1С</dt><dd>{{ document.external_id }}</dd></div>
+      <div><dt>Последнее поступление из 1С</dt><dd><time datetime="{{ document.received_at|date:'c' }}">{{ document.received_at|date:"d.m.Y H:i" }}</time></dd></div>
+    </dl>
+    {% if document.status == 'available' %}
+      <p><a class="button" href="{% url 'finance_document_file' document.id %}">Скачать PDF-копию</a></p>
+    {% endif %}
+    <h2 id="document-history">История версий</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="document-history">
+      <table aria-labelledby="document-history">
+        <thead><tr><th scope="col">Версия</th><th scope="col">Номер</th><th scope="col">Тип</th><th scope="col">Дата документа</th><th scope="col">Статус</th></tr></thead>
+        <tbody>{% for revision in items %}<tr>
+          <th scope="row">{{ revision.version }}</th><td>{{ revision.number }}</td><td>{{ revision.kind_label }}</td>
+          <td>{{ revision.issued_on|date:"d.m.Y"|default:"—" }}</td><td>{{ revision.status_label }}</td>
+        </tr>{% empty %}<tr><td colspan="5">На этой странице нет версий.</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
+    {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

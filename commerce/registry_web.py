@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -14,7 +15,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import (
     bulk_crm, crm, delivery_monitor, delivery_overview, gopay, order_corrections, redelivery, refunds, reporting, site_options,
-    payment_register, receivables, stock_monitor,
+    office_documents, partner_finance, payment_register, receivables, stock_monitor,
 )
 from .access import staff_role
 from .api import listing, paging
@@ -61,6 +62,42 @@ def stock(request):
                 "picking_cards": stock_monitor.picking_cards(picking_counts),
                 "last_applied_at": stock_monitor.last_applied_at(), "role": staff_role(request.user)}
     return register_page(request, "commerce/stock_monitor.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def finance_documents(request):
+    def load_rows():
+        revisions = office_documents.register(request.user, request.GET)
+        return listing(request, revisions, office_documents.row) | {
+            "kinds": partner_finance.DOCUMENT_KINDS, "states": partner_finance.DOCUMENT_STATES,
+        }
+
+    return register_page(request, "commerce/finance_documents.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def finance_document(request, document_id):
+    def load_rows():
+        current, history = office_documents.history(request.user, document_id)
+        return listing(request, history, partner_finance.document_metadata) | {
+            "document": current, "can_open_order": staff_role(request.user) == "manager",
+        }
+
+    return register_page(request, "commerce/finance_document.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def finance_document_file(request, document_id):
+    try:
+        return office_documents.download(request.user, document_id)
+    except Problem as problem:
+        return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
 
 
 @never_cache
