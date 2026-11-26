@@ -1,7 +1,10 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 
+from commerce import refunds
 from commerce.models import Audit, GoPayPayment, Order
 
 
@@ -54,3 +57,68 @@ class RefundReviewTests(TestCase):
         self.assertContains(self.client.get("/office/finance/refunds/"), "Согласование возвратов")
         self.payment.order.refresh_from_db()
         self.assertEqual(self.payment.order.payment_status, "test_paid")
+
+    def approved_execution_path(self, amount):
+        self.reviewer.user_permissions.add(Permission.objects.get(content_type__app_label="commerce",
+                                                                  codename="review_refundcase"))
+        proposal = self.send(self.proposer, self.payload | {"amount_minor": amount})
+        self.assertEqual(proposal.status_code, 201, proposal.content)
+        base = f"{self.endpoint}/{proposal.json()['id']}"
+        approved = self.send(self.reviewer, {"version": 1, "decision": "approve", "reason": "Сумма проверена"},
+                             base + "/decision")
+        self.assertEqual(approved.status_code, 200, approved.content)
+        return base + "/execution"
+
+    def test_retry_after_lost_confirmation_reuses_one_partial_return(self):
+        path = self.approved_execution_path(1200)
+        self.assertEqual(self.send(self.reviewer, {"action": "submit"}, path).status_code, 403)
+        original = getattr(refunds, "send_demo_refund", None)
+
+        def accept_then_timeout(case):
+            original(case)
+            raise TimeoutError
+
+        with patch("commerce.refunds.send_demo_refund", create=True, side_effect=accept_then_timeout) as gateway:
+            sent = self.send(self.proposer, {"action": "submit"}, path)
+            self.assertEqual(sent.status_code, 202, sent.content)
+            self.assertEqual(sent.json()["execution_status"], "awaiting_confirmation")
+            self.assertIsNone(sent.json()["execution_id"])
+            self.assertContains(self.client.get("/office/finance/refunds/"), "Проверить результат")
+            confirmed = self.send(self.proposer, {"action": "submit"}, path)
+            self.assertEqual(confirmed.status_code, 200, confirmed.content)
+            row = confirmed.json()
+            self.assertEqual(row["execution_status"], "succeeded")
+            self.assertEqual(row["execution_source"], "demo")
+            self.assertTrue(row["execution_id"])
+            self.assertEqual(gateway.call_count, 1)
+        replay = self.send(self.proposer, {"action": "reconcile"}, path).json()
+        self.assertEqual(replay["execution_id"], row["execution_id"])
+        self.assertEqual(Audit.objects.filter(order=self.payment.order, action="refund_demo_confirmed").count(), 1)
+        self.assertEqual(self.send(self.proposer, self.payload | {"amount_minor": 601}, key="excess").status_code, 409)
+        self.assertEqual(self.send(self.proposer, self.payload | {"amount_minor": 600}, key="remaining").status_code, 201)
+        self.payment.order.refresh_from_db()
+        self.assertEqual(self.payment.order.payment_status, "test_paid")
+
+    def test_timeout_without_receipt_keeps_reservation_and_can_be_retried_after_lookup(self):
+        path = self.approved_execution_path(1800)
+        with self.settings(BARKAD_DEMO=False, SECURE_SSL_REDIRECT=False):
+            self.assertEqual(self.send(self.proposer, {"action": "submit"}, path).status_code, 409)
+        with patch("commerce.refunds.send_demo_refund", create=True, side_effect=TimeoutError) as gateway:
+            self.assertEqual(self.send(self.proposer, {"action": "submit"}, path).status_code, 202)
+            pending = self.send(self.proposer, {"action": "reconcile"}, path)
+            self.assertEqual(pending.status_code, 202)
+            self.assertEqual(pending.json()["execution_status"], "awaiting_confirmation")
+            self.assertEqual(gateway.call_count, 1)
+            self.assertEqual(self.send(self.proposer, self.payload | {"amount_minor": 1}, key="extra").status_code, 409)
+        result = self.send(self.proposer, {"action": "submit"}, path)
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["execution_status"], "succeeded")
+
+    def test_back_office_posts_simulated_execution_for_an_approved_case(self):
+        path = self.approved_execution_path(600)
+        office = "/office/finance/refunds/"
+        case_id = path.split("/")[-2]
+        self.client.force_login(self.proposer)
+        response = self.client.post(office, {"flow": "execute", "id": case_id, "action": "submit"})
+        self.assertRedirects(response, office)
+        self.assertContains(self.client.get(office), "Выполнен на учебном стенде")
