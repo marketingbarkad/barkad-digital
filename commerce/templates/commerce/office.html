@@ -49,7 +49,7 @@
   {% if role == 'logist' or role == 'warehouse' %}<a href="{% url 'shipping_office' %}">Готовые к отгрузке</a>{% endif %}
   {% if role == 'logist' or role == 'director' %}<a href="{% url 'delivery_control' %}">Контроль доставок</a>{% endif %}
   {% if perms.commerce.view_gopaypayment %}<a href="{% url 'finance_verification' %}">Тестовые платежи GoPay</a>{% endif %}
-  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}<a href="{% url 'refund_cases' %}">Согласование возвратов</a>{% endif %}
+  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}<a href="{% url 'refund_cases' %}">Согласование возвратов</a>{% endif %}
   {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<a href="{% url 'content_office' %}">Контент и сайт</a>{% endif %}
   {% if perms.commerce.manage_staffprofile %}<a href="{% url 'staff_office' %}">Сотрудники и доступы</a>{% endif %}
   {% if perms.commerce.operate_exchange %}<a href="{% url 'exchange_office' %}">Журнал обмена</a>{% endif %}

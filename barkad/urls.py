@@ -140,6 +140,7 @@ urlpatterns = [
     path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/previews", api.campaign_preview_history),
     path("api/v1/office/finance/refunds", api.refund_collection),
     path("api/v1/office/finance/refunds/<uuid:refund_id>/decision", api.refund_decision),
+    path("api/v1/office/finance/refunds/<uuid:refund_id>/execution", api.refund_execution),
     path("api/v1/office/orders.csv", api.orders_export),
     path("api/v1/office/assortment", api.assortment_report),
     path("api/v1/office/assortment.csv", api.assortment_export, name="assortment_export"),

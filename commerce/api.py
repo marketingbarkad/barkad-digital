@@ -479,6 +479,11 @@ def refund_decision(request, user, data, refund_id):
     return refunds.decide(user, refund_id, data)
 
 
+@api("POST")
+def refund_execution(request, user, data, refund_id):
+    return refunds.execute(user, refund_id, data)
+
+
 @api("GET")
 def delivery_monitoring(request, user, data):
     now = timezone.now()

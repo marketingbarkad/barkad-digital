@@ -177,7 +177,7 @@ def office(request):
         if request.user.has_perm("commerce.manage_word_campaign"):
             return redirect("word_campaign_office")
         if any(request.user.has_perm(permission) for permission in (
-            "commerce.add_refundcase", "commerce.review_refundcase", "commerce.view_refundcase",
+            "commerce.add_refundcase", "commerce.review_refundcase", "commerce.view_refundcase", "commerce.execute_refundcase",
         )):
             return redirect("refund_cases")
         if request.user.has_perm("commerce.change_contentpage") or request.user.has_perm("commerce.publish_contentpage"):

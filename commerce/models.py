@@ -494,13 +494,23 @@ class RefundCase(Identified):
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed_at = models.DateTimeField(null=True)
+    execution_status = models.CharField(max_length=24, default="not_submitted")
 
     class Meta:
-        permissions = [("review_refundcase", "Can independently review a refund request")]
+        permissions = [
+            ("review_refundcase", "Can independently review a refund request"),
+            ("execute_refundcase", "Can execute and reconcile a simulated refund"),
+        ]
         constraints = [
             models.UniqueConstraint(fields=["proposed_by", "idempotency_key"], name="unique_refund_proposal_replay"),
             models.CheckConstraint(condition=models.Q(amount_minor__gt=0), name="positive_refund_case_amount"),
         ]
+
+
+class DemoRefundReceipt(Identified):
+    case = models.OneToOneField(RefundCase, related_name="demo_receipt", on_delete=models.PROTECT)
+    amount_minor = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class ContentPage(Identified):

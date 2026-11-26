@@ -5,7 +5,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 
 from commerce import refunds
-from commerce.models import Audit, GoPayPayment, Order
+from commerce.models import Audit, DemoRefundReceipt, GoPayPayment, Order
 
 
 class RefundReviewTests(TestCase):
@@ -93,6 +93,8 @@ class RefundReviewTests(TestCase):
             self.assertEqual(gateway.call_count, 1)
         replay = self.send(self.proposer, {"action": "reconcile"}, path).json()
         self.assertEqual(replay["execution_id"], row["execution_id"])
+        receipt = DemoRefundReceipt.objects.get()
+        self.assertEqual((str(receipt.pk), receipt.amount_minor), (row["execution_id"], 1200))
         self.assertEqual(Audit.objects.filter(order=self.payment.order, action="refund_demo_confirmed").count(), 1)
         self.assertEqual(self.send(self.proposer, self.payload | {"amount_minor": 601}, key="excess").status_code, 409)
         self.assertEqual(self.send(self.proposer, self.payload | {"amount_minor": 600}, key="remaining").status_code, 201)

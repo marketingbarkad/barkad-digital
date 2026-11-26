@@ -3,7 +3,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Реестр тестовых платежей</h1>
-  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase %}
+  {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}
   <p><a href="{% url 'refund_cases' %}">Согласование возвратов</a></p>
   {% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% else %}

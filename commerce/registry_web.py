@@ -96,6 +96,8 @@ def refund_cases(request):
                 except ValueError:
                     raise bad_input("amount_minor") from None
                 refunds.propose(request.user, data, data.get("key", ""))
+            elif data.get("flow") == "execute":
+                refunds.execute(request.user, identity(data.get("id")), data)
             else:
                 from .operations_web import submission
                 case_id, data = submission(request)
@@ -107,7 +109,8 @@ def refund_cases(request):
     def load_rows():
         rows = listing(request, refunds.registry(request.user), refunds.view)
         return {**rows, "propose": settings.BARKAD_DEMO and request.user.has_perm(refunds.PROPOSE),
-                "review": settings.BARKAD_DEMO and request.user.has_perm(refunds.REVIEW), "key": uuid.uuid4().hex}
+                "review": settings.BARKAD_DEMO and request.user.has_perm(refunds.REVIEW),
+                "execute": settings.BARKAD_DEMO and request.user.has_perm(refunds.EXECUTE), "key": uuid.uuid4().hex}
 
     return register_page(request, "commerce/refund_cases.html", load_rows)
 

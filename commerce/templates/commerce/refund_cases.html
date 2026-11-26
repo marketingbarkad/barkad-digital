@@ -4,7 +4,7 @@
 <main class="bound office">
   <h1>Согласование возвратов</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
-  <p>Здесь согласуются суммы по тестовым платежам GoPay. Исполнение через провайдера ещё не подключено.</p>
+  <p>Возвраты по тестовым платежам GoPay выполняются в локальном симуляторе.</p>
   {% if propose %}
   <form method="post" class="work-item">
     {% csrf_token %}
@@ -18,9 +18,23 @@
   {% for row in items %}
   <section class="work-item">
     <h2>{{ row.amount_minor }} тыйын · {{ row.status_label }}</h2>
+    <p>Возврат {{ row.id }} · платёж {{ row.payment_id }}</p>
     <p>Заказ {{ row.order_id }} · {{ row.proposed_by }} · {{ row.created_at|date:"d.m.Y H:i" }}</p>
     <p>{{ row.reason }}</p>
-    {% if row.reviewed_by %}<p>{{ row.reviewed_by }} · {{ row.review_reason }}</p>{% endif %}
+    {% if row.reviewed_by %}<p>{{ row.reviewed_by }} · {{ row.reviewed_at|date:"d.m.Y H:i" }} · {{ row.review_reason }}</p>{% endif %}
+    {% if row.status == 'approved' %}
+    <p>{{ row.execution_label }}{% if row.executed_at %} · {{ row.executed_at|date:"d.m.Y H:i" }}{% endif %}</p>
+    {% if row.execution_id %}<p>Номер учебной операции {{ row.execution_id }}</p>{% endif %}
+    {% if execute and row.execution_status != 'succeeded' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="flow" value="execute"><input type="hidden" name="id" value="{{ row.id }}">
+      {% if row.execution_status == 'awaiting_confirmation' %}
+      <button name="action" value="reconcile">Проверить результат</button>
+      <button name="action" value="submit">Проверить и повторить при отсутствии результата</button>
+      {% else %}<button name="action" value="submit">Выполнить учебный возврат</button>{% endif %}
+    </form>
+    {% endif %}
+    {% endif %}
     {% if review and row.status == 'pending_review' and row.proposed_by_id != request.user.pk %}
     <form method="post">
       {% csrf_token %}
