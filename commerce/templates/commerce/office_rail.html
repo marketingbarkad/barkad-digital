@@ -24,6 +24,7 @@
     <a href="{% url 'delivery_plan_office' %}"{% if active == 'delivery_plan_office' %} aria-current="page"{% endif %}>Маршруты</a>
     {% endif %}
     {% if staff_role == 'logist' or staff_role == 'director' %}
+    <a href="{% url 'delivery_summary' %}"{% if active == 'delivery_summary' %} aria-current="page"{% endif %}>Сводка доставки</a>
     <a href="{% url 'delivery_control' %}"{% if active == 'delivery_control' %} aria-current="page"{% endif %}>Контроль доставок</a>
     {% endif %}
     {% if perms.commerce.view_gopaypayment %}<a href="{% url 'finance_verification' %}"{% if active == 'finance_verification' or active == 'finance_payment_history' %} aria-current="page"{% endif %}>Платежи GoPay</a>{% endif %}

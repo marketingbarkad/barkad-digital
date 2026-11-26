@@ -4,11 +4,13 @@
 <main class="bound office operations-office">
   <header class="operations-heading">
     <h1>Контроль доставок</h1>
-    {% if can_dispatch %}<div class="office-shortcuts"><a href="{% url 'delivery_plan_office' %}">Планирование маршрутов</a></div>{% endif %}
+    {% if statuses %}<div class="office-shortcuts"><a href="{% url 'delivery_summary' %}">Сводка доставки</a>{% if can_dispatch %}<a href="{% url 'delivery_plan_office' %}">Планирование маршрутов</a>{% endif %}</div>{% endif %}
   </header>
   {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'delivery_control' %}">Вернуться к доставкам</a></p>{% else %}
+  {% if plan %}<p>Маршрут <strong>{{ plan.name }}</strong> · {{ plan.day|date:"d.m.Y" }}</p>{% endif %}
   {% include "commerce/operations_metrics.html" %}
   <form method="get" class="filters" aria-label="Фильтры доставок">
+    {% if plan_id %}<input type="hidden" name="plan_id" value="{{ plan_id }}">{% endif %}
     <label>Канал <select name="channel">
       <option value="">Все</option>
       <option value="b2c" {% if request.GET.channel == 'b2c' %}selected{% endif %}>Розница</option>

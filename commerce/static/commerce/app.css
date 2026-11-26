@@ -312,3 +312,6 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .operations-lines { list-style: none; padding: 0; }
 .operations-lines li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .45rem; border-bottom: 1px solid var(--line); }
 @media (max-width: 70rem) { .operations-layout { grid-template-columns: minmax(0, 1fr); } }
+
+.delivery-summary .operations-panel { margin-block: 1rem; }
+.delivery-progress { display: block; inline-size: 5.5rem; max-inline-size: 100%; accent-color: var(--red); }

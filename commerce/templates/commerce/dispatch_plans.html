@@ -4,7 +4,7 @@
 <main class="bound office operations-office">
   <header class="operations-heading">
     <h1>Маршруты</h1>
-    {% if can_view %}<div class="office-shortcuts"><a href="{% url 'delivery_control' %}">Контроль доставок</a></div>{% endif %}
+    {% if can_view %}<div class="office-shortcuts"><a href="{% url 'delivery_summary' %}">Сводка доставки</a><a href="{% url 'delivery_control' %}">Контроль доставок</a></div>{% endif %}
   </header>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if can_view %}

@@ -1,0 +1,59 @@
+{% extends "commerce/base.html" %}
+{% block title %}Сводка доставки · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office operations-office delivery-summary">
+  <header class="operations-heading">
+    <h1>Оперативная сводка доставки</h1>
+    {% if day %}<div class="office-shortcuts">
+      <a href="{% url 'delivery_control' %}{% if channel %}?channel={{ channel }}{% endif %}">Реестр доставок</a>
+      {% if can_dispatch %}<a href="{% url 'delivery_plan_office' %}">Планирование маршрутов</a>{% endif %}
+    </div>{% endif %}
+  </header>
+  {% if error %}
+    <p role="alert">{{ error }}</p><p><a href="{% url 'delivery_summary' %}">Открыть сводку за сегодня</a></p>
+  {% else %}
+  <form method="get" class="filters" aria-label="Фильтры сводки доставки">
+    <label>Дата маршрута (Бишкек) <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" required></label>
+    <label>Канал <select name="channel">
+      <option value="">Все</option>
+      <option value="b2c" {% if channel == 'b2c' %}selected{% endif %}>Розница</option>
+      <option value="b2b" {% if channel == 'b2b' %}selected{% endif %}>Опт</option>
+    </select></label>
+    <button>Показать</button><a href="{% url 'delivery_summary' %}">Сбросить</a>
+  </form>
+  <dl class="office-metrics operations-metrics" aria-label="Итого по маршрутам">
+    <div><dt>Маршрутов</dt><dd>{{ totals.route_count }}</dd></div>
+    <div><dt>Назначено точек</dt><dd>{{ totals.total }} <small>из {{ totals.capacity }}</small></dd></div>
+    <div><dt>Завершено точек</dt><dd>{{ totals.completed }}</dd></div>
+    <div><dt>Сбои доставки</dt><dd>{{ totals.failed }}</dd></div>
+    <div><dt>Просрочено сейчас</dt><dd>{{ totals.overdue }}</dd></div>
+  </dl>
+  <section class="work-item operations-panel" aria-labelledby="routes-heading">
+    <h2 id="routes-heading">Маршруты</h2>
+    <p>Вместимость считается по числу точек. Завершённые точки включают вручение, частичную приёмку и сбой. Просрочка считается по согласованному интервалу незавершённой доставки.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Прогресс маршрутов"><table>
+      <thead><tr><th scope="col">Маршрут</th><th scope="col">Исполнитель</th><th scope="col">Загрузка</th><th scope="col">Прогресс</th><th scope="col">Сбои</th><th scope="col">Просрочено</th></tr></thead>
+      <tbody>{% for row in routes %}<tr>
+        <th scope="row"><a href="{% url 'delivery_control' %}?plan_id={{ row.plan.pk }}">{{ row.plan.name }}</a><small>{{ row.plan.channel|upper }} · {{ row.plan.shift }} · {{ row.plan.vehicle }}</small></th>
+        <td>{{ row.plan.assignee.get_username }}</td>
+        <td>{{ row.total }} из {{ row.capacity }}</td>
+        <td>{% if row.total %}<progress class="delivery-progress" value="{{ row.completed }}" max="{{ row.total }}" aria-label="Завершённые точки маршрута {{ row.plan.name }}"></progress>{% endif %}{{ row.completed }} из {{ row.total }}</td>
+        <td>{{ row.failed }}</td>
+        <td>{% if row.overdue %}<span class="operations-status" data-state="overdue">{{ row.overdue }}</span>{% else %}0{% endif %}</td>
+      </tr>{% empty %}<tr><td colspan="6">Маршрутов по этим фильтрам нет.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% if employees %}<section class="work-item operations-panel" aria-labelledby="employees-heading">
+    <h2 id="employees-heading">Исполнители</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Загрузка исполнителей"><table>
+      <thead><tr><th scope="col">Сотрудник</th><th scope="col">Маршруты</th><th scope="col">Назначено точек</th><th scope="col">Завершено</th><th scope="col">Сбои</th><th scope="col">Просрочено</th></tr></thead>
+      <tbody>{% for row in employees %}<tr>
+        <th scope="row">{{ row.name }}</th><td>{{ row.route_count }}</td><td>{{ row.total }} из {{ row.capacity }}</td>
+        <td>{{ row.completed }}</td><td>{{ row.failed }}</td>
+        <td>{% if row.overdue %}<span class="operations-status" data-state="overdue">{{ row.overdue }}</span>{% else %}0{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

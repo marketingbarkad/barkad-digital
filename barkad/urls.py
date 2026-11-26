@@ -44,6 +44,7 @@ urlpatterns = [
     path("office/settings/integrations/sms/nikita/", integration_settings.nikita, name="nikita_settings"),
     path("office/stock/", registry_web.stock, name="stock_office"),
     path("office/deliveries/", registry_web.delivery_control, name="delivery_control"),
+    path("office/delivery-overview/", registry_web.delivery_summary, name="delivery_summary"),
     path("office/finance/verification/", registry_web.finance_verification, name="finance_verification"),
     path("office/finance/verification/<uuid:payment_id>/", registry_web.finance_payment_history, name="finance_payment_history"),
     path("office/finance/refunds/", registry_web.refund_cases, name="refund_cases"),

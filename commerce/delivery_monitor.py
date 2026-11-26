@@ -2,7 +2,7 @@ from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .contracts import bad_input
+from .contracts import bad_input, identity
 from .fulfillment import DELIVERY_STATES, require_role
 from .models import Audit, Delivery
 from .redelivery import REDISPATCH_DECISION, may_release
@@ -35,6 +35,8 @@ def deliveries(user, params):
         if channel not in ("b2c", "b2b"):
             raise bad_input("channel")
         rows = rows.filter(order__site_id__isnull=channel == "b2c")
+    if plan_id := params.get("plan_id"):
+        rows = rows.filter(plan_id=identity(plan_id))
     if assignee:
         if not assignee.isascii() or not assignee.isdecimal() or len(assignee) > 10 or not 0 < int(assignee) < 2**31:
             raise bad_input("assignee_id")
@@ -68,9 +70,14 @@ def timing(row, start, end, now):
     return "overdue" if now > end else "pending"
 
 
+def attempt_interval(row):
+    if row.attempt > 1:
+        return row.retry_starts_at, row.retry_ends_at
+    return promised_interval(row.order.pricing)
+
+
 def view(row, now):
-    start, end = ((row.retry_starts_at, row.retry_ends_at) if row.attempt > 1
-                  else promised_interval(row.order.pricing))
+    start, end = attempt_interval(row)
     result = timing(row, start, end, now)
     returned = getattr(row, "warehouse_return", None)
     return {

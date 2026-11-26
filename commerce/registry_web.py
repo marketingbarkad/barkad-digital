@@ -13,13 +13,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import (
-    bulk_crm, crm, delivery_monitor, gopay, order_corrections, redelivery, refunds, reporting, site_options,
+    bulk_crm, crm, delivery_monitor, delivery_overview, gopay, order_corrections, redelivery, refunds, reporting, site_options,
     stock_monitor,
 )
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
-from .models import PublicSettings
+from .models import DeliveryPlan, PublicSettings
 
 
 def status_metrics(query, rows, statuses):
@@ -111,6 +111,18 @@ def refund_cases(request):
 
 @never_cache
 @login_required
+@require_http_methods(["GET"])
+def delivery_summary(request):
+    template = "commerce/delivery_overview.html"
+    try:
+        context = delivery_overview.overview(request.user, request.GET)
+    except Problem as problem:
+        return render(request, template, {"error": str(problem)}, status=problem.status)
+    return render(request, template, {**context, "can_dispatch": staff_role(request.user) == "logist"})
+
+
+@never_cache
+@login_required
 @require_http_methods(["GET", "POST"])
 def delivery_control(request):
     if request.method == "POST":
@@ -124,7 +136,8 @@ def delivery_control(request):
             redelivery.retry(request.user, identity(data.get("delivery_id")), data, local=True)
         except Problem as problem:
             return render(request, "commerce/delivery_monitor.html", {"error": str(problem)}, status=problem.status)
-        return redirect("delivery_control")
+        query = request.GET.urlencode()
+        return redirect(reverse("delivery_control") + ("?" + query if query else ""))
 
     def load_rows():
         now = timezone.now()
@@ -141,8 +154,10 @@ def delivery_control(request):
         can_dispatch = staff_role(request.user) == "logist"
         dispatchers = (get_user_model().objects.filter(is_active=True, staff_profile__role__in=("courier", "expediter"))
                        .values_list("pk", "username", "staff_profile__role").order_by("username"))
+        plan_id = filters.get("plan_id", "")
+        plan = DeliveryPlan.objects.filter(pk=plan_id).first() if plan_id else None
         return {**rows, "metrics": metrics, "statuses": delivery_monitor.STATUSES, "employees": employees,
-                "can_dispatch": can_dispatch, "dispatchers": dispatchers}
+                "can_dispatch": can_dispatch, "dispatchers": dispatchers, "plan": plan, "plan_id": plan_id}
     return register_page(request, "commerce/delivery_monitor.html", load_rows)
 
 
