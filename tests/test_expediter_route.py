@@ -167,5 +167,9 @@ class ExpediterRouteTests(TestCase):
         payload = {"fingerprint": current["fingerprint"]}
         for _ in range(2):
             self.assertEqual(self.post(path + "/review", payload).json(), current | {"required": False})
+        events = self.first.audit.filter(action="delivery_review_confirmed").order_by("pk")
+        self.assertEqual(events.count(), 3)
+        event = events.last()
+        self.assertEqual((event.previous, event.current, event.reason), ("required", "confirmed", current["fingerprint"]))
         self.assertTrue(self.client.get(self.point).json()["stops"][1]["review"]["required"])
         self.assertEqual(self.post(path + "/actions", handover).json()["status"], "delivered")

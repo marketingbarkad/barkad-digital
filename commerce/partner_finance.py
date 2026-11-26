@@ -165,7 +165,8 @@ def import_document(site_id, data, file):
     reference = text_field(data, "external_id", 100)
     order_value = text_field(data, "order_id", 36, required=False)
     order_id = identity(order_value) if order_value else None
-    if order_id and not Order.objects.filter(pk=order_id, site=site).exists():
+    # Serialize publication with confirmation and handover for the linked order.
+    if order_id and not Order.objects.select_for_update().filter(pk=order_id, site=site).exists():
         raise missing()
     document, _ = AccountingDocument.objects.get_or_create(site=site, external_id=reference,
                                                            defaults={"order_id": order_id})

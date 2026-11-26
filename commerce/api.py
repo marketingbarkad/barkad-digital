@@ -865,6 +865,11 @@ def expediter_document(request, user, data, delivery_id, document_id, version):
 
 
 @api("POST")
+def expediter_review(request, user, data, delivery_id):
+    return expediter_routes.confirm_review(user, delivery_id, data)
+
+
+@api("POST")
 def plan_reorder(request, user, data, plan_id):
     return dispatch.change(user, plan_id, data)
 

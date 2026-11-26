@@ -99,9 +99,10 @@ def change(user, plan_id, data, *, reassign=False):
         plan.assignee = target
         for row in stops:
             row.assignee = target
+            row.reviewed_content_hash = ""
             row.version += 1
             audit(row.order, user, "delivery_plan_reassign", previous, str(target.pk), reason, delivery=row)
-        Delivery.objects.bulk_update(stops, ["assignee", "version"])
+        Delivery.objects.bulk_update(stops, ["assignee", "reviewed_content_hash", "version"])
     else:
         ids = order_ids(data)
         lookup = {row.order_id: row for row in stops}

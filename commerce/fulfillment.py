@@ -6,7 +6,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 
-from . import order_tracking, retail_rewards
+from . import delivery_review, order_tracking, retail_rewards
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
@@ -205,7 +205,7 @@ def delivery_view(delivery):
         "site_name": order.site.name if order.site_id else None,
         "delivery_window": {"name": window["name"], "starts_at": window["starts_at"].isoformat(),
                             "ends_at": window["ends_at"].isoformat()} if window else None,
-        "lines": list(order.lines.order_by("sku").values("sku", "name", "quantity", "unit")),
+        "lines": delivery_review.order_lines(order),
     }
 
 
@@ -284,6 +284,8 @@ def delivery_action(user, delivery_id, data, key=None):
         raise conflict("Действие недоступно для текущего состояния доставки.")
     reason = text_field(data, "reason", 400, required=action in {"deliver", "fail", "partial"})
     order = Order.objects.select_for_update().get(pk=delivery.order_id)
+    if action in {"deliver", "partial"} and order.site_id and delivery.plan_id:
+        delivery_review.require_current(delivery, order)
     if action == "partial":
         delivery.actual_lines = confirmed_quantities(order, data)
         if not any(delivery.actual_lines.values()):

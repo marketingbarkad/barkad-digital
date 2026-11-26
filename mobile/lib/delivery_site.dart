@@ -38,7 +38,7 @@ class DeliverySiteScreen extends StatefulWidget {
 
 class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
   late Future<Json> site = fetch();
-  bool opening = false;
+  bool busy = false;
   String? notice;
 
   Future<Json> fetch() =>
@@ -49,18 +49,13 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
         notice = message;
       });
 
-  Future<void> open(String deliveryId, Json document, String title) async {
+  Future<void> withPointRequest(Future<void> Function() request) async {
     setState(() {
-      opening = true;
+      busy = true;
       notice = null;
     });
     try {
-      final bytes = await widget.api.deliveryDocumentBytes(
-          deliveryId, document['id'] as String, document['version'] as int);
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => _DeliveryPdf(title: title, bytes: bytes),
-      ));
+      await request();
       if (mounted) refresh();
     } on ApiFailure catch (error) {
       if (!mounted) return;
@@ -72,9 +67,26 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
     } catch (error) {
       if (mounted) setState(() => notice = errorMessage(error));
     } finally {
-      if (mounted) setState(() => opening = false);
+      if (mounted) setState(() => busy = false);
     }
   }
+
+  Future<void> open(String deliveryId, Json document, String title) =>
+      withPointRequest(() async {
+        final bytes = await widget.api.deliveryDocumentBytes(
+            deliveryId, document['id'] as String, document['version'] as int);
+        if (!mounted) return;
+        await Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => _DeliveryPdf(title: title, bytes: bytes),
+        ));
+      });
+
+  Future<void> confirmReview(String deliveryId, String fingerprint) =>
+      withPointRequest(() async {
+        await widget.api.post('/deliveries/$deliveryId/review', {
+          'fingerprint': fingerprint,
+        });
+      });
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -82,7 +94,7 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
           title: Text(widget.siteName),
           actions: [
             IconButton(
-              onPressed: opening ? null : () => refresh(),
+              onPressed: busy ? null : () => refresh(),
               tooltip: 'Обновить',
               icon: const Icon(Icons.refresh),
             ),
@@ -109,7 +121,7 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
             }
             final theme = Theme.of(context);
             return ListView(padding: const EdgeInsets.all(16), children: [
-              if (opening) const LinearProgressIndicator(),
+              if (busy) const LinearProgressIndicator(),
               if (notice case final message?)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -150,6 +162,21 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
                         for (final document
                             in (stop['documents'] as List).cast<Json>())
                           documentTile(stop['id'] as String, document),
+                        if (stop['review'] case final Json review) ...[
+                          const SizedBox(height: 12),
+                          if (review['required'] == true) ...[
+                            const Text(
+                                'Проверьте текущий состав и документы перед передачей.'),
+                            FilledButton.tonal(
+                              onPressed: busy
+                                  ? null
+                                  : () => confirmReview(stop['id'] as String,
+                                      review['fingerprint'] as String),
+                              child: const Text('Подтвердить проверку'),
+                            ),
+                          ] else
+                            const Text('Состав и документы проверены'),
+                        ],
                       ],
                     ),
                   ),
@@ -169,9 +196,8 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
       subtitle:
           Text('Версия ${document['version']} · ${document['status_label']}'),
       trailing: available ? const Icon(Icons.chevron_right) : null,
-      onTap: available && !opening
-          ? () => open(deliveryId, document, title)
-          : null,
+      onTap:
+          available && !busy ? () => open(deliveryId, document, title) : null,
     );
   }
 }
