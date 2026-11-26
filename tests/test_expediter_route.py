@@ -130,3 +130,42 @@ class ExpediterRouteTests(TestCase):
         current = next(doc for doc in docs if doc["id"] == str(self.waybill.pk))
         self.assertEqual((current["status"], current["version"]), ("withdrawn", 3))
         self.assertEqual(self.client.get(self.file(self.waybill, 2)).status_code, 404)
+
+
+    def test_transfer_requires_review_of_the_current_order_and_documents(self):
+        Delivery.objects.filter(pk=self.stop).update(status="in_transit")
+        path = f"{API}/deliveries/{self.stop}"
+        handover = {"version": 1, "action": "deliver", "reason": "Принято"}
+        self.login("driver")
+
+        def review_state():
+            return self.client.get(self.point).json()["stops"][0]["review"]
+
+        initial = review_state()
+        self.assertTrue(initial["required"])
+        self.assertEqual(self.post(path + "/actions", handover).json()["code"], "delivery_review_required")
+        self.assertEqual(self.post(path + "/review", {"fingerprint": initial["fingerprint"]}).status_code, 200)
+        self.assertFalse(review_state()["required"])
+
+        self.waybill.revisions.create(version=2, kind="waybill", number="НК-102", status="available", payload=PDF)
+        changed = review_state()
+        self.assertTrue(changed["required"])
+        self.assertEqual(self.post(path + "/review", {"fingerprint": initial["fingerprint"]}).json()["code"],
+                         "delivery_review_changed")
+        partial = handover | {"action": "partial", "actual_lines": [{"sku": "M", "quantity": 1}]}
+        self.assertEqual(self.post(path + "/actions", partial).json()["code"], "delivery_review_required")
+        self.assertEqual(self.post(path + "/review", {"fingerprint": changed["fingerprint"]}).status_code, 200)
+
+        self.first.lines.update(quantity=3)
+        current = review_state()
+        self.assertTrue(current["required"])
+        self.assertNotEqual(current["fingerprint"], changed["fingerprint"])
+        self.login("other")
+        self.assertEqual(self.post(path + "/review", {"fingerprint": current["fingerprint"]}).status_code, 404)
+        self.login("driver")
+        self.assertEqual(self.post(path + "/actions", handover).json()["code"], "delivery_review_required")
+        payload = {"fingerprint": current["fingerprint"]}
+        for _ in range(2):
+            self.assertEqual(self.post(path + "/review", payload).json(), current | {"required": False})
+        self.assertTrue(self.client.get(self.point).json()["stops"][1]["review"]["required"])
+        self.assertEqual(self.post(path + "/actions", handover).json()["status"], "delivered")

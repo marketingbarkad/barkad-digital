@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:barkad_digital/api.dart';
 import 'package:barkad_digital/main.dart';
 // ignore: deprecated_member_use
@@ -16,6 +18,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     var revised = false;
     var pointReads = 0;
+    var verified = false;
     final south = <String, dynamic>{
       'site_id': 'south',
       'site_name': 'Южная точка',
@@ -71,6 +74,10 @@ void main() {
             'stops': [
               {
                 ...first,
+                'review': {
+                  'required': !verified,
+                  'fingerprint': revised ? 'new-snapshot' : 'old-snapshot',
+                },
                 'documents': <Json>[
                   {
                     'id': 'bill-a',
@@ -91,6 +98,11 @@ void main() {
           return respond(
               {'code': 'document_changed', 'message': 'Документ обновился.'},
               409);
+        case '/api/v1/deliveries/stop-a/review':
+          expect(request.method, 'POST');
+          expect(jsonDecode(request.body), {'fingerprint': 'new-snapshot'});
+          verified = true;
+          return respond({'required': false, 'fingerprint': 'new-snapshot'});
         default:
           fail('Unexpected request ${request.url}');
       }
@@ -116,5 +128,11 @@ void main() {
     expect(find.text('Накладная № НК-101'), findsNothing);
     expect(find.text('Накладная № НК-102'), findsOneWidget);
     expect(find.textContaining('Версия 2'), findsOneWidget);
+    final confirm = find.text('Подтвердить проверку');
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(verified, isTrue);
+    expect(find.text('Состав и документы проверены'), findsOneWidget);
   });
 }
