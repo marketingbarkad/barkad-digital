@@ -5,6 +5,17 @@
   <h1>Мониторинг остатков</h1>
   <p><a href="{% url 'office' %}">Главная панель</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <section aria-labelledby="warehouse-tasks">
+    <h2 id="warehouse-tasks">Задания на комплектацию</h2>
+    <dl class="office-metrics operations-metrics">
+      {% for entry in picking_cards %}
+      <div><dt>{% if role == 'warehouse' %}<a href="{% url 'picking_office' %}?status={{ entry.code }}">{{ entry.label }}</a>{% else %}{{ entry.label }}{% endif %}</dt><dd>{{ entry.count }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if role == 'warehouse' %}<p><a href="{% url 'shipping_office' %}">Готовые к отгрузке</a> · <a href="{% url 'return_office' %}">Возвраты на склад</a></p>{% endif %}
+  </section>
+  <h2>Остатки по товарам</h2>
+  <p>Последнее принятое обновление из 1С · {% if last_applied_at %}<time datetime="{{ last_applied_at|date:'c' }}">{{ last_applied_at|date:"d.m.Y H:i" }}</time>{% else %}нет записей{% endif %}</p>
   <p>Возраст проекции свыше {{ fresh_for }} мин отмечается для проверки. Доступность рассчитана по последнему снимку и локальным резервам.</p>
   <form method="get" class="filters">
     <label>Товар или артикул <input name="q" maxlength="180" value="{{ request.GET.q }}"></label>
@@ -14,15 +25,21 @@
       <option value="stale" {% if request.GET.freshness == 'stale' %}selected{% endif %}>Просрочено</option>
       <option value="unknown" {% if request.GET.freshness == 'unknown' %}selected{% endif %}>Нет данных</option>
     </select></label>
+    <label>Проблема <select name="problem">
+      <option value="">Все</option>
+      <option value="reserve_shortfall" {% if request.GET.problem == 'reserve_shortfall' %}selected{% endif %}>Резерв превышает снимок</option>
+      <option value="exchange_conflict" {% if request.GET.problem == 'exchange_conflict' %}selected{% endif %}>Конфликт версии снимка</option>
+    </select></label>
     <button>Показать</button>
   </form>
   <div class="table-wrap"><table>
-    <thead><tr><th>Товар</th><th>Обновление</th><th>Снимок</th><th>Локальный резерв</th><th>Доступно по оценке</th></tr></thead>
+    <thead><tr><th scope="col">Товар</th><th scope="col">Обновление</th><th scope="col">Снимок 1С</th><th scope="col">Локальный резерв</th><th scope="col">Доступно по оценке</th><th scope="col">Проблемы</th></tr></thead>
     <tbody>{% for row in items %}<tr>
       <td>{{ row.sku }} · {{ row.name }}</td>
       <td>{% if row.freshness == 'unknown' %}Нет данных{% elif row.freshness == 'stale' %}Просрочено{% else %}Актуально{% endif %}{% if row.stock_at %} · {{ row.stock_at }}{% endif %}</td>
-      <td>{{ row.source_available|default_if_none:"—" }}</td><td>{{ row.local_holds }}</td><td>{{ row.estimated_free|default_if_none:"—" }}</td>
-    </tr>{% empty %}<tr><td colspan="5">Товары не найдены.</td></tr>{% endfor %}</tbody>
+      <td>{{ row.source_available|default_if_none:"—" }}{% if row.stock_at %} · версия {{ row.stock_version }}{% endif %}</td><td>{{ row.local_holds }}</td><td>{{ row.estimated_free|default_if_none:"—" }}</td>
+      <td>{% if row.reserve_shortfall %}<div>Резерв превышает снимок на {{ row.reserve_shortfall }}</div>{% endif %}{% if row.exchange_conflict %}<div>Конфликт версии снимка</div>{% endif %}{% if not row.reserve_shortfall and not row.exchange_conflict %}—{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="6">Товары не найдены.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
   {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}

@@ -56,7 +56,10 @@ def register_page(request, template, load_rows, *, transient=()):
 def stock(request):
     def load_rows():
         rows = listing(request, stock_monitor.products(request.user, request.GET), stock_monitor.view)
-        return {**rows, "fresh_for": stock_monitor.FRESH_FOR_MINUTES}
+        picking_counts = stock_monitor.picking_summary(request.user)
+        return {**rows, "fresh_for": stock_monitor.FRESH_FOR_MINUTES, "picking_counts": picking_counts,
+                "picking_cards": stock_monitor.picking_cards(picking_counts),
+                "last_applied_at": stock_monitor.last_applied_at(), "role": staff_role(request.user)}
     return register_page(request, "commerce/stock_monitor.html", load_rows)
 
 

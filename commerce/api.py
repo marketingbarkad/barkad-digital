@@ -403,7 +403,9 @@ def orders(request, user, data):
 @api("GET")
 def warehouse_stock(request, user, data):
     result = listing(request, stock_monitor.products(user, request.GET), stock_monitor.view)
-    return {**result, "fresh_for_minutes": stock_monitor.FRESH_FOR_MINUTES}
+    last_applied = stock_monitor.last_applied_at()
+    return {**result, "fresh_for_minutes": stock_monitor.FRESH_FOR_MINUTES,
+            "last_applied_at": last_applied.isoformat() if last_applied else None}
 
 
 @api("GET")

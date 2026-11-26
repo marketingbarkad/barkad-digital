@@ -71,6 +71,8 @@ class StockMonitorTests(TestCase):
         self.assertEqual(self.client.post(integration, snapshot | {"available": 500},
                                           content_type="application/json").status_code, 401)
         self.assertEqual(self.client.post(integration, snapshot | {"available": 10}, **headers).status_code, 409)
+        with patch("commerce.stock_monitor.timezone.now", return_value=product.stock_at + timedelta(minutes=60)):
+            self.assertEqual(self.client.get(api).json()["items"][0]["freshness"], "fresh")
         with patch("commerce.stock_monitor.timezone.now", return_value=product.stock_at + timedelta(minutes=61)):
             result = self.client.get(api, {"freshness": "stale", "problem": "exchange_conflict"}).json()
             self.assertEqual(result["last_applied_at"], product.stock_at.isoformat())
