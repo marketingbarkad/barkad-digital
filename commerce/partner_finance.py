@@ -31,17 +31,26 @@ def balance_view(row):
             "currency": "KGS", "source": "1c", **row.amounts}
 
 
-def latest_documents(site):
+def latest_document_revisions():
     newest = AccountingDocumentRevision.objects.filter(document_id=OuterRef("document_id")).order_by("-version")
-    return (AccountingDocumentRevision.objects.filter(document__site=site, version=Subquery(newest.values("version")[:1]))
+    return (AccountingDocumentRevision.objects.filter(version=Subquery(newest.values("version")[:1]))
             .select_related("document").order_by("-received_at", "-pk"))
 
 
-def document_view(row):
+def latest_documents(site):
+    return latest_document_revisions().filter(document__site=site)
+
+
+def document_metadata(row):
     return {
         "id": str(row.document_id), "version": row.version, "kind": row.kind, "kind_label": DOCUMENT_KINDS[row.kind],
         "number": row.number, "status": row.status, "status_label": DOCUMENT_STATES[row.status],
         "issued_on": row.issued_on, "order_id": str(row.document.order_id) if row.document.order_id else None,
+    }
+
+
+def document_view(row):
+    return document_metadata(row) | {
         "download_path": reverse("partner_document_download", args=(row.document.site_id, row.document_id))
         if row.status == "available" else None,
     }
@@ -69,7 +78,11 @@ def overview(user, site_id, offset, limit, *, kind=""):
 def download(user, site_id, document_id):
     site = site_for(user, site_id)
     row = latest_documents(site).filter(document_id=document_id, status="available").first()
-    if row is None or not row.payload:
+    return pdf_response(row)
+
+
+def pdf_response(row):
+    if row is None or row.status != "available" or not row.payload:
         raise missing()
     response = HttpResponse(bytes(row.payload), content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="barkad-{row.document_id}.pdf"'

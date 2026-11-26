@@ -82,6 +82,20 @@ class BarkadApi {
     return result.bodyBytes;
   }
 
+  Future<Uint8List> deliveryDocumentBytes(
+      String deliveryId, String documentId, int version) async {
+    final path =
+        '/deliveries/$deliveryId/documents/$documentId/versions/$version/file';
+    final result =
+        await _send(http.Request('GET', _uri(path)), accept: 'application/pdf');
+    if (result.statusCode != 200) _decode(result);
+    if (result.statusCode != 200 ||
+        result.headers['content-type'] != 'application/pdf') {
+      throw ApiFailure(result.statusCode, 'Не удалось открыть PDF.');
+    }
+    return result.bodyBytes;
+  }
+
   Uri _uri(String path, {Map<String, String>? query}) => base.replace(
         path: base.path.replaceFirst(RegExp(r'/$'), '') + path,
         queryParameters: query,

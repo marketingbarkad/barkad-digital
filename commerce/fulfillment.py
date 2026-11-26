@@ -201,6 +201,7 @@ def delivery_view(delivery):
         "attempt": delivery.attempt,
         "plan_name": delivery.plan.name if delivery.plan_id else None,
         "plan_day": delivery.plan.day.isoformat() if delivery.plan_id else None,
+        "site_id": str(order.site_id) if order.site_id else None,
         "site_name": order.site.name if order.site_id else None,
         "delivery_window": {"name": window["name"], "starts_at": window["starts_at"].isoformat(),
                             "ends_at": window["ends_at"].isoformat()} if window else None,

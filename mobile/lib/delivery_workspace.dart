@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'courier_report.dart';
+import 'delivery_site.dart';
 import 'inbox.dart';
 import 'order_details.dart' show localInterval, twoDigits;
 
@@ -134,18 +135,11 @@ class _DeliveryListState extends State<DeliveryList> {
       'partial': 'Частичная приёмка',
       'fail': 'Доставить не удалось',
     };
-    const states = {
-      'assigned': 'Назначено',
-      'collected': 'Получено со склада',
-      'in_transit': 'В пути',
-      'delivered': 'Доставлено',
-      'partial': 'Частично принято',
-      'failed': 'Неуспешная попытка',
-    };
     return _DeliveryCard(
       key: ValueKey(item['id']),
       item: item,
-      statusLabel: states[item['status']] ?? item['status'].toString(),
+      statusLabel:
+          deliveryStatusLabels[item['status']] ?? item['status'].toString(),
       paymentLabel: paymentLabel(item),
       actionLabels: labels,
       locked: busy || pending != null,
@@ -203,6 +197,50 @@ class _DeliveryListState extends State<DeliveryList> {
     );
   }
 
+  List<Widget> routeStops(List<Json> stops) {
+    stops.sort((a, b) =>
+        (a['position'] as int? ?? 0).compareTo(b['position'] as int? ?? 0));
+    if (widget.showCourierReport) return stops.map(card).toList();
+
+    final sites = <String, List<Json>>{};
+    for (final stop in stops) {
+      if (stop['site_id'] case final String id) {
+        (sites[id] ??= []).add(stop);
+      }
+    }
+    final tiles = <Widget>[];
+    for (final stop in stops) {
+      final id = stop['site_id'] as String?;
+      if (id == null) {
+        tiles.add(card(stop));
+        continue;
+      }
+      final orders = sites.remove(id);
+      if (orders == null) continue;
+      tiles.add(Card(
+        child: ListTile(
+          leading: const Icon(Icons.storefront_outlined),
+          title: Text(stop['site_name'] as String),
+          subtitle: Text(
+              'Остановки ${orders.map((row) => row['position']).join(', ')}'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            await Navigator.of(context).push<void>(MaterialPageRoute(
+              builder: (_) => DeliverySiteScreen(
+                api: widget.api,
+                planId: stop['plan_id'] as String,
+                siteId: id,
+                siteName: stop['site_name'] as String,
+              ),
+            ));
+            if (mounted) refresh();
+          },
+        ),
+      ));
+    }
+    return tiles;
+  }
+
   List<Widget> routes(List<Json> records) {
     if (records.isEmpty) return [empty('Назначенных доставок пока нет.')];
     final groups = <String?, List<Json>>{};
@@ -214,10 +252,7 @@ class _DeliveryListState extends State<DeliveryList> {
       for (final stops in groups.values) ...[
         routeHeading(stops.first['plan_name'] as String? ?? 'Маршрут',
             day: stops.first['plan_day'] as String?),
-        ...(stops
-              ..sort((a, b) => (a['position'] as int? ?? 0)
-                  .compareTo(b['position'] as int? ?? 0)))
-            .map(card),
+        ...routeStops(stops),
         const SizedBox(height: 12),
       ],
       if (unplanned != null) ...[
