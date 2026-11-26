@@ -1,0 +1,53 @@
+{% extends "commerce/base.html" %}
+{% load retail_text %}
+{% block title %}Дебиторская задолженность B2B · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1 id="receivables-title">Дебиторская задолженность B2B</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <p>Суммы по последним принятым данным 1С для каждой торговой точки.</p>
+    <form method="get" class="filters">
+      <label>Компания <input name="company" maxlength="180" value="{{ request.GET.company }}"></label>
+      <label>Торговая точка <input name="site" maxlength="180" value="{{ request.GET.site }}"></label>
+      <label>Просрочка
+        <select name="overdue">
+          <option value="">Все</option>
+          <option value="yes"{% if request.GET.overdue == 'yes' %} selected{% endif %}>Есть просрочка</option>
+          <option value="no"{% if request.GET.overdue == 'no' %} selected{% endif %}>Без просрочки</option>
+          <option value="unknown"{% if request.GET.overdue == 'unknown' %} selected{% endif %}>Нет данных</option>
+        </select>
+      </label>
+      <button type="submit">Показать</button>
+      <a href="{% url 'finance_receivables' %}">Сбросить фильтры</a>
+    </form>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="receivables-title">
+      <table aria-labelledby="receivables-title">
+        <thead><tr>
+          <th scope="col">Компания</th><th scope="col">Точка</th><th scope="col">Долг</th>
+          <th scope="col">Просрочено</th><th scope="col">Кредитный лимит</th><th scope="col">Последняя сверка</th>
+        </tr></thead>
+        <tbody>
+          {% for row in items %}
+          <tr>
+            <td>{{ row.company }}</td>
+            <th scope="row">{{ row.site }}{% if not row.active %}<br>Неактивная точка{% endif %}</th>
+            {% if row.as_of %}
+              <td>{{ row.amounts.debt_minor|som }}</td>
+              <td>{{ row.amounts.overdue_minor|som }}</td>
+              <td>{% if row.amounts.credit_limit_minor != None %}{{ row.amounts.credit_limit_minor|som }}{% else %}—{% endif %}</td>
+              <td><time datetime="{{ row.as_of|date:'c' }}">{{ row.as_of|date:"d.m.Y H:i" }}</time></td>
+            {% else %}
+              <td colspan="4">Данные ещё не поступили</td>
+            {% endif %}
+          </tr>
+          {% empty %}<tr><td colspan="6">Торговые точки не найдены.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
+    {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

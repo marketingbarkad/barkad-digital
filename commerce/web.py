@@ -168,6 +168,8 @@ def office(request):
             "commerce.manage_publicsettings", "commerce.manage_nikita", "commerce.manage_delivery_zones",
         )):
             return redirect("settings_office")
+        if request.user.has_perm("commerce.view_accountsnapshot"):
+            return redirect("finance_receivables")
         if request.user.has_perm("commerce.view_gopaypayment"):
             return redirect("finance_verification")
         if request.user.has_perm("commerce.manage_marketing_plans"):

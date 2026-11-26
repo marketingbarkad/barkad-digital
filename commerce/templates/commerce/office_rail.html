@@ -30,6 +30,7 @@
     <a href="{% url 'delivery_summary' %}"{% if active == 'delivery_summary' %} aria-current="page"{% endif %}>Сводка доставки</a>
     <a href="{% url 'delivery_control' %}"{% if active == 'delivery_control' %} aria-current="page"{% endif %}>Контроль доставок</a>
     {% endif %}
+    {% if perms.commerce.view_accountsnapshot %}<a href="{% url 'finance_receivables' %}"{% if active == 'finance_receivables' %} aria-current="page"{% endif %}>Дебиторская задолженность</a>{% endif %}
     {% if perms.commerce.view_gopaypayment %}<a href="{% url 'finance_verification' %}"{% if active == 'finance_verification' or active == 'finance_payment_history' %} aria-current="page"{% endif %}>Платежи GoPay</a>{% endif %}
     {% if perms.commerce.manage_marketing_plans %}<a href="{% url 'marketing_office' %}"{% if active == 'marketing_office' %} aria-current="page"{% endif %}>Маркетинг</a>{% endif %}
     {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<a href="{% url 'content_office' %}"{% if active == 'content_office' %} aria-current="page"{% endif %}>Контент и сайт</a>{% endif %}
