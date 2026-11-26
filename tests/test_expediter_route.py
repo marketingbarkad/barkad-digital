@@ -1,0 +1,132 @@
+from datetime import date
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+
+from commerce.models import (AccountingDocument, Company, Delivery, Order, OrderLine, Product, Site, StaffProfile)
+
+
+API = "/api/v1"
+PDF = b"%PDF-1.4\n% training copy\n%%EOF\n"
+
+
+class ExpediterRouteTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.staff = {}
+        for name, role in (("logist", "logist"), ("driver", "expediter"),
+                           ("other", "expediter"), ("courier", "courier")):
+            actor = users.create_user(name)
+            StaffProfile.objects.create(user=actor, role=role)
+            cls.staff[name] = actor
+        cls.buyer = users.create_user("buyer")
+        company = Company.objects.create(name="Учебный партнёр")
+        cls.south = Site.objects.create(company=company, name="Южная точка")
+        cls.north = Site.objects.create(company=company, name="Северная точка")
+        cls.product = Product.objects.create(sku="M", name="Манты", unit="уп", available=20, retail_price_minor=5000)
+        cls.first = cls.order("south-1", cls.south)
+        cls.second = cls.order("south-2", cls.south)
+        cls.third = cls.order("north-1", cls.north)
+        cls.unassigned = cls.order("outside-route", cls.south)
+        cls.waybill = cls.document(cls.first, cls.south, "НК-101", "waybill")
+        cls.invoice = cls.document(cls.first, cls.south, "ЭСФ-101", "e_invoice")
+        cls.at_north = cls.document(cls.third, cls.north, "НК-301", "waybill")
+        cls.outside = cls.document(cls.unassigned, cls.south, "ЧУЖАЯ-100", "waybill")
+        cls.statement = cls.document(cls.first, cls.south, "СВЕРКА", "statement")
+        cls.unlinked = cls.document(None, cls.south, "ОБЩАЯ-НК", "waybill")
+
+    @classmethod
+    def order(cls, key, site):
+        order = Order.objects.create(user=cls.buyer, site=site, address=f"Бишкек, {key}", contact="+996555010101",
+                                     total_minor=10000, payment_method="cash_on_delivery", status="confirmed",
+                                     exchange_status="acknowledged", idempotency_key=key, pricing={
+                                         "delivery_window": {"name": "Утро", "starts_at": "2026-11-26T04:00:00Z",
+                                                             "ends_at": "2026-11-26T06:00:00Z", "fee_minor": 0}})
+        OrderLine.objects.create(order=order, product=cls.product, sku="M", name="Манты", unit="уп",
+                                 quantity=2, unit_price_minor=5000)
+        return order
+
+    @classmethod
+    def document(cls, order, site, number, kind):
+        doc = AccountingDocument.objects.create(site=site, order=order, external_id=number)
+        doc.revisions.create(version=1, kind=kind, number=number, status="available",
+                             issued_on=date(2026, 11, 26), payload=PDF)
+        return doc
+
+    def setUp(self):
+        self.login("logist")
+        response = self.post(API + "/delivery-plans", {
+            "name": "Оптовый рейс", "day": timezone.localdate().isoformat(), "shift": "Утро", "vehicle": "Тест-01",
+            "channel": "b2b", "capacity": 4, "assignee_id": self.staff["driver"].pk,
+            "order_ids": [str(order.pk) for order in (self.first, self.third, self.second)],
+        })
+        self.assertEqual(response.status_code, 201, response.content)
+        route = response.json()
+        self.path = f"{API}/delivery-plans/{route['id']}"
+        self.stop = route["stops"][0]["id"]
+        self.point = self.path + f"/sites/{self.south.pk}"
+
+    def login(self, name):
+        self.client.force_login(self.staff[name])
+
+    def post(self, path, data):
+        return self.client.post(path, data, content_type="application/json")
+
+    def file(self, doc, version=1):
+        return f"{API}/deliveries/{self.stop}/documents/{doc.pk}/versions/{version}/file"
+
+    def test_site_groups_only_assigned_orders_and_lists_documents_under_each_order(self):
+        self.login("driver")
+        rows = self.client.get(API + "/my/deliveries").json()["items"]
+        self.assertEqual([row.get("site_id") for row in rows], [str(self.south.pk), str(self.north.pk), str(self.south.pk)])
+        detail = self.client.get(self.point)
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertEqual(detail.json()["site_name"], "Южная точка")
+        first, second = detail.json()["stops"]
+        self.assertEqual([row["order_id"] for row in (first, second)], [str(self.first.pk), str(self.second.pk)])
+        self.assertEqual([row["position"] for row in (first, second)], [1, 3])
+        self.assertEqual(first["contact"], self.first.contact)
+        self.assertEqual(first["address"], self.first.address)
+        self.assertEqual(first["delivery_window"]["name"], "Утро")
+        self.assertEqual(first["lines"][0]["quantity"], 2)
+        self.assertCountEqual([doc["number"] for doc in first["documents"]], ["НК-101", "ЭСФ-101"])
+        self.assertEqual(second["documents"], [])
+        north = self.client.get(self.path + f"/sites/{self.north.pk}").json()["stops"]
+        self.assertEqual([doc["number"] for doc in north[0]["documents"]], ["НК-301"])
+        Delivery.objects.filter(pk=self.stop).update(status="cancelled")
+        self.assertEqual([row["order_id"] for row in self.client.get(self.point).json()["stops"]], [str(self.second.pk)])
+        self.assertEqual(self.client.get(self.file(self.waybill)).status_code, 404)
+
+    def test_document_access_checks_current_assignment_order_kind_and_revision(self):
+        self.login("driver")
+        response = self.client.get(self.file(self.waybill))
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.content, PDF)
+        self.assertEqual(response.headers["Content-Type"], "application/pdf")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        for stranger in (self.at_north, self.outside, self.statement, self.unlinked):
+            with self.subTest(document=stranger.external_id):
+                self.assertEqual(self.client.get(self.file(stranger)).status_code, 404)
+        self.login("other")
+        self.assertEqual(self.client.get(self.point).status_code, 404)
+        self.assertEqual(self.client.get(self.file(self.waybill)).status_code, 404)
+        self.login("courier")
+        self.assertEqual(self.client.get(self.point).status_code, 403)
+        self.assertEqual(self.client.get(self.file(self.waybill)).status_code, 403)
+        self.login("logist")
+        moved = self.post(self.path + "/reassign", {"version": 1, "assignee_id": self.staff["other"].pk, "reason": "Смена"})
+        self.assertEqual(moved.status_code, 200, moved.content)
+        self.login("driver")
+        self.assertEqual(self.client.get(self.point).status_code, 404)
+        self.assertEqual(self.client.get(self.file(self.waybill)).status_code, 404)
+        self.login("other")
+        self.waybill.revisions.create(version=2, kind="waybill", number="НК-102", status="available", payload=PDF)
+        self.assertEqual(self.client.get(self.file(self.waybill)).status_code, 409)
+        self.assertEqual(self.client.get(self.file(self.waybill, 2)).status_code, 200)
+        self.waybill.revisions.create(version=3, kind="waybill", number="НК-102", status="withdrawn")
+        docs = self.client.get(self.point).json()["stops"][0]["documents"]
+        current = next(doc for doc in docs if doc["id"] == str(self.waybill.pk))
+        self.assertEqual((current["status"], current["version"]), ("withdrawn", 3))
+        self.assertEqual(self.client.get(self.file(self.waybill, 2)).status_code, 404)
