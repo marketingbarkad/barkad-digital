@@ -24,5 +24,11 @@
     <input type="number" name="category_period_days" min="1" max="365" value="{{ segment.category_period_days|default_if_none:'' }}">
   </label>
   <small>Для любой категории оставьте количество и период пустыми.</small>
+  <label>Средний чек от, сом
+    <input name="avg_order_min_som" inputmode="decimal" maxlength="12" value="{{ segment.avg_order_min_som }}">
+  </label>
+  <label>Период для среднего чека в днях
+    <input type="number" name="avg_order_period_days" min="1" max="365" value="{{ segment.avg_order_period_days|default_if_none:'' }}">
+  </label>
   <button name="action" value="segment">{% if segment %}Сохранить сегмент{% else %}Добавить сегмент{% endif %}</button>
 </form>

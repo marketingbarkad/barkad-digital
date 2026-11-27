@@ -8,7 +8,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import cart_reminders, first_purchase, marketing, marketing_metrics, reactivation
-from .contracts import Problem, bad_input, identity, missing
+from .contracts import Problem, bad_input, identity, missing, som_minor
 from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario, Product, ReactivationScenario
 
 
@@ -35,9 +35,11 @@ def write(request):
         scenario.configure(request.user, data)
         return redirect("marketing_office")
     if action == "segment":
-        for field in ("category_min_orders", "category_period_days"):
+        for field in ("category_min_orders", "category_period_days", "avg_order_period_days"):
             if field in data:
                 data[field] = number(data, field) if data[field] else None
+        if "avg_order_min_som" in data:
+            data["avg_order_min_minor"] = som_minor(data, "avg_order_min_som") if data["avg_order_min_som"] else None
         marketing.save_segment(request.user, data, target)
         return redirect("marketing_office")
     if action == "campaign":

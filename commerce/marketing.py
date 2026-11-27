@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Subquery
+from django.db.models import Count, Exists, OuterRef, Subquery, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -17,6 +17,7 @@ from .models import (
 PERMISSION = "commerce.manage_marketing_plans"
 LAUNCH_PERMISSION = "commerce.launch_campaign"
 CAMPAIGN_INTERVAL = timedelta(hours=24)
+AVERAGE_ORDER_MAX_MINOR = 99_999_999_999
 LANGUAGES = {"all": "Все", **dict(ContentPage.Language.choices)}
 CHANNELS = {"in_app": "Уведомления сайта и приложения", "push": "Push через Firebase"}
 LEGACY_CHANNELS = {"sms", "email"}
@@ -68,9 +69,13 @@ def category_criteria(segment):
             "category_period_days": segment.category_period_days}
 
 
+def average_order_criteria(segment):
+    return {"avg_order_min_minor": segment.avg_order_min_minor, "avg_order_period_days": segment.avg_order_period_days}
+
+
 def segment_view(row):
     return {"id": str(row.pk), "name": row.name, "language": row.language,
-            "purchase_history": row.purchase_history, "version": row.version, **category_criteria(row)}
+            "purchase_history": row.purchase_history, "version": row.version, **category_criteria(row), **average_order_criteria(row)}
 
 
 def update_category_criteria(row, data):
@@ -92,6 +97,19 @@ def update_category_criteria(row, data):
     row.category_period_days = natural(data, "category_period_days", maximum=365)
 
 
+def update_average_order_criteria(row, data):
+    fields = average_order_criteria(row).keys()
+    if not fields & data.keys():
+        return
+    if fields - data.keys():
+        raise bad_input(next(field for field in fields if field not in data))
+    if data["avg_order_min_minor"] is None and data["avg_order_period_days"] is None:
+        row.avg_order_min_minor = row.avg_order_period_days = None
+        return
+    row.avg_order_min_minor = natural(data, "avg_order_min_minor", maximum=AVERAGE_ORDER_MAX_MINOR)
+    row.avg_order_period_days = natural(data, "avg_order_period_days", maximum=365)
+
+
 @transaction.atomic
 def save_segment(user, data, pk=None):
     require(user)
@@ -111,6 +129,7 @@ def save_segment(user, data, pk=None):
             raise bad_input("purchase_history")
         row.purchase_history = purchase_history
     update_category_criteria(row, data)
+    update_average_order_criteria(row, data)
     row.name, row.language = text_field(data, "name", 120), language
     row.save()
     return segment_view(row), 200 if pk else 201
@@ -195,19 +214,27 @@ def audience_profiles(segment):
             profiles = profiles.filter(Exists(delivered))
         else:
             profiles = profiles.filter(~Exists(delivered))
+    now = timezone.now()
     if segment.purchase_category:
-        now = timezone.now()
         category_lines = OrderLine.objects.filter(order_id=OuterRef("pk"), product__category=segment.purchase_category)
         purchases = delivered.filter(Exists(category_lines),
                                      created_at__range=(now - timedelta(days=segment.category_period_days), now))
         offset = segment.category_min_orders - 1
         profiles = profiles.filter(Exists(purchases[offset:offset + 1]))
+    if segment.avg_order_min_minor is not None:
+        recent = delivered.filter(created_at__range=(now - timedelta(days=segment.avg_order_period_days), now))
+        # Compare the sum with count times the threshold to avoid rounding fractional tyiyn.
+        qualifying_spend = recent.order_by().values("user_id").annotate(spend=Sum("total_minor")).filter(
+            spend__gte=Count("pk") * segment.avg_order_min_minor,
+        )
+        profiles = profiles.filter(Exists(qualifying_spend))
     return profiles
 
 
 def segment_criteria(segment):
     return {"customer_type": "b2c", "language": segment.language,
-            "marketing_opt_in": True, "purchase_history": segment.purchase_history, **category_criteria(segment)}
+            "marketing_opt_in": True, "purchase_history": segment.purchase_history, **category_criteria(segment),
+            **average_order_criteria(segment)}
 
 
 def preview_view(row):

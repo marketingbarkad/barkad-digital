@@ -904,12 +904,21 @@ class AudienceSegment(Identified):
     purchase_category = models.CharField(max_length=120, blank=True)
     category_min_orders = models.PositiveSmallIntegerField(null=True, blank=True)
     category_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    avg_order_min_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    avg_order_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         permissions = [("manage_marketing_plans", "Can manage audiences and campaign drafts")]
 
+
+    @property
+    def avg_order_min_som(self):
+        if self.avg_order_min_minor is None:
+            return ""
+        whole, fraction = divmod(self.avg_order_min_minor, 100)
+        return f"{whole}.{fraction:02}"
 
     def __str__(self):
         return self.name
