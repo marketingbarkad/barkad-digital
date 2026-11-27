@@ -6,7 +6,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.utils import timezone
 
-from commerce.models import Audit, Company, Membership, Order, Site
+from commerce.models import Audit, AudienceSegment, Company, Membership, Order, OrderLine, Product, Site
 
 
 PREFIX = "/api/v1/office/marketing"
@@ -73,6 +73,79 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["audience_count"], 1)
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
+
+    def test_category_segment_counts_distinct_completed_retail_orders_in_period(self):
+        dumplings = Product.objects.create(external_id="dumplings", sku="DUM", name="Домашние",
+                                          category="Пельмени", unit="шт", retail_price_minor=100)
+        other_dumplings = Product.objects.create(external_id="dumplings-2", sku="DUM2", name="Сибирские",
+                                                category="Пельмени", unit="шт", retail_price_minor=100)
+        manti = Product.objects.create(external_id="manti", sku="MAN", name="Манты",
+                                      category="Манты", unit="шт", retail_price_minor=100)
+        now = timezone.now()
+
+        def purchase(user, key, days, products, status="fulfilled", site=None):
+            order = Order.objects.create(user=user, site=site, total_minor=100, payment_method="cash_on_delivery",
+                                         idempotency_key=key, request_hash="hash", status=status)
+            Order.objects.filter(pk=order.pk).update(created_at=now - timedelta(days=days))
+            for product in products:
+                OrderLine.objects.create(order=order, product=product, sku=product.sku, name=product.name,
+                                         unit=product.unit, unit_price_minor=100, quantity=5)
+
+        purchase(self.russian, "recent", 1, [dumplings, other_dumplings])
+        purchase(self.russian, "edge", 60, [dumplings], status="delivered")
+        purchase(self.kyrgyz, "two-lines", 2, [dumplings, other_dumplings])
+        purchase(self.kyrgyz, "outside", 61, [dumplings])
+        purchase(self.kyrgyz, "other", 3, [manti])
+        purchase(self.kyrgyz, "cancelled", 3, [dumplings], status="cancelled")
+        purchase(self.kyrgyz, "wholesale", 3, [dumplings], site=self.partner.membership_set.get().site)
+        self.client.force_login(self.marketer)
+        rule = {"purchase_category": "Пельмени", "category_min_orders": 2, "category_period_days": 60}
+        segment = self.post("/segments", {"name": "Любители пельменей", "language": "all",
+                                          "purchase_history": "repeat", **rule})
+        self.assertEqual(segment.status_code, 201, segment.content)
+        for field, value in rule.items():
+            self.assertEqual(segment.json().get(field), value)
+        created = self.post("/campaigns", {"name": "Подборка", "segment_id": segment.json()["id"],
+                                           "channel": "in_app", "message": "Попробуйте новые пельмени"})
+        self.assertEqual(created.status_code, 201, created.content)
+        path = f"/campaigns/{created.json()['id']}/preview"
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            result = self.post(path, {"version": 1})
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["audience_count"], 1)
+        for field, value in rule.items():
+            self.assertEqual(result.json()["criteria"][field], value)
+        self.assertEqual(self.profile(self.russian, "ru", False, 2).status_code, 200)
+        self.client.force_login(self.marketer)
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            result = self.post(path, {"version": 1})
+        self.assertEqual(result.json()["audience_count"], 0)
+
+    def test_office_category_rule_can_be_saved_cleared_and_validated(self):
+        Product.objects.create(external_id="office-dumplings", sku="OD", name="Домашние",
+                               category="Пельмени", unit="шт", retail_price_minor=100)
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertContains(self.client.get(office), 'name="purchase_category"')
+        base = {"action": "segment", "name": "Покупатели пельменей", "language": "all", "purchase_history": "all"}
+        rule = {"purchase_category": "Пельмени", "category_min_orders": "2", "category_period_days": "60"}
+        for invalid in ({"purchase_category": "Неизвестная"}, {"category_min_orders": "0"},
+                        {"category_period_days": ""}, {"purchase_category": ""}):
+            response = self.client.post(office, {**base, **rule, **invalid})
+            self.assertEqual(response.status_code, 400, response.content)
+        response = self.client.post(office, {**base, **rule})
+        self.assertEqual(response.status_code, 302, response.content)
+        segment = AudienceSegment.objects.get()
+        self.assertEqual((segment.purchase_category, segment.category_min_orders, segment.category_period_days),
+                         ("Пельмени", 2, 60))
+        legacy = self.post(f"/segments/{segment.pk}", {"name": "Новое имя", "language": "ru", "version": 1})
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertEqual(legacy.json()["purchase_category"], "Пельмени")
+        cleared = self.client.post(office, {**base, **dict.fromkeys(rule, ""), "target": segment.pk, "version": 2})
+        self.assertEqual(cleared.status_code, 302, cleared.content)
+        segment.refresh_from_db()
+        self.assertEqual((segment.purchase_category, segment.category_min_orders, segment.category_period_days),
+                         ("", None, None))
 
     def test_purchase_segments_use_completed_retail_orders_and_current_consent(self):
         single = get_user_model().objects.create_user("customer:+996555011723")
