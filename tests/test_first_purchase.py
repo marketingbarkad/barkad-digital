@@ -5,10 +5,11 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from commerce.models import CampaignPush, Order, PromoCode
+from commerce.access import token_digest
+from commerce.models import ApiSession, AudienceSegment, CampaignDraft, CampaignNotice, CampaignPush, Order, PromoCode, PushDevice
 
 
 class FirstPurchaseTests(TestCase):
@@ -73,14 +74,20 @@ class FirstPurchaseTests(TestCase):
             self.assertIn(expected, messages[0]["message"])
             self.assertIn(promo.code, messages[0]["message"])
             self.assertContains(self.client.get("/account/"), expected)
+            token = f"mobile-notifications-{user.pk}"
+            ApiSession.objects.create(user=user, digest=token_digest(token), expires_at=due + timedelta(days=1))
+            with patch("django.utils.timezone.now", return_value=due):
+                mobile = Client().get("/api/v1/notifications", HTTP_AUTHORIZATION=f"Bearer {token}")
+            self.assertEqual(mobile.status_code, 200)
+            self.assertEqual(mobile.json()["items"], messages)
         for user in (ordered, opted_out, earlier):
             self.assertEqual(self.notices(user), [])
 
+    @override_settings(BARKAD_FIREBASE_PROJECT_ID="demo-first-purchase")
     def test_push_is_queued_once_and_late_order_stops_device_delivery(self):
         self.assertEqual(self.configure(self.started, channel="push", delay_hours="1").status_code, 302)
         customer = self.register("customer:+996555015011")
-        from commerce.models import ApiSession, PushDevice
-        session = ApiSession.objects.create(user=customer, token_hash="first-purchase-example",
+        session = ApiSession.objects.create(user=customer, digest="first-purchase-example",
                                             expires_at=self.started + timedelta(days=1))
         PushDevice.objects.create(session=session, installation_id="example-installation")
         due = self.started + timedelta(hours=1, minutes=1)
@@ -111,3 +118,27 @@ class FirstPurchaseTests(TestCase):
         self.assertEqual(self.configure(due, enabled="", version="2").status_code, 302)
         self.run_flow(due)
         self.assertEqual(self.notices(user), [])
+
+    def test_global_delivery_limit_defers_first_purchase_and_saved_text_is_stable(self):
+        self.assertEqual(self.configure(self.started, delay_hours="1").status_code, 302)
+        customer = self.register("customer:+996555015031")
+        campaign = CampaignDraft.objects.create(actor=self.operator, segment=AudienceSegment.objects.create(name="Все"),
+                                                name="Другая акция", channel="in_app", message="Каталог")
+        sent_at = self.started + timedelta(hours=1)
+        CampaignNotice.objects.create(campaign=campaign, user=customer, sent_at=sent_at)
+        due = sent_at + timedelta(days=1)
+        self.run_flow(due - timedelta(seconds=1))
+        self.assertEqual([row["message"] for row in self.notices(customer)], ["Каталог"])
+        self.run_flow(due)
+        self.assertEqual(self.configure(due, message_ru="Другой текст", version="2").status_code, 302)
+        self.run_flow(due + timedelta(days=1))
+        self.assertEqual([row["message"] for row in self.notices(customer)], ["Ваш первый заказ", "Каталог"])
+
+    def test_exhausted_promo_does_not_create_an_offer(self):
+        promo = PromoCode.objects.create(code="NOFUNDS", name="Исчерпан", fixed_minor=100, active=True,
+                                        max_uses=0, starts_at=self.started,
+                                        ends_at=self.started + timedelta(days=2))
+        self.assertEqual(self.configure(self.started, delay_hours="1", promo_code=promo.code).status_code, 302)
+        customer = self.register("customer:+996555015041")
+        self.run_flow(self.started + timedelta(hours=2))
+        self.assertEqual(self.notices(customer), [])

@@ -1,0 +1,21 @@
+{% load l10n %}
+<section class="work-item">
+  <h2>Первая покупка</h2>
+  <p>{% if first_purchase.enabled_since %}Включён с {{ first_purchase.enabled_since|date:"d.m.Y H:i" }} по Бишкеку.{% else %}Выключен.{% endif %}</p>
+  {% if perms.commerce.launch_campaign %}
+  <p>Одно предложение покупателю, который зарегистрировался после включения сценария и ещё не оформил заказ.</p>
+  <form method="post" action="{% url 'marketing_office' %}" class="filters">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ first_purchase.version|unlocalize }}">
+    <label><input type="checkbox" name="enabled"{% if first_purchase.enabled_since %} checked{% endif %}> Включить сценарий</label>
+    <label>Задержка после регистрации, ч <input type="number" name="delay_hours" min="1" max="720" value="{{ first_purchase.delay_hours|unlocalize }}" required></label>
+    <label>Канал <select name="channel">
+      {% for value, label in channels %}<option value="{{ value }}"{% if first_purchase.channel == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Текст на русском <textarea name="message_ru" maxlength="2000" rows="3">{{ first_purchase.message_ru }}</textarea></label>
+    <label>Текст на кыргызском <textarea name="message_ky" maxlength="2000" rows="3">{{ first_purchase.message_ky }}</textarea></label>
+    <label>Промокод (необязательно) <input name="promo_code" maxlength="40" value="{{ first_purchase.promo.code|default:'' }}"></label>
+    <button name="action" value="first_purchase">Сохранить сценарий</button>
+  </form>
+  {% endif %}
+</section>

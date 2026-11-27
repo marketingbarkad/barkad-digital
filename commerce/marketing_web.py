@@ -7,9 +7,9 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import marketing, marketing_metrics
+from . import first_purchase, marketing, marketing_metrics
 from .contracts import Problem, bad_input, identity, missing
-from .models import AudienceSegment
+from .models import AudienceSegment, FirstPurchaseScenario
 
 
 def number(data, field):
@@ -25,6 +25,12 @@ def write(request):
     if target:
         data["version"] = number(data, "version")
     action = data.get("action")
+    if action == "first_purchase":
+        marketing.require_launch(request.user)
+        data["version"] = number(data, "version")
+        data["delay_hours"] = number(data, "delay_hours")
+        first_purchase.configure(request.user, data)
+        return redirect("marketing_office")
     if action == "segment":
         marketing.save_segment(request.user, data, target)
         return redirect("marketing_office")
@@ -70,6 +76,8 @@ def office(request):
         "purchase_history_options": AudienceSegment.PurchaseHistory.choices, "error": error,
         "can_launch": bool(selected and selected.channel in marketing.LAUNCH_CHANNELS
                            and request.user.has_perm(marketing.LAUNCH_PERMISSION)),
+        "first_purchase": FirstPurchaseScenario.objects.select_related("promo").filter(pk=1).first()
+                          or FirstPurchaseScenario(),
         "launch_in_future": bool(selected and selected.planned_at and selected.planned_at > timezone.now()),
         "schedule_error": marketing.SCHEDULE_ERRORS.get(selected.schedule_error) if selected else None,
         "push_report": (marketing.push_report(request.user, selected.pk)

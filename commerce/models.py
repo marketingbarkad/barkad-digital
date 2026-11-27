@@ -946,14 +946,35 @@ class CampaignDraft(Identified):
                                                    schedule_error=""))]
 
 
+class FirstPurchaseScenario(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    enabled_since = models.DateTimeField(null=True, blank=True)
+    authorized_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    delay_hours = models.PositiveSmallIntegerField(default=24)
+    channel = models.CharField(max_length=12, default="in_app")
+    message_ru = models.CharField(max_length=2000, blank=True)
+    message_ky = models.CharField(max_length=2000, blank=True)
+    promo = models.ForeignKey("PromoCode", null=True, blank=True, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="first_purchase_singleton")]
+
+
 class CampaignNotice(Identified):
-    campaign = models.ForeignKey(CampaignDraft, on_delete=models.PROTECT)
+    campaign = models.ForeignKey(CampaignDraft, null=True, on_delete=models.PROTECT)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     sent_at = models.DateTimeField()
     read_at = models.DateTimeField(null=True, blank=True)
+    first_purchase_label = models.CharField(max_length=120, blank=True)
+    first_purchase_message = models.TextField(blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=("campaign", "user"), name="unique_campaign_recipient")]
+        constraints = [
+            models.UniqueConstraint(fields=("campaign", "user"), name="unique_campaign_recipient"),
+            models.UniqueConstraint(fields=("user",), condition=models.Q(campaign__isnull=True),
+                                    name="unique_first_purchase_recipient"),
+        ]
         indexes = [models.Index(fields=("user", "-sent_at"), name="campaign_notice_user_sent")]
 
 

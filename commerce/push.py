@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from . import access, referrals
 from .contracts import Problem, bad_input, forbidden
-from .models import ApiSession, CampaignPush, CustomerProfile, MarketingConsent, PushDevice
+from .models import ApiSession, CampaignPush, CustomerProfile, MarketingConsent, Order, PushDevice
 
 
 RETRY_DELAY = timedelta(minutes=15)
@@ -124,8 +124,10 @@ def deliver_one():
         pk=item.device_id, session__user=user, updated_at__gte=now - DEVICE_LIFETIME,
     ).first())
     language = eligible_language(user) if device and now - notice.sent_at < NOTICE_LIFETIME else None
+    ordered_since_queue = (language and notice.campaign_id is None and
+                           Order.objects.filter(user=user, site__isnull=True).exists())
     result = STATUS.SKIPPED
-    if language:
+    if language and not ordered_since_queue:
         item.attempts += 1
         try:
             send_firebase(device.installation_id, language)

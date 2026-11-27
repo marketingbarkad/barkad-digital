@@ -12,8 +12,10 @@ CAMPAIGN_PREFIX = "campaign-"
 
 
 def campaign_view(notice):
+    campaign = notice.campaign
     return {"id": f"{CAMPAIGN_PREFIX}{notice.pk}", "order_id": None, "event": "marketing",
-            "label": notice.campaign.name, "message": notice.campaign.message,
+            "label": campaign.name if campaign else notice.first_purchase_label,
+            "message": campaign.message if campaign else notice.first_purchase_message,
             "read": notice.read_at is not None, "created_at": notice.sent_at}
 
 

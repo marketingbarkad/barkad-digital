@@ -11,6 +11,7 @@
   {% if perms.commerce.manage_referrals or perms.commerce.confirm_word_purchase %}<p><a href="{% url 'referral_office' %}">Реферальная программа</a></p>{% endif %}
   <p><a href="{% url 'office' %}">Back Office</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% include "commerce/first_purchase_form.html" %}
   <section class="work-item">
     <h2>Сегменты розничной аудитории</h2>
     {% for segment in segments %}

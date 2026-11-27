@@ -125,15 +125,17 @@ def save_campaign(user, data, pk=None, *, local=False):
     return campaign_view(row), 200 if pk else 201
 
 
-def audience_profiles(segment):
+def consenting_retail_profiles():
     opt_in = MarketingConsent.objects.filter(profile_id=OuterRef("pk")).order_by("-created_at", "-pk")
     organization = Membership.objects.filter(user_id=OuterRef("user_id"), active=True)
     profiles = CustomerProfile.objects.filter(user__is_active=True, user__is_staff=False,
                                                user__staff_profile__isnull=True, marketing_opt_in=True)
-    profiles = (
-        profiles.annotate(latest_consent=Subquery(opt_in.values("allowed")[:1]))
-        .filter(~Exists(organization), latest_consent=True)
-    )
+    return (profiles.annotate(latest_consent=Subquery(opt_in.values("allowed")[:1]))
+            .filter(~Exists(organization), latest_consent=True))
+
+
+def audience_profiles(segment):
+    profiles = consenting_retail_profiles()
     if segment.language != "all":
         profiles = profiles.filter(language=segment.language)
     history = AudienceSegment.PurchaseHistory
