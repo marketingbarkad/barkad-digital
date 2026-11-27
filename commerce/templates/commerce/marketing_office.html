@@ -90,6 +90,7 @@
       {% for value, label in purchase_history_options %}{% if result.criteria.purchase_history == value %}· {{ label }}{% endif %}{% endfor %}
       {% if result.criteria.purchase_category %}· {{ result.criteria.purchase_category }}, от {{ result.criteria.category_min_orders }} заказов за {{ result.criteria.category_period_days }} дн.{% endif %}
       {% if result.criteria.avg_order_min_minor %}· средний чек от {{ result.criteria.avg_order_min_minor|som }} за {{ result.criteria.avg_order_period_days }} дн.{% endif %}
+      {% if result.criteria.promo_min_orders %}· от {{ result.criteria.promo_min_orders }} заказов с промокодом за {{ result.criteria.promo_period_days }} дн.{% endif %}
       · версия сегмента {{ result.segment_version }}</li>
     {% empty %}<li>Аудитория ещё не рассчитана.</li>{% endfor %}</ol>
     {% elif segments %}

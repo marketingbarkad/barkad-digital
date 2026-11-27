@@ -73,9 +73,14 @@ def average_order_criteria(segment):
     return {"avg_order_min_minor": segment.avg_order_min_minor, "avg_order_period_days": segment.avg_order_period_days}
 
 
+def promo_order_criteria(segment):
+    return {"promo_min_orders": segment.promo_min_orders, "promo_period_days": segment.promo_period_days}
+
+
 def segment_view(row):
     return {"id": str(row.pk), "name": row.name, "language": row.language,
-            "purchase_history": row.purchase_history, "version": row.version, **category_criteria(row), **average_order_criteria(row)}
+            "purchase_history": row.purchase_history, "version": row.version, **category_criteria(row), **average_order_criteria(row),
+            **promo_order_criteria(row)}
 
 
 def update_category_criteria(row, data):
@@ -97,17 +102,18 @@ def update_category_criteria(row, data):
     row.category_period_days = natural(data, "category_period_days", maximum=365)
 
 
-def update_average_order_criteria(row, data):
-    fields = average_order_criteria(row).keys()
-    if not fields & data.keys():
+def update_period_rule(row, data, threshold_field, period_field, *, maximum):
+    if threshold_field not in data and period_field not in data:
         return
-    if fields - data.keys():
-        raise bad_input(next(field for field in fields if field not in data))
-    if data["avg_order_min_minor"] is None and data["avg_order_period_days"] is None:
-        row.avg_order_min_minor = row.avg_order_period_days = None
+    for field in (threshold_field, period_field):
+        if field not in data:
+            raise bad_input(field)
+    if data[threshold_field] is None and data[period_field] is None:
+        setattr(row, threshold_field, None)
+        setattr(row, period_field, None)
         return
-    row.avg_order_min_minor = natural(data, "avg_order_min_minor", maximum=AVERAGE_ORDER_MAX_MINOR)
-    row.avg_order_period_days = natural(data, "avg_order_period_days", maximum=365)
+    setattr(row, threshold_field, natural(data, threshold_field, maximum=maximum))
+    setattr(row, period_field, natural(data, period_field, maximum=365))
 
 
 @transaction.atomic
@@ -129,7 +135,8 @@ def save_segment(user, data, pk=None):
             raise bad_input("purchase_history")
         row.purchase_history = purchase_history
     update_category_criteria(row, data)
-    update_average_order_criteria(row, data)
+    update_period_rule(row, data, "avg_order_min_minor", "avg_order_period_days", maximum=AVERAGE_ORDER_MAX_MINOR)
+    update_period_rule(row, data, "promo_min_orders", "promo_period_days", maximum=100)
     row.name, row.language = text_field(data, "name", 120), language
     row.save()
     return segment_view(row), 200 if pk else 201
@@ -228,13 +235,18 @@ def audience_profiles(segment):
             spend__gte=Count("pk") * segment.avg_order_min_minor,
         )
         profiles = profiles.filter(Exists(qualifying_spend))
+    if segment.promo_min_orders is not None:
+        discounted = delivered.filter(created_at__range=(now - timedelta(days=segment.promo_period_days), now),
+                                      promoredemption__discount_minor__gt=0)
+        offset = segment.promo_min_orders - 1
+        profiles = profiles.filter(Exists(discounted[offset:offset + 1]))
     return profiles
 
 
 def segment_criteria(segment):
     return {"customer_type": "b2c", "language": segment.language,
             "marketing_opt_in": True, "purchase_history": segment.purchase_history, **category_criteria(segment),
-            **average_order_criteria(segment)}
+            **average_order_criteria(segment), **promo_order_criteria(segment)}
 
 
 def preview_view(row):

@@ -30,5 +30,11 @@
   <label>Период для среднего чека в днях
     <input type="number" name="avg_order_period_days" min="1" max="365" value="{{ segment.avg_order_period_days|default_if_none:'' }}">
   </label>
+  <label>Минимум заказов с промокодом
+    <input type="number" name="promo_min_orders" min="1" max="100" value="{{ segment.promo_min_orders|default_if_none:'' }}">
+  </label>
+  <label>Период для промокодов в днях
+    <input type="number" name="promo_period_days" min="1" max="365" value="{{ segment.promo_period_days|default_if_none:'' }}">
+  </label>
   <button name="action" value="segment">{% if segment %}Сохранить сегмент{% else %}Добавить сегмент{% endif %}</button>
 </form>
