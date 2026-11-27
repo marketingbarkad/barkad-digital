@@ -92,6 +92,7 @@
       {% if result.criteria.avg_order_min_minor %}· средний чек от {{ result.criteria.avg_order_min_minor|som }} за {{ result.criteria.avg_order_period_days }} дн.{% endif %}
       {% if result.criteria.promo_min_orders %}· от {{ result.criteria.promo_min_orders }} заказов с промокодом за {{ result.criteria.promo_period_days }} дн.{% endif %}
       {% if result.criteria.registration_period_days %}· регистрация за последние {{ result.criteria.registration_period_days }} дн.{% endif %}
+      {% if result.criteria.inactivity_period_days %}· от {{ result.criteria.inactivity_period_days }} дн. без розничного заказа{% endif %}
       · версия сегмента {{ result.segment_version }}</li>
     {% empty %}<li>Аудитория ещё не рассчитана.</li>{% endfor %}</ol>
     {% elif segments %}

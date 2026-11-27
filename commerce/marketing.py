@@ -80,7 +80,8 @@ def promo_order_criteria(segment):
 def segment_view(row):
     return {"id": str(row.pk), "name": row.name, "language": row.language,
             "purchase_history": row.purchase_history, "version": row.version,
-            "registration_period_days": row.registration_period_days, **category_criteria(row),
+            "registration_period_days": row.registration_period_days, "inactivity_period_days": row.inactivity_period_days,
+            **category_criteria(row),
             **average_order_criteria(row), **promo_order_criteria(row)}
 
 
@@ -135,9 +136,9 @@ def save_segment(user, data, pk=None):
         if purchase_history not in AudienceSegment.PurchaseHistory.values:
             raise bad_input("purchase_history")
         row.purchase_history = purchase_history
-    if "registration_period_days" in data:
-        row.registration_period_days = (None if data["registration_period_days"] is None
-                                        else natural(data, "registration_period_days", maximum=365))
+    for field in ("registration_period_days", "inactivity_period_days"):
+        if field in data:
+            setattr(row, field, None if data[field] is None else natural(data, field, maximum=365))
     update_category_criteria(row, data)
     update_period_rule(row, data, "avg_order_min_minor", "avg_order_period_days", maximum=AVERAGE_ORDER_MAX_MINOR)
     update_period_rule(row, data, "promo_min_orders", "promo_period_days", maximum=100)
@@ -216,8 +217,8 @@ def audience_profiles(segment):
         profiles = profiles.filter(language=segment.language)
     history = AudienceSegment.PurchaseHistory
     rule = segment.purchase_history
-    delivered = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True,
-                                     status__in=("delivered", "fulfilled"))
+    retail_orders = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True)
+    delivered = retail_orders.filter(status__in=("delivered", "fulfilled"))
     if rule != history.ALL:
         if rule == history.REPEAT:
             profiles = profiles.filter(Exists(delivered[1:2]))
@@ -228,6 +229,11 @@ def audience_profiles(segment):
     now = timezone.now()
     if segment.registration_period_days is not None:
         profiles = profiles.filter(user__date_joined__range=(now - timedelta(days=segment.registration_period_days), now))
+    if segment.inactivity_period_days is not None:
+        cutoff = now - timedelta(days=segment.inactivity_period_days)
+        valid_orders = retail_orders.filter(created_at__lte=now).exclude(status="cancelled")
+        profiles = profiles.filter(Exists(valid_orders.filter(created_at__lte=cutoff)),
+                                   ~Exists(valid_orders.filter(created_at__gt=cutoff)))
     if segment.purchase_category:
         category_lines = OrderLine.objects.filter(order_id=OuterRef("pk"), product__category=segment.purchase_category)
         purchases = delivered.filter(Exists(category_lines),
@@ -252,7 +258,8 @@ def audience_profiles(segment):
 def segment_criteria(segment):
     return {"customer_type": "b2c", "language": segment.language,
             "marketing_opt_in": True, "purchase_history": segment.purchase_history,
-            "registration_period_days": segment.registration_period_days, **category_criteria(segment),
+            "registration_period_days": segment.registration_period_days,
+            "inactivity_period_days": segment.inactivity_period_days, **category_criteria(segment),
             **average_order_criteria(segment), **promo_order_criteria(segment)}
 
 

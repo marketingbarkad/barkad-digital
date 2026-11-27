@@ -8,6 +8,9 @@
   <label>Регистрация за последние дни
     <input type="number" name="registration_period_days" min="1" max="365" value="{{ segment.registration_period_days|default_if_none:'' }}">
   </label>
+  <label>Дней без нового розничного заказа
+    <input type="number" name="inactivity_period_days" min="1" max="365" value="{{ segment.inactivity_period_days|default_if_none:'' }}">
+  </label>
   <label>История покупок <select name="purchase_history">{% for value, label in purchase_history_options %}
     <option value="{{ value }}" {% if segment.purchase_history == value %}selected{% endif %}>{{ label }}</option>
   {% endfor %}</select></label>
