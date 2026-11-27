@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 
 from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, shipping_web, staff_web, web
-from commerce import catalog_translation_web, delivery_zone_web, homepage, integration_settings, marketing_web, navigation, product_review_web, referral_web, word_campaign_web
+from commerce import catalog_translation_web, delivery_zone_web, freedompay_web, homepage, integration_settings, marketing_web, navigation, product_review_web, referral_web, word_campaign_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
 admin.site.site_title = "Barkad Digital"
@@ -109,6 +109,7 @@ urlpatterns = [
     path("api/v1/cart/quote", api.quote),
     path("api/v1/checkout/capabilities", api.checkout_capabilities),
     path("api/v1/payments/gopay/events", api.gopay_event),
+    path("api/v1/payments/freedompay/test/result", freedompay_web.test_result, name="freedompay_test_result"),
     path("api/v1/delivery/windows", api.delivery_windows),
     path("api/v1/orders", api.order_collection),
     path("api/v1/orders/<uuid:order_id>", api.detail),

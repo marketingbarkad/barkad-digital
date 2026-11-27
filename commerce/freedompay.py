@@ -3,6 +3,7 @@ import secrets
 from dataclasses import dataclass, field
 from hashlib import md5
 from hmac import compare_digest
+from os import environ
 from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree as xml
 
@@ -58,6 +59,13 @@ def _amount_matches(value, expected):
     return f"{int(som)}.{(tyiyn or '').ljust(2, '0')}" == expected
 
 
+@sensitive_variables()
+def configured_test_merchant():
+    merchant_id = environ.get("BARKAD_FREEDOMPAY_TEST_MERCHANT_ID", "").strip()
+    secret = environ.get("BARKAD_FREEDOMPAY_TEST_SECRET", "")
+    return TestMerchant(merchant_id, secret) if merchant_id and secret else None
+
+
 @dataclass(frozen=True)
 class TestMerchant:
     merchant_id: str
@@ -93,6 +101,14 @@ class TestMerchant:
                 or root.findtext("pg_status") != "ok"):
             raise ProviderUnavailable()
         return root
+
+    @sensitive_variables()
+    def verifies_result(self, script, fields):
+        provided = fields.get("pg_sig", "")
+        if not fields.get("pg_salt") or not re.fullmatch(r"[0-9a-f]{32}", provided):
+            return False
+        values = [fields[key] for key in sorted(fields) if key != "pg_sig"]
+        return compare_digest(provided, _signature(script, values, self.secret))
 
     def start(self, order_id, amount_minor, *, result_url, return_url):
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", order_id):

@@ -224,7 +224,7 @@ class FreedomPayResultTests(TestCase):
             self.assertEqual(self.notify(updates={"pg_payment_id": "43"}).status_code, 404)
             gateway.assert_not_called()
         self.payment.refresh_from_db()
-        self.assertEqual(self.payment.status, "new")
+        self.assertEqual(self.payment.status, "created")
 
     def test_provider_must_confirm_test_mode_and_final_result(self):
         responses = [self.gateway_status(pg_testing_mode="0"), self.gateway_status(pg_captured="0"),

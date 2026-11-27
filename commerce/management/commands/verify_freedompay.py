@@ -1,4 +1,3 @@
-from os import environ
 from uuid import uuid4
 
 from django.core.management.base import BaseCommand, CommandError
@@ -6,7 +5,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from django.utils import timezone
 
-from commerce.freedompay import CURRENCY, TestMerchant
+from commerce.freedompay import CURRENCY, configured_test_merchant
 from commerce.models import FreedomPayTestPayment
 from commerce.provider_http import ProviderUnavailable
 
@@ -26,11 +25,9 @@ class Command(BaseCommand):
 
     @sensitive_variables()
     def handle(self, *args, **options):
-        merchant_id = environ.get("BARKAD_FREEDOMPAY_TEST_MERCHANT_ID", "").strip()
-        secret = environ.get("BARKAD_FREEDOMPAY_TEST_SECRET", "")
-        if not merchant_id or not secret:
+        merchant = configured_test_merchant()
+        if merchant is None:
             raise CommandError("Укажите BARKAD_FREEDOMPAY_TEST_MERCHANT_ID и BARKAD_FREEDOMPAY_TEST_SECRET.")
-        merchant = TestMerchant(merchant_id, secret)
         amount = options["amount_minor"]
         try:
             if options["action"] == "start":
@@ -51,7 +48,7 @@ class Command(BaseCommand):
                 if payment and payment.amount_minor != amount:
                     raise CommandError("Сумма не совпадает с зарегистрированным тестовым платежом.")
                 state = merchant.status(payment_id, amount, require_test_mode=payment is not None)
-                if payment and (payment.status, payment.source) != (state, "query"):
+                if payment and payment.status != state:
                     changed = FreedomPayTestPayment.objects.filter(pk=payment.pk, updated_at=payment.updated_at).update(
                         status=state, source="query", updated_at=timezone.now(),
                     )
