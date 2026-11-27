@@ -76,7 +76,7 @@ class PromoForm(forms.ModelForm):
 class PromoCodeAdmin(admin.ModelAdmin):
     form = PromoForm
     list_display = ("code", "name", "starts_at", "ends_at", "active")
-    list_filter = ("active",)
+    list_filter = ("active", "audience_segment")
     search_fields = ("code", "name")
 
     def has_delete_permission(self, request, obj=None):

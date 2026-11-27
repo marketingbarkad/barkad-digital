@@ -908,6 +908,10 @@ class AudienceSegment(Identified):
         permissions = [("manage_marketing_plans", "Can manage audiences and campaign drafts")]
 
 
+    def __str__(self):
+        return self.name
+
+
 class CampaignDraft(Identified):
     segment = models.ForeignKey(AudienceSegment, on_delete=models.PROTECT)
     name = models.CharField(max_length=120)
@@ -1136,6 +1140,9 @@ class DeliveryWindow(Identified):
 class PromoCode(Identified):
     code = models.CharField(max_length=40, unique=True)
     name = models.CharField(max_length=180)
+    name_ky = models.CharField("Название на кыргызском", max_length=180, blank=True)
+    audience_segment = models.ForeignKey(AudienceSegment, verbose_name="Сегмент B2C", null=True, blank=True,
+                                         on_delete=models.PROTECT)
     fixed_minor = models.PositiveIntegerField(null=True, blank=True)
     rate_bps = models.PositiveIntegerField(null=True, blank=True)
     minimum_minor = models.PositiveIntegerField(default=0)

@@ -34,11 +34,13 @@ void main() {
         }
       });
       addTearDown(api.close);
-      await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('buyer')));
+      await tester
+          .pumpWidget(BarkadApp(api: api, store: MemorySession('buyer')));
       await tester.pumpAndSettle();
       expect(find.text('Персональные предложения'),
           eligible ? findsOneWidget : findsNothing);
-      expect(find.text('Первая покупка'), eligible ? findsOneWidget : findsNothing);
+      expect(find.text('Первая покупка'),
+          eligible ? findsOneWidget : findsNothing);
       expect(find.text('FIRST10'), eligible ? findsOneWidget : findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });

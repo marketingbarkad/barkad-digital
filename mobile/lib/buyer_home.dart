@@ -182,6 +182,10 @@ class BuyerHome extends StatelessWidget {
       builder: (context, snapshot) {
         final blocks =
             (snapshot.data?['blocks'] as List? ?? const []).cast<Json>();
+        final offers = snapshot.connectionState == ConnectionState.done
+            ? (snapshot.data?['personal_offers'] as List? ?? const [])
+                .cast<Json>()
+            : const <Json>[];
         final purchases =
             (snapshot.data?['buy_again'] as List? ?? const []).cast<Json>();
         final recommendations =
@@ -251,6 +255,22 @@ class BuyerHome extends StatelessWidget {
                               openCatalog(category.key, label: category.label)),
                   ],
                 ),
+              ],
+              if (offers.isNotEmpty) ...[
+                _SectionTitle(context.tr('Персональные предложения')),
+                for (final offer in offers)
+                  Card(
+                    child: ListTile(
+                      title: Text(offer['name'] as String),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(context.tr('Промокод')),
+                          SelectableText(offer['code'] as String),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
               if (purchases.isNotEmpty)
                 Column(

@@ -55,6 +55,20 @@
 </section>
 {% endif %}
 
+{% if personal_offers %}
+<section class="store-curation" aria-labelledby="personal-offers-title">
+  <h2 id="personal-offers-title">{% retail 'Персональные предложения' %}</h2>
+  <div class="products">
+    {% for offer in personal_offers %}
+    <article class="product">
+      <h3>{{ offer.name }}</h3>
+      <p>{% retail 'Промокод' %} <code>{{ offer.code }}</code></p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if buy_again %}
 <section class="store-curation" id="buy-again" aria-labelledby="buy-again-title">
   <h2 id="buy-again-title">{% retail 'Купить снова' %}</h2>

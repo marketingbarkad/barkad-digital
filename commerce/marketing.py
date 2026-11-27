@@ -101,7 +101,7 @@ def save_campaign(user, data, pk=None, *, local=False):
     return campaign_view(row), 200 if pk else 201
 
 
-def audience_count(segment):
+def audience_profiles(segment):
     opt_in = MarketingConsent.objects.filter(profile_id=OuterRef("pk")).order_by("-created_at", "-pk")
     organization = Membership.objects.filter(user_id=OuterRef("user_id"), active=True)
     profiles = CustomerProfile.objects.filter(user__is_active=True, user__is_staff=False,
@@ -122,7 +122,7 @@ def audience_count(segment):
             profiles = profiles.filter(Exists(delivered))
         else:
             profiles = profiles.filter(~Exists(delivered))
-    return profiles.count()
+    return profiles
 
 
 def preview_view(row):
@@ -148,5 +148,5 @@ def preview(user, campaign_id, data):
         campaign_version=row.version, segment_version=segment.version, actor=user,
         criteria={"customer_type": "b2c", "language": segment.language,
                   "marketing_opt_in": True, "purchase_history": segment.purchase_history},
-        audience_count=audience_count(segment),
+        audience_count=audience_profiles(segment).count(),
     ))

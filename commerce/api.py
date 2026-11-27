@@ -19,6 +19,7 @@ from . import (
 )
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Picking, Product
+from .pricing import personal_offers
 
 
 def error_response(problem, language="ru"):
@@ -630,6 +631,7 @@ def public_homepage(request, user, data):
     language = content.query_code(request.GET, "language", ContentPage.Language.values, "ru")
     result = homepage.public_feed(channel, language)
     result["recommendations"] = sales.recommendations(user, language)
+    result["personal_offers"] = personal_offers(user, language)
     if referrals.retail(user):
         result["buy_again"] = sales.buy_again(user, language)
     return result

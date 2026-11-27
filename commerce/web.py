@@ -15,6 +15,7 @@ from . import account, catalog_browse, catalog_seo, catalog_translations, conten
 from .access import buyer_browser, staff_role
 from .contracts import Problem, bad_input
 from .models import ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, MediaTag, Product
+from .pricing import personal_offers
 from .sales import buy_again, catalog, product_detail, recommendations, repeat_order
 
 
@@ -131,6 +132,7 @@ def storefront(request, category_landing=None):
         "featured_banner": featured, "home_blocks": blocks[1:] if featured else blocks,
         "buy_again": buy_again_items,
         "recommendations": recommended,
+        "personal_offers": personal_offers(request.user, language) if buyer and not browse else [],
         "browse": browse,
         "buyer_phone": request.user.username.removeprefix("customer:") if buyer else "",
         "buyer_addresses": account.address_queryset(request.user) if buyer else [],

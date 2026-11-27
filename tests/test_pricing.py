@@ -127,7 +127,7 @@ class PersonalOfferTests(PricingFixture, TestCase):
         self.assertContains(self.client.get("/"), "FIRST10")
         self.assertContains(self.client.get("/"), "Алгачкы сатып алуу")
         mobile = Client()
-        home = API + "/content/home?channel=app&language=ky"
+        home = API + "/content/home?channel=mobile&language=ky"
         response = mobile.get(home, HTTP_AUTHORIZATION="Bearer " + new_session(self.first)["token"])
         self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(response.json()["personal_offers"], [{"code": "FIRST10", "name": "Алгачкы сатып алуу"}])

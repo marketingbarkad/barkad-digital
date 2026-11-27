@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-from . import delivery_zones
+from . import delivery_zones, marketing
 from .access import has_partner_access
 from .contracts import Problem, bad_input, identity, text_field
 from .models import DeliveryWindow, Order, PromoCode
@@ -76,6 +76,42 @@ def select_window(user, site, supplied, subtotal, *, address, lock, current_orde
     return window, terms
 
 
+def promo_limit_reached(promo, *, uses, used_by_customer, spent, discount):
+    return (used_by_customer >= promo.per_user_limit or
+            (promo.max_uses is not None and uses >= promo.max_uses) or
+            (promo.budget_minor is not None and spent + discount > promo.budget_minor))
+
+
+def personal_offers(user, language):
+    if not user.is_authenticated:
+        return []
+    now = timezone.now()
+    live = Q(redemptions__isnull=False) & ~Q(redemptions__order__status="cancelled")
+    offers = (PromoCode.objects.filter(audience_segment__isnull=False, active=True,
+                                       starts_at__lte=now, ends_at__gt=now)
+              .filter(Q(target_user__isnull=True) | Q(target_user=user))
+              .select_related("audience_segment")
+              .annotate(uses=Count("redemptions", filter=live),
+                        used_by_customer=Count("redemptions", filter=live & Q(redemptions__user=user)),
+                        spent=Sum("redemptions__discount_minor", filter=live, default=0))
+              .order_by("ends_at", "code"))
+    eligible_segments = {}
+    result = []
+    for promo in offers:
+        if promo_limit_reached(promo, uses=promo.uses, used_by_customer=promo.used_by_customer,
+                               spent=promo.spent, discount=1):
+            continue
+        segment_id = promo.audience_segment_id
+        if segment_id not in eligible_segments:
+            eligible_segments[segment_id] = marketing.audience_profiles(promo.audience_segment).filter(user=user).exists()
+        if eligible_segments[segment_id]:
+            name = (promo.name_ky or promo.name) if language == "ky" else promo.name
+            result.append({"code": promo.code, "name": name})
+            if len(result) == 12:
+                break
+    return result
+
+
 def select_promo(user, site, code, lines, products, subtotal, *, lock):
     if not code:
         return None, 0
@@ -85,7 +121,9 @@ def select_promo(user, site, code, lines, products, subtotal, *, lock):
     promo = rows.first() if site is None else None
     now = timezone.now()
     if (not promo or not promo.starts_at <= now < promo.ends_at or
-            promo.target_user_id not in (None, user.pk)):
+            promo.target_user_id not in (None, user.pk) or
+            (promo.audience_segment_id and
+             not marketing.audience_profiles(promo.audience_segment).filter(user=user).exists())):
         raise Problem("promo_unavailable", "Промокод недоступен для этого заказа.", 409)
     if subtotal < promo.minimum_minor:
         raise Problem("promo_minimum", "Сумма товаров меньше минимума по промокоду.", 409)
@@ -96,9 +134,7 @@ def select_promo(user, site, code, lines, products, subtotal, *, lock):
         raise Problem("promo_products", "В корзине нет подходящих товаров для промокода.", 409)
     totals = promo.redemptions.exclude(order__status="cancelled").aggregate(uses=Count("pk"), used_by_customer=Count("pk", filter=Q(user=user)),
                                          spent=Sum("discount_minor", default=0))
-    if (totals["used_by_customer"] >= promo.per_user_limit or
-            (promo.max_uses is not None and totals["uses"] >= promo.max_uses) or
-            (promo.budget_minor is not None and totals["spent"] + discount > promo.budget_minor)):
+    if promo_limit_reached(promo, discount=discount, **totals):
         raise Problem("promo_limit", "Лимит промокода исчерпан.", 409)
     return promo, discount
 
