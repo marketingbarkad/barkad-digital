@@ -36,7 +36,7 @@ def write(request):
         return redirect("marketing_office")
     if action == "segment":
         for field in ("category_min_orders", "category_period_days", "avg_order_period_days",
-                      "promo_min_orders", "promo_period_days"):
+                      "promo_min_orders", "promo_period_days", "registration_period_days"):
             if field in data:
                 data[field] = number(data, field) if data[field] else None
         if "avg_order_min_som" in data:

@@ -79,8 +79,9 @@ def promo_order_criteria(segment):
 
 def segment_view(row):
     return {"id": str(row.pk), "name": row.name, "language": row.language,
-            "purchase_history": row.purchase_history, "version": row.version, **category_criteria(row), **average_order_criteria(row),
-            **promo_order_criteria(row)}
+            "purchase_history": row.purchase_history, "version": row.version,
+            "registration_period_days": row.registration_period_days, **category_criteria(row),
+            **average_order_criteria(row), **promo_order_criteria(row)}
 
 
 def update_category_criteria(row, data):
@@ -134,6 +135,9 @@ def save_segment(user, data, pk=None):
         if purchase_history not in AudienceSegment.PurchaseHistory.values:
             raise bad_input("purchase_history")
         row.purchase_history = purchase_history
+    if "registration_period_days" in data:
+        row.registration_period_days = (None if data["registration_period_days"] is None
+                                        else natural(data, "registration_period_days", maximum=365))
     update_category_criteria(row, data)
     update_period_rule(row, data, "avg_order_min_minor", "avg_order_period_days", maximum=AVERAGE_ORDER_MAX_MINOR)
     update_period_rule(row, data, "promo_min_orders", "promo_period_days", maximum=100)
@@ -222,6 +226,8 @@ def audience_profiles(segment):
         else:
             profiles = profiles.filter(~Exists(delivered))
     now = timezone.now()
+    if segment.registration_period_days is not None:
+        profiles = profiles.filter(user__date_joined__range=(now - timedelta(days=segment.registration_period_days), now))
     if segment.purchase_category:
         category_lines = OrderLine.objects.filter(order_id=OuterRef("pk"), product__category=segment.purchase_category)
         purchases = delivered.filter(Exists(category_lines),
@@ -245,7 +251,8 @@ def audience_profiles(segment):
 
 def segment_criteria(segment):
     return {"customer_type": "b2c", "language": segment.language,
-            "marketing_opt_in": True, "purchase_history": segment.purchase_history, **category_criteria(segment),
+            "marketing_opt_in": True, "purchase_history": segment.purchase_history,
+            "registration_period_days": segment.registration_period_days, **category_criteria(segment),
             **average_order_criteria(segment), **promo_order_criteria(segment)}
 
 
