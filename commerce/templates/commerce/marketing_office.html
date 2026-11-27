@@ -24,13 +24,13 @@
 
   <section class="work-item">
     <h2>Кампании</h2>
-    <ul>{% for draft in drafts %}<li><a href="?campaign={{ draft.pk }}">{{ draft.name }}</a> · {{ draft.segment.name }}{% if draft.launched_at %} · Запущена{% endif %}</li>
+    <ul>{% for draft in drafts %}<li><a href="?campaign={{ draft.pk }}">{{ draft.name }}</a> · {{ draft.segment.name }}{% if draft.launched_at %} · Запущена{% elif draft.schedule_error %} · Запуск заблокирован{% elif draft.scheduled_by_id %} · Запланирована{% endif %}</li>
     {% empty %}<li>Кампаний пока нет.</li>{% endfor %}</ul>
     {% if selected %}
     <h3>{{ selected.name }}</h3>
     {% if selected.launched_at %}
     <p>{{ selected.message }}</p>
-    <p>Запущена {{ selected.launched_at|date:"d.m.Y H:i" }}. Сегмент версии {{ selected.launch_report.segment_version }}.</p>
+    <p>Запущена{% if selected.launch_report.launch_mode == "scheduled" %} по расписанию{% endif %} {{ selected.launched_at|date:"d.m.Y H:i" }}. Сегмент версии {{ selected.launch_report.segment_version }}.</p>
     <ul>
       <li>Получателей с согласием: {{ selected.launch_report.audience_count }}</li>
       <li>{% if push_report %}Сообщений в разделе уведомлений{% else %}Доставлено{% endif %}: {{ selected.launch_report.delivered_count }}</li>
@@ -45,6 +45,21 @@
       <li>Ошибки: {{ push_report.failed }}</li>
     </ul>
     {% endif %}
+    {% elif selected.scheduled_by_id %}
+    <p>{{ selected.message }}</p>
+    {% if schedule_error %}
+    <p role="alert">Запуск заблокирован. {{ schedule_error }}</p>
+    {% else %}
+    <p>Запланирована на {{ selected.planned_at|date:"d.m.Y H:i" }} по Бишкеку. Согласованная версия сегмента: {{ selected.scheduled_segment_version }}.</p>
+    {% endif %}
+    {% if can_launch %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="target" value="{{ selected.pk }}">
+      <input type="hidden" name="version" value="{{ selected.version }}">
+      <button name="action" value="cancel_schedule">Снять с расписания</button>
+    </form>
+    {% endif %}
     {% else %}
     {% include "commerce/marketing_campaign_form.html" with draft=selected %}
     <form method="post">
@@ -58,7 +73,11 @@
       <input type="hidden" name="version" value="{{ selected.version }}">
       <input type="hidden" name="segment_version" value="{{ selected.segment.version }}">
       <p>Покупатель может получить одно маркетинговое уведомление за 24 часа.</p>
+      {% if launch_in_future %}
+      <button name="action" value="schedule">Запланировать запуск</button>
+      {% else %}
       <button name="action" value="launch">Запустить кампанию</button>
+      {% endif %}
     </form>
     {% endif %}
     {% endif %}

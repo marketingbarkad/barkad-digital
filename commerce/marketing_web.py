@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib.auth.decorators import login_required, permission_required
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -33,9 +34,12 @@ def write(request):
         target = campaign["id"]
     elif action == "preview" and target:
         marketing.preview(request.user, target, data)
-    elif action == "launch" and target:
+    elif action in {"launch", "schedule"} and target:
         data["segment_version"] = number(data, "segment_version")
-        marketing.launch(request.user, target, data)
+        command = marketing.schedule if action == "schedule" else marketing.launch
+        command(request.user, target, data)
+    elif action == "cancel_schedule" and target:
+        marketing.cancel_schedule(request.user, target, data)
     else:
         raise bad_input("action")
     return redirect(reverse("marketing_office") + "?campaign=" + str(target))
@@ -66,6 +70,8 @@ def office(request):
         "purchase_history_options": AudienceSegment.PurchaseHistory.choices, "error": error,
         "can_launch": bool(selected and selected.channel in marketing.LAUNCH_CHANNELS
                            and request.user.has_perm(marketing.LAUNCH_PERMISSION)),
+        "launch_in_future": bool(selected and selected.planned_at and selected.planned_at > timezone.now()),
+        "schedule_error": marketing.SCHEDULE_ERRORS.get(selected.schedule_error) if selected else None,
         "push_report": (marketing.push_report(request.user, selected.pk)
                         if selected and selected.launched_at and selected.channel == "push" else None),
     }, status=status)

@@ -469,6 +469,16 @@ def campaign_launch(request, user, data, campaign_id):
     return marketing.launch(user, campaign_id, data)
 
 
+@api("POST")
+def campaign_schedule(request, user, data, campaign_id):
+    return marketing.schedule(user, campaign_id, data)
+
+
+@api("POST")
+def campaign_cancel_schedule(request, user, data, campaign_id):
+    return marketing.cancel_schedule(user, campaign_id, data)
+
+
 @api("GET")
 def campaign_push_report(request, user, data, campaign_id):
     return marketing.push_report(user, campaign_id)

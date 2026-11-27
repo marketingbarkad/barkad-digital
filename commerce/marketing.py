@@ -20,10 +20,20 @@ LANGUAGES = {"all": "Все", **dict(ContentPage.Language.choices)}
 CHANNELS = {"in_app": "Уведомления сайта и приложения", "push": "Push через Firebase"}
 LEGACY_CHANNELS = {"sms", "email"}
 LAUNCH_CHANNELS = frozenset(CHANNELS)
+SCHEDULE_ERRORS = {
+    "segment_changed": "Сегмент изменился после подтверждения. Снимите кампанию с расписания и проверьте сегмент.",
+    "permission_revoked": "У сотрудника, подтвердившего расписание, больше нет права запуска.",
+}
 
 
 def require(user):
     if not user.has_perm(PERMISSION):
+        raise forbidden()
+
+
+def require_launch(user):
+    require(user)
+    if not user.has_perm(LAUNCH_PERMISSION):
         raise forbidden()
 
 
@@ -69,7 +79,8 @@ def campaign_view(row):
     return {"id": str(row.pk), "name": row.name, "segment_id": str(row.segment_id), "segment": row.launch_report["segment_name"] if row.launched_at else row.segment.name,
             "channel": row.channel, "message": row.message, "planned_at": row.planned_at,
             "budget_minor": row.budget_minor, "version": row.version,
-            "status": "launched" if row.launched_at else "draft", "launched_at": row.launched_at,
+            "status": row.status, "launched_at": row.launched_at,
+            "scheduled_segment_version": row.scheduled_segment_version, "schedule_error": row.schedule_error or None,
             "report": row.launch_report if row.launched_at else None}
 
 
@@ -97,8 +108,7 @@ def save_campaign(user, data, pk=None, *, local=False):
         if row is None:
             raise missing()
         check_version(row, data)
-        if row.launched_at:
-            raise Problem("campaign_launched", "Запущенную кампанию нельзя изменить.", 409)
+        require_editable_campaign(row)
         row.version += 1
     segment = AudienceSegment.objects.filter(pk=identity(data.get("segment_id"))).first()
     if segment is None:
@@ -178,24 +188,111 @@ def push_report(user, campaign_id):
     return push.report(row.pk)
 
 
-@transaction.atomic
-def launch(user, campaign_id, data):
-    require(user)
-    if not user.has_perm(LAUNCH_PERMISSION):
-        raise forbidden()
+def lock_campaign(campaign_id):
     row = CampaignDraft.objects.select_for_update().filter(pk=campaign_id).first()
     if row is None:
         raise missing()
+    return row
+
+
+def require_editable_campaign(row):
+    if row.launched_at:
+        raise Problem("campaign_launched", "Запущенную кампанию нельзя изменить.", 409)
+    if row.scheduled_by_id:
+        raise Problem("campaign_scheduled", "Сначала снимите кампанию с расписания.", 409)
+
+
+def check_launch_channel(row):
+    if row.channel not in LAUNCH_CHANNELS:
+        raise Problem("campaign_channel_unavailable", "Выберите внутреннее уведомление или push.", 409)
+
+
+def lock_segment(row, data):
+    segment = AudienceSegment.objects.select_for_update().get(pk=row.segment_id)
+    check_version(segment, {"version": natural(data, "segment_version")})
+    return segment
+
+
+@transaction.atomic
+def schedule(user, campaign_id, data):
+    require_launch(user)
+    row = lock_campaign(campaign_id)
+    check_version(row, data)
+    require_editable_campaign(row)
+    check_launch_channel(row)
+    if not row.planned_at or row.planned_at <= timezone.now():
+        raise Problem("campaign_future_time_required", "Укажите будущее время запуска.", 409)
+    segment = lock_segment(row, data)
+    row.scheduled_by, row.scheduled_segment_version = user, segment.version
+    row.version += 1
+    row.save(update_fields=("scheduled_by", "scheduled_segment_version", "version", "updated_at"))
+    return campaign_view(row)
+
+
+@transaction.atomic
+def cancel_schedule(user, campaign_id, data):
+    require_launch(user)
+    row = lock_campaign(campaign_id)
+    check_version(row, data)
+    if row.launched_at or not row.scheduled_by_id:
+        raise Problem("campaign_not_scheduled", "Кампания отсутствует в расписании.", 409)
+    row.scheduled_by, row.scheduled_segment_version, row.schedule_error = None, None, ""
+    row.version += 1
+    row.save(update_fields=("scheduled_by", "scheduled_segment_version", "schedule_error", "version", "updated_at"))
+    return campaign_view(row)
+
+
+@transaction.atomic
+def launch(user, campaign_id, data):
+    require_launch(user)
+    row = lock_campaign(campaign_id)
     check_version(row, data)
     if row.launched_at:
         return campaign_view(row)
-    segment = AudienceSegment.objects.select_for_update().get(pk=row.segment_id)
-    check_version(segment, {"version": natural(data, "segment_version")})
-    if row.channel not in LAUNCH_CHANNELS:
-        raise Problem("campaign_channel_unavailable", "Выберите внутреннее уведомление или push.", 409)
+    require_editable_campaign(row)
+    check_launch_channel(row)
+    segment = lock_segment(row, data)
     if row.planned_at and row.planned_at > timezone.now():
         raise Problem("campaign_scheduled", "Кампания ещё не достигла запланированного времени.", 409)
+    return deliver_campaign(row, segment, user, mode="manual")
 
+
+def due_campaigns(now):
+    return CampaignDraft.objects.filter(scheduled_by__isnull=False, launched_at__isnull=True,
+                                        schedule_error="", planned_at__lte=now)
+
+
+@transaction.atomic
+def launch_scheduled(campaign_id, now):
+    row = due_campaigns(now).select_for_update().filter(pk=campaign_id).first()
+    if row is None:
+        return None
+    operator = row.scheduled_by
+    if not operator.is_active or not operator.has_perms((PERMISSION, LAUNCH_PERMISSION)):
+        row.schedule_error = "permission_revoked"
+    else:
+        segment = AudienceSegment.objects.select_for_update().get(pk=row.segment_id)
+        if segment.version == row.scheduled_segment_version:
+            deliver_campaign(row, segment, operator, mode="scheduled")
+            return "launched"
+        row.schedule_error = "segment_changed"
+    row.version += 1
+    row.save(update_fields=("schedule_error", "version", "updated_at"))
+    return "blocked"
+
+
+def launch_due(limit):
+    now = timezone.now()
+    campaign_ids = list(due_campaigns(now).order_by("planned_at", "pk").values_list("pk", flat=True)[:limit])
+    counts = {"launched": 0, "blocked": 0}
+    for campaign_id in campaign_ids:
+        result = launch_scheduled(campaign_id, now)
+        if result:
+            counts[result] += 1
+    return counts
+
+
+def deliver_campaign(row, segment, user, *, mode):
     audience = audience_profiles(segment)
     # Consent updates also lock this user row. Sorted locks serialize overlapping launches.
     candidate_ids = list(get_user_model().objects.filter(pk__in=audience.values("user_id"))
@@ -215,7 +312,7 @@ def launch(user, campaign_id, data):
         eligible_count += len(eligible)
         delivered_count += len(notices)
     row.launched_at, row.launched_by = now, user
-    row.launch_report = {"criteria": segment_criteria(segment), "segment_version": segment.version,
+    row.launch_report = {"launch_mode": mode, "criteria": segment_criteria(segment), "segment_version": segment.version,
                          "segment_name": segment.name, "audience_count": eligible_count, "delivered_count": delivered_count,
                          "frequency_skipped_count": eligible_count - delivered_count}
     if row.channel == "push":

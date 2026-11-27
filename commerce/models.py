@@ -926,9 +926,24 @@ class CampaignDraft(Identified):
     launched_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                                     related_name="launched_marketing_campaigns")
     launch_report = models.JSONField(default=dict, blank=True)
+    scheduled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="scheduled_marketing_campaigns")
+    scheduled_segment_version = models.PositiveIntegerField(null=True, blank=True)
+    schedule_error = models.CharField(max_length=32, blank=True)
+
+    @property
+    def status(self):
+        if self.launched_at:
+            return "launched"
+        if self.schedule_error:
+            return "schedule_blocked"
+        return "scheduled" if self.scheduled_by_id else "draft"
 
     class Meta:
         permissions = [("launch_campaign", "Can launch internal marketing campaigns")]
+        indexes = [models.Index(fields=("planned_at", "id"), name="campaign_schedule_due",
+                                condition=models.Q(scheduled_by__isnull=False, launched_at__isnull=True,
+                                                   schedule_error=""))]
 
 
 class CampaignNotice(Identified):

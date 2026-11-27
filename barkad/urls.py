@@ -150,6 +150,8 @@ urlpatterns = [
     path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/preview", api.campaign_preview),
     path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/previews", api.campaign_preview_history),
     path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/launch", api.campaign_launch),
+    path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/schedule", api.campaign_schedule),
+    path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/cancel-schedule", api.campaign_cancel_schedule),
     path("api/v1/office/finance/refunds", api.refund_collection),
     path("api/v1/office/finance/refunds/<uuid:refund_id>/decision", api.refund_decision),
     path("api/v1/office/finance/refunds/<uuid:refund_id>/execution", api.refund_execution),
