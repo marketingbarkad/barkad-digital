@@ -14,6 +14,12 @@
   <label>История покупок <select name="purchase_history">{% for value, label in purchase_history_options %}
     <option value="{{ value }}" {% if segment.purchase_history == value %}selected{% endif %}>{{ label }}</option>
   {% endfor %}</select></label>
+  <label>Минимум доставленных заказов за период
+    <input type="number" name="frequency_min_orders" min="1" max="100" value="{{ segment.frequency_min_orders|default_if_none:'' }}">
+  </label>
+  <label>Период для частоты покупок в днях
+    <input type="number" name="frequency_period_days" min="1" max="365" value="{{ segment.frequency_period_days|default_if_none:'' }}">
+  </label>
   <label>Категория покупок <select name="purchase_category">
     <option value="">Любая категория</option>
     {% for category in purchase_categories %}

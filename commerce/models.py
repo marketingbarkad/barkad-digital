@@ -910,6 +910,8 @@ class AudienceSegment(Identified):
     promo_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
     registration_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
     inactivity_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    frequency_min_orders = models.PositiveSmallIntegerField(null=True, blank=True)
+    frequency_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 

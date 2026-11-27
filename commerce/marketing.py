@@ -77,12 +77,16 @@ def promo_order_criteria(segment):
     return {"promo_min_orders": segment.promo_min_orders, "promo_period_days": segment.promo_period_days}
 
 
+def frequency_criteria(segment):
+    return {"frequency_min_orders": segment.frequency_min_orders, "frequency_period_days": segment.frequency_period_days}
+
+
 def segment_view(row):
     return {"id": str(row.pk), "name": row.name, "language": row.language,
             "purchase_history": row.purchase_history, "version": row.version,
             "registration_period_days": row.registration_period_days, "inactivity_period_days": row.inactivity_period_days,
             **category_criteria(row),
-            **average_order_criteria(row), **promo_order_criteria(row)}
+            **average_order_criteria(row), **promo_order_criteria(row), **frequency_criteria(row)}
 
 
 def update_category_criteria(row, data):
@@ -142,6 +146,7 @@ def save_segment(user, data, pk=None):
     update_category_criteria(row, data)
     update_period_rule(row, data, "avg_order_min_minor", "avg_order_period_days", maximum=AVERAGE_ORDER_MAX_MINOR)
     update_period_rule(row, data, "promo_min_orders", "promo_period_days", maximum=100)
+    update_period_rule(row, data, "frequency_min_orders", "frequency_period_days", maximum=100)
     row.name, row.language = text_field(data, "name", 120), language
     row.save()
     return segment_view(row), 200 if pk else 201
@@ -252,6 +257,10 @@ def audience_profiles(segment):
                                       promoredemption__discount_minor__gt=0)
         offset = segment.promo_min_orders - 1
         profiles = profiles.filter(Exists(discounted[offset:offset + 1]))
+    if segment.frequency_min_orders is not None:
+        recent = delivered.filter(created_at__range=(now - timedelta(days=segment.frequency_period_days), now))
+        offset = segment.frequency_min_orders - 1
+        profiles = profiles.filter(Exists(recent[offset:offset + 1]))
     return profiles
 
 
@@ -260,7 +269,7 @@ def segment_criteria(segment):
             "marketing_opt_in": True, "purchase_history": segment.purchase_history,
             "registration_period_days": segment.registration_period_days,
             "inactivity_period_days": segment.inactivity_period_days, **category_criteria(segment),
-            **average_order_criteria(segment), **promo_order_criteria(segment)}
+            **average_order_criteria(segment), **promo_order_criteria(segment), **frequency_criteria(segment)}
 
 
 def preview_view(row):
