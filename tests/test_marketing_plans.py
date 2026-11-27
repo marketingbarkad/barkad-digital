@@ -205,3 +205,73 @@ class MarketingPlansTests(TestCase):
         future = self.campaign_for_inbox(planned_at=(timezone.now() + timedelta(days=1)).isoformat())
         for draft in (sms, future):
             self.assertEqual(self.post(draft + "/launch", {"version": 1, "segment_version": 1}).status_code, 409)
+
+
+    def push_device(self, user, token):
+        from commerce.access import new_session
+
+        authorization = "Bearer " + new_session(user)["token"]
+        response = self.client.post("/api/v1/me/push-device", {"token": token},
+                                    content_type="application/json", HTTP_AUTHORIZATION=authorization)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {"registered": True})
+        return authorization
+
+    def test_push_campaign_queues_once_and_checks_consent_again_before_firebase(self):
+        from commerce import push
+
+        self.push_device(self.russian, "ru-demo-device-token")
+        self.push_device(self.kyrgyz, "ky-demo-device-token")
+        campaign = self.campaign_for_inbox(channel="push")
+        data = {"version": 1, "segment_version": 1}
+        with patch("commerce.push.send_firebase") as send:
+            launched = self.post(campaign + "/launch", data)
+            self.assertEqual(launched.status_code, 200, launched.content)
+            self.assertEqual(launched.json()["report"]["push_queued_count"], 2)
+            self.assertEqual(self.post(campaign + "/launch", data).json(), launched.json())
+            send.assert_not_called()
+            self.assertEqual(self.profile(self.kyrgyz, "ky", False, 2).status_code, 200)
+            self.assertEqual(push.deliver_pending(), {"sent": 1, "skipped": 1, "retry": 0, "failed": 0})
+            self.assertEqual(push.deliver_pending(), {"sent": 0, "skipped": 0, "retry": 0, "failed": 0})
+            send.assert_called_once_with("ru-demo-device-token", "ru")
+        self.client.force_login(self.russian)
+        self.assertContains(self.client.get("/account/"), "Откройте новый каталог")
+
+    def test_push_device_requires_retail_bearer_and_logout_revokes_pending_delivery(self):
+        from commerce import push
+        from commerce.access import new_session
+
+        url = "/api/v1/me/push-device"
+        self.client.force_login(self.russian)
+        self.assertEqual(self.client.post(url, {"token": "demo-device-token"},
+                                          content_type="application/json").status_code, 401)
+        partner_bearer = "Bearer " + new_session(self.partner)["token"]
+        self.assertEqual(self.client.post(url, {"token": "demo-device-token"}, content_type="application/json",
+                                          HTTP_AUTHORIZATION=partner_bearer).status_code, 403)
+        bearer = self.push_device(self.russian, "demo-device-token")
+        self.assertEqual(self.client.post(url, {"token": "rotated-device-token"}, content_type="application/json",
+                                          HTTP_AUTHORIZATION=bearer).json(), {"registered": True})
+        campaign = self.campaign_for_inbox(channel="push")
+        report = self.post(campaign + "/launch", {"version": 1, "segment_version": 1}).json()["report"]
+        self.assertEqual(report["push_queued_count"], 1)
+        self.assertEqual(self.client.post("/api/v1/auth/logout", {}, content_type="application/json",
+                                          HTTP_AUTHORIZATION=bearer).status_code, 200)
+        with patch("commerce.push.send_firebase") as send:
+            self.assertEqual(push.deliver_pending()["skipped"], 1)
+            send.assert_not_called()
+
+    def test_push_worker_retries_transient_failure_and_drops_invalid_token(self):
+        from commerce import push
+
+        self.push_device(self.russian, "demo-device-token")
+        campaign = self.campaign_for_inbox(channel="push")
+        report = self.post(campaign + "/launch", {"version": 1, "segment_version": 1}).json()["report"]
+        self.assertEqual(report["push_queued_count"], 1)
+        with patch("commerce.push.send_firebase", side_effect=push.RetryablePush):
+            self.assertEqual(push.deliver_pending()["retry"], 1)
+            self.assertEqual(push.deliver_pending()["retry"], 0)
+        with patch("commerce.push.timezone.now", return_value=timezone.now() + timedelta(minutes=16)):
+            with patch("commerce.push.send_firebase", side_effect=push.UnregisteredPush):
+                self.assertEqual(push.deliver_pending()["failed"], 1)
+        self.assertEqual(self.client.get(PREFIX + campaign + "/push-report").json(),
+                         {"queued": 0, "sent": 0, "skipped": 0, "failed": 1})
