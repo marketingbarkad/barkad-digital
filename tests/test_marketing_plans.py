@@ -6,7 +6,10 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.utils import timezone
 
-from commerce.models import Audit, AudienceSegment, Company, Membership, Order, OrderLine, Product, Site
+from commerce.models import (
+    Audit, AudienceSegment, CampaignNotice, Company, Membership, Order, OrderLine, Product, PromoCode,
+    PromoRedemption, Site,
+)
 
 
 PREFIX = "/api/v1/office/marketing"
@@ -73,6 +76,68 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["audience_count"], 1)
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
+
+    def test_promo_segment_uses_delivered_discounted_orders_for_preview_and_launch(self):
+        now = timezone.now()
+        promo = PromoCode.objects.create(code="OFFER", name="Учебный промокод", fixed_minor=500, active=False,
+                                         starts_at=now - timedelta(days=90), ends_at=now - timedelta(hours=1))
+
+        def purchase(user, key, age, *, status="fulfilled", discount=500, site=None):
+            order = Order.objects.create(user=user, site=site, total_minor=10000, payment_method="cash_on_delivery",
+                                         idempotency_key=key, request_hash="hash", status=status)
+            Order.objects.filter(pk=order.pk).update(created_at=now - timedelta(days=age))
+            if discount is not None:
+                PromoRedemption.objects.create(order=order, promo=promo, user=user, discount_minor=discount)
+
+        purchase(self.russian, "recent", 1)
+        purchase(self.russian, "boundary", 60, status="delivered")
+        purchase(self.kyrgyz, "single", 1)
+        purchase(self.kyrgyz, "outside", 61)
+        purchase(self.kyrgyz, "cancelled", 1, status="cancelled")
+        purchase(self.kyrgyz, "accepted", 1, status="accepted")
+        purchase(self.kyrgyz, "full-price", 1, discount=None)
+        purchase(self.kyrgyz, "no-discount", 1, discount=0)
+        purchase(self.kyrgyz, "wholesale", 1, site=self.partner.membership_set.get().site)
+        self.client.force_login(self.marketer)
+        rule = {"promo_min_orders": 2, "promo_period_days": 60}
+        segment = self.post("/segments", {"name": "С промокодом", "language": "all", **rule})
+        self.assertEqual(segment.status_code, 201, segment.content)
+        for field, value in rule.items():
+            self.assertEqual(segment.json().get(field), value)
+        campaign = self.post("/campaigns", {"name": "Предложение", "segment_id": segment.json()["id"],
+                                            "channel": "in_app", "message": "Новая акция"})
+        self.assertEqual(campaign.status_code, 201, campaign.content)
+        path = f"/campaigns/{campaign.json()['id']}"
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            preview = self.post(path + "/preview", {"version": 1})
+            self.assertEqual(preview.status_code, 200, preview.content)
+            self.assertEqual(preview.json()["audience_count"], 1)
+            launch = self.post(path + "/launch", {"version": 1, "segment_version": 1})
+        self.assertEqual(launch.status_code, 200, launch.content)
+        for field, value in rule.items():
+            self.assertEqual(preview.json()["criteria"][field], value)
+            self.assertEqual(launch.json()["report"]["criteria"][field], value)
+        self.assertEqual(list(CampaignNotice.objects.values_list("user_id", flat=True)), [self.russian.pk])
+
+    def test_office_promo_rule_validates_and_preserves_other_segment_criteria(self):
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertContains(self.client.get(office), 'name="promo_min_orders"', html=False)
+        base = {"action": "segment", "name": "Покупатели с промокодом", "language": "all"}
+        rule = {"promo_min_orders": "2", "promo_period_days": "60"}
+        for invalid in ({"promo_min_orders": "0"}, {"promo_period_days": "366"}, {"promo_period_days": ""}):
+            self.assertEqual(self.client.post(office, {**base, **rule, **invalid}).status_code, 400)
+        self.assertEqual(self.client.post(office, {**base, **rule}).status_code, 302)
+        segment = AudienceSegment.objects.get()
+        legacy = self.post(f"/segments/{segment.pk}", {"name": "Новое имя", "language": "ru", "version": 1,
+                                                       "avg_order_min_minor": 10000, "avg_order_period_days": 30})
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertEqual((legacy.json()["promo_min_orders"], legacy.json()["promo_period_days"]), (2, 60))
+        cleared = self.client.post(office, {**base, **dict.fromkeys(rule, ""), "target": segment.pk, "version": 2})
+        self.assertEqual(cleared.status_code, 302, cleared.content)
+        segment.refresh_from_db()
+        self.assertEqual((segment.promo_min_orders, segment.promo_period_days), (None, None))
+        self.assertEqual((segment.avg_order_min_minor, segment.avg_order_period_days), (10000, 30))
 
     def test_average_order_segment_compares_exact_amount_and_uses_delivered_retail_orders(self):
         now = timezone.now()
