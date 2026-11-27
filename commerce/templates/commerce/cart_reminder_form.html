@@ -1,0 +1,20 @@
+{% load l10n %}
+<section class="work-item">
+  <h2>Незавершённая корзина</h2>
+  <p>{% if cart_reminder.enabled_since %}Включён с {{ cart_reminder.enabled_since|date:"d.m.Y H:i" }} по Бишкеку.{% else %}Выключен.{% endif %}</p>
+  {% if perms.commerce.launch_campaign %}
+  <p>Напоминание покупателю о товарах, которые он оставил в общей корзине.</p>
+  <form method="post" action="{% url 'marketing_office' %}" class="filters">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ cart_reminder.version|unlocalize }}">
+    <label><input type="checkbox" name="enabled"{% if cart_reminder.enabled_since %} checked{% endif %}> Включить сценарий</label>
+    <label>Задержка после изменения корзины, ч <input type="number" name="delay_hours" min="1" max="720" value="{{ cart_reminder.delay_hours|unlocalize }}" required></label>
+    <label>Канал <select name="channel">
+      {% for value, label in channels %}<option value="{{ value }}"{% if cart_reminder.channel == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Текст на русском <textarea name="message_ru" maxlength="2000" rows="3">{{ cart_reminder.message_ru }}</textarea></label>
+    <label>Текст на кыргызском <textarea name="message_ky" maxlength="2000" rows="3">{{ cart_reminder.message_ky }}</textarea></label>
+    <button name="action" value="cart_reminder">Сохранить сценарий</button>
+  </form>
+  {% endif %}
+</section>

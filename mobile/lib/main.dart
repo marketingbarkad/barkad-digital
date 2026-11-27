@@ -50,7 +50,8 @@ class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
   PushRegistration? push;
   StreamSubscription<RemoteMessage>? opened;
   StreamSubscription<RemoteMessage>? foreground;
-  bool pendingInbox = false;
+  final cartRequests = ValueNotifier(0);
+  String? pendingPushScreen;
   bool inboxOpen = false;
   bool signingOut = false;
   Json? contextData;
@@ -78,6 +79,7 @@ class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
     unawaited(opened?.cancel());
     unawaited(foreground?.cancel());
     unawaited(push?.dispose());
+    cartRequests.dispose();
     super.dispose();
   }
 
@@ -100,39 +102,56 @@ class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
   }
 
   void openPush(RemoteMessage message) {
-    if (message.data['screen'] != 'inbox' || signingOut) return;
-    pendingInbox = true;
+    final screen = message.data['screen'];
+    if ((screen != 'inbox' && screen != 'cart') || signingOut) return;
+    pendingPushScreen = screen as String;
     if (contextData?['role'] == 'customer') {
-      WidgetsBinding.instance.addPostFrameCallback((_) => openPendingInbox());
+      WidgetsBinding.instance.addPostFrameCallback((_) => openPendingPush());
       WidgetsBinding.instance.ensureVisualUpdate();
     }
   }
 
   void showPush(RemoteMessage message) {
-    if (message.data['screen'] != 'inbox' ||
+    final screen = message.data['screen'];
+    if ((screen != 'inbox' && screen != 'cart') ||
         signingOut ||
         contextData?['role'] != 'customer') return;
     messenger.currentState?.showSnackBar(SnackBar(
       content: Text(retailText(language, 'У BARKAD новое предложение')),
       action: SnackBarAction(
-          label: retailText(language, 'Уведомления'),
+          label: retailText(
+              language, screen == 'cart' ? 'Перейти в корзину' : 'Уведомления'),
           onPressed: () => openPush(message)),
     ));
   }
 
-  Future<void> openPendingInbox() async {
+  void openCart() {
+    navigator.currentState?.popUntil((route) => route.isFirst);
+    cartRequests.value++;
+  }
+
+  Future<void> openPendingPush() async {
     final state = navigator.currentState;
+    final screen = pendingPushScreen;
     if (!mounted ||
-        !pendingInbox ||
-        inboxOpen ||
+        screen == null ||
         state == null ||
         contextData?['role'] != 'customer') return;
-    pendingInbox = false;
+    if (screen == 'cart') {
+      pendingPushScreen = null;
+      openCart();
+      return;
+    }
+    pendingPushScreen = null;
+    if (inboxOpen) return;
     inboxOpen = true;
     try {
       await state.push<void>(MaterialPageRoute(
         builder: (_) => InboxScreen(
-            api: widget.api, enablePush: push?.enable, openOrders: false),
+            api: widget.api,
+            enablePush: push?.enable,
+            openOrders: false,
+            openCart: openCart),
       ));
     } finally {
       inboxOpen = false;
@@ -174,9 +193,9 @@ class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
     });
     if (profile['role'] == 'customer') {
       unawaited(push?.start());
-      WidgetsBinding.instance.addPostFrameCallback((_) => openPendingInbox());
+      WidgetsBinding.instance.addPostFrameCallback((_) => openPendingPush());
     } else {
-      pendingInbox = false;
+      pendingPushScreen = null;
     }
   }
 
@@ -188,7 +207,7 @@ class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
   Future<void> switchAccount() async {
     if (signingOut) return;
     signingOut = true;
-    pendingInbox = false;
+    pendingPushScreen = null;
     messenger.currentState?.clearSnackBars();
     await push?.stop();
     try {
@@ -265,6 +284,7 @@ class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
                       profile: contextData!,
                       logout: switchAccount,
                       enablePush: push?.enable,
+                      cartRequests: cartRequests,
                       onLanguageChanged: (value) =>
                           setState(() => setLanguage(value)),
                     ),

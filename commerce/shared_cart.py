@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.utils import timezone
 
 from . import catalog_translations
 from .contracts import Problem, bad_input, forbidden, natural, text_field
@@ -35,6 +36,7 @@ def save(cart, quantities):
     if quantities != cart.quantities:
         cart.quantities = quantities
         cart.version += 1
+        cart.changed_at = timezone.now()
         cart.save()
 
 

@@ -7,9 +7,9 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import first_purchase, marketing, marketing_metrics
+from . import cart_reminders, first_purchase, marketing, marketing_metrics
 from .contracts import Problem, bad_input, identity, missing
-from .models import AudienceSegment, FirstPurchaseScenario
+from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario
 
 
 def number(data, field):
@@ -25,11 +25,12 @@ def write(request):
     if target:
         data["version"] = number(data, "version")
     action = data.get("action")
-    if action == "first_purchase":
+    if action in {"first_purchase", "cart_reminder"}:
         marketing.require_launch(request.user)
         data["version"] = number(data, "version")
         data["delay_hours"] = number(data, "delay_hours")
-        first_purchase.configure(request.user, data)
+        scenario = first_purchase if action == "first_purchase" else cart_reminders
+        scenario.configure(request.user, data)
         return redirect("marketing_office")
     if action == "segment":
         marketing.save_segment(request.user, data, target)
@@ -78,6 +79,7 @@ def office(request):
                            and request.user.has_perm(marketing.LAUNCH_PERMISSION)),
         "first_purchase": FirstPurchaseScenario.objects.select_related("promo").filter(pk=1).first()
                           or FirstPurchaseScenario(),
+        "cart_reminder": CartReminderScenario.objects.filter(pk=1).first() or CartReminderScenario(),
         "launch_in_future": bool(selected and selected.planned_at and selected.planned_at > timezone.now()),
         "schedule_error": marketing.SCHEDULE_ERRORS.get(selected.schedule_error) if selected else None,
         "push_report": (marketing.push_report(request.user, selected.pk)

@@ -6,7 +6,7 @@ from django.db.models import Count, Exists, OuterRef, Sum
 from django.utils import timezone
 
 from . import marketing, push
-from .contracts import bad_input, check_version, natural, text_field
+from .contracts import bad_input, text_field
 from .models import CampaignNotice, FirstPurchaseScenario, Order, PromoCode
 from .pricing import promo_limit_reached
 
@@ -15,31 +15,20 @@ from .pricing import promo_limit_reached
 def configure(user, data):
     marketing.require_launch(user)
     scenario, _ = FirstPurchaseScenario.objects.select_for_update().get_or_create(pk=1)
-    check_version(scenario, data)
-    enabled = data.get("enabled") == "on"
-    channel = data.get("channel")
-    if channel not in marketing.LAUNCH_CHANNELS:
-        raise bad_input("channel")
+    marketing.update_scenario(scenario, user, data)
     code = text_field(data, "promo_code", 40, required=False).upper()
     promo = None
     if code:
         promo = PromoCode.objects.filter(code=code, target_user__isnull=True).first()
         if promo is None:
             raise bad_input("promo_code")
-    scenario.delay_hours = natural(data, "delay_hours", maximum=720)
-    scenario.channel = channel
-    scenario.message_ru = text_field(data, "message_ru", 2000, required=enabled)
-    scenario.message_ky = text_field(data, "message_ky", 2000, required=enabled)
     scenario.promo = promo
-    scenario.enabled_since = (scenario.enabled_since or timezone.now()) if enabled else None
-    scenario.authorized_by = user if enabled else None
-    scenario.version += 1
     scenario.save()
 
 
 def eligible_profiles(scenario, now):
     orders = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True)
-    sent = CampaignNotice.objects.filter(user_id=OuterRef("user_id"), campaign__isnull=True)
+    sent = CampaignNotice.objects.filter(user_id=OuterRef("user_id"), campaign__isnull=True, cart_version__isnull=True)
     recent = CampaignNotice.objects.filter(user_id=OuterRef("user_id"), sent_at__gt=now - marketing.CAMPAIGN_INTERVAL)
     profiles = marketing.consenting_retail_profiles().filter(
         ~Exists(orders), ~Exists(sent), ~Exists(recent), user__date_joined__gte=scenario.enabled_since,
@@ -67,7 +56,7 @@ def make_notice(scenario, user_id, language, now):
         label, message = "Первая покупка", scenario.message_ru
     if scenario.promo_id:
         message = f"{message} · Промокод {scenario.promo.code}"
-    return CampaignNotice(user_id=user_id, sent_at=now, first_purchase_label=label, first_purchase_message=message)
+    return CampaignNotice(user_id=user_id, sent_at=now, scenario_label=label, scenario_message=message)
 
 
 @transaction.atomic
@@ -75,8 +64,7 @@ def run(limit):
     scenario = FirstPurchaseScenario.objects.select_for_update().filter(pk=1, enabled_since__isnull=False).first()
     if scenario is None:
         return 0, 0
-    operator = scenario.authorized_by
-    if operator is None or not operator.is_active or not operator.has_perms((marketing.PERMISSION, marketing.LAUNCH_PERMISSION)):
+    if not marketing.authorized_scenario(scenario):
         return 0, 0
     now = timezone.now()
     profiles = eligible_profiles(scenario, now)

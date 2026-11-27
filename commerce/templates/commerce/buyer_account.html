@@ -34,6 +34,7 @@
         <a href="{% url 'buyer_order' row.order_id %}">{% retail row.label %}</a>
         {% else %}
         <div><strong>{{ row.label }}</strong><p>{{ row.message }}</p></div>
+        {% if row.destination == "cart" %}<a href="{% url 'storefront' %}#basket-title">{% retail 'Перейти в корзину' %}</a>{% endif %}
         {% endif %}
         <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
         <span>{% if row.read %}{% retail 'Прочитано' %}{% else %}{% retail 'Новое' %}{% endif %}</span>

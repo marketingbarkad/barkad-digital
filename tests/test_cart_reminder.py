@@ -8,7 +8,7 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from commerce.access import new_session, token_digest
-from commerce.models import ApiSession, CampaignPush, Order, Product, PushDevice
+from commerce.models import ApiSession, CampaignPush, FirstPurchaseScenario, Order, Product, PushDevice
 
 
 class CartReminderTests(TestCase):
@@ -91,6 +91,21 @@ class CartReminderTests(TestCase):
         self.run_worker(4)
         for web in (cleared, ordered, opted_out):
             self.assertEqual(self.marketing(web), [])
+
+    def test_first_purchase_and_cart_reminders_share_frequency_limit(self):
+        self.configure()
+        operator = get_user_model().objects.get(username="marketing")
+        FirstPurchaseScenario.objects.create(authorized_by=operator, enabled_since=self.started - timedelta(days=1),
+                                             delay_hours=1, message_ru="Первая покупка", message_ky="Биринчи сатып алуу")
+        _, web, _, _ = self.customer(7)
+        self.change(web, 1, 0, 1)
+        with patch("django.utils.timezone.now", return_value=self.started + timedelta(hours=3)):
+            call_command("run_first_purchase", stdout=StringIO())
+        self.run_worker(3)
+        self.assertEqual(len(self.marketing(web)), 1)
+        self.run_worker(27)
+        self.run_worker(52)
+        self.assertEqual([row.get("destination") for row in self.marketing(web)], ["cart", None])
 
     @override_settings(BARKAD_FIREBASE_PROJECT_ID="demo-cart-reminder")
     def test_push_routes_to_cart_and_changed_cart_cancels_stale_push(self):

@@ -13,6 +13,7 @@ class Workspace extends StatelessWidget {
   final Future<void> Function() logout;
   final Future<bool> Function()? enablePush;
   final ValueChanged<String>? onLanguageChanged;
+  final Listenable? cartRequests;
 
   const Workspace(
       {super.key,
@@ -20,7 +21,8 @@ class Workspace extends StatelessWidget {
       required this.profile,
       required this.logout,
       this.enablePush,
-      this.onLanguageChanged});
+      this.onLanguageChanged,
+      this.cartRequests});
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,8 @@ class Workspace extends StatelessWidget {
           profile: profile,
           buyerLogout: logout,
           enablePush: enablePush,
-          onLanguageChanged: onLanguageChanged);
+          onLanguageChanged: onLanguageChanged,
+          cartRequests: cartRequests);
     }
     if (role == 'courier' || role == 'expediter') {
       return DeliveryList(

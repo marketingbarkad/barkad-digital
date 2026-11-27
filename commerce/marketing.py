@@ -37,6 +37,26 @@ def require_launch(user):
         raise forbidden()
 
 
+def update_scenario(scenario, user, data):
+    check_version(scenario, data)
+    enabled = data.get("enabled") == "on"
+    channel = data.get("channel")
+    if channel not in LAUNCH_CHANNELS:
+        raise bad_input("channel")
+    scenario.delay_hours = natural(data, "delay_hours", maximum=720)
+    scenario.channel = channel
+    scenario.message_ru = text_field(data, "message_ru", 2000, required=enabled)
+    scenario.message_ky = text_field(data, "message_ky", 2000, required=enabled)
+    scenario.enabled_since = (scenario.enabled_since or timezone.now()) if enabled else None
+    scenario.authorized_by = user if enabled else None
+    scenario.version += 1
+
+
+def authorized_scenario(scenario):
+    operator = scenario.authorized_by
+    return operator and operator.is_active and operator.has_perms((PERMISSION, LAUNCH_PERMISSION))
+
+
 def segments(user):
     require(user)
     return AudienceSegment.objects.order_by("name", "pk")

@@ -12,6 +12,7 @@
   <p><a href="{% url 'office' %}">Back Office</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% include "commerce/first_purchase_form.html" %}
+  {% include "commerce/cart_reminder_form.html" %}
   <section class="work-item">
     <h2>Сегменты розничной аудитории</h2>
     {% for segment in segments %}

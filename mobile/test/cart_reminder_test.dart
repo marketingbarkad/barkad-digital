@@ -6,7 +6,8 @@ import 'package:barkad_digital/main.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, item, respond, retail;
 
 void main() {
-  testWidgets('cart reminder opens and refreshes the shared cart', (tester) async {
+  testWidgets('cart reminder opens and refreshes the shared cart',
+      (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     var quantity = 1;
     var readMarks = 0;
@@ -15,18 +16,31 @@ void main() {
         case '/api/v1/me/contexts':
           return respond({...retail, 'account_id': 1, 'cart_sync': true});
         case '/api/v1/catalog/products':
-          return respond({'items': [item]});
+          return respond({
+            'items': [item]
+          });
         case '/api/v1/content/home':
           return respond({'blocks': [], 'categories': []});
         case '/api/v1/cart':
-          return respond({'version': quantity, 'lines': [
-            {'sku': 'TEST', 'name': 'Манты', 'quantity': quantity}
-          ]});
+          return respond({
+            'version': quantity,
+            'lines': [
+              {'sku': 'TEST', 'name': 'Манты', 'quantity': quantity}
+            ]
+          });
         case '/api/v1/notifications':
-          return respond({'items': [
-            {'id': 'campaign-reminder', 'event': 'marketing', 'read': false,
-             'label': 'Незавершённая корзина', 'message': 'В корзине есть товары', 'destination': 'cart'}
-          ]});
+          return respond({
+            'items': [
+              {
+                'id': 'campaign-reminder',
+                'event': 'marketing',
+                'read': false,
+                'label': 'Незавершённая корзина',
+                'message': 'В корзине есть товары',
+                'destination': 'cart'
+              }
+            ]
+          });
         case '/api/v1/notifications/campaign-reminder/read':
           readMarks++;
           return respond({'id': 'campaign-reminder', 'read': true});

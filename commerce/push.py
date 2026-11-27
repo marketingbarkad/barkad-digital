@@ -9,7 +9,8 @@ from django.utils import timezone
 
 from . import access, referrals
 from .contracts import Problem, bad_input, forbidden
-from .models import ApiSession, CampaignPush, CustomerProfile, MarketingConsent, Order, PushDevice
+from .models import (ApiSession, CampaignPush, CartReminderScenario, CustomerProfile, MarketingConsent, Order,
+                     PushDevice, SharedCart)
 
 
 RETRY_DELAY = timedelta(minutes=15)
@@ -71,7 +72,7 @@ def report(campaign_id):
     return dict.fromkeys(STATUS.values, 0) | {row["status"]: row["total"] for row in grouped}
 
 
-def send_firebase(installation_id, language):
+def send_firebase(installation_id, language, *, screen="inbox"):
     import firebase_admin
     from firebase_admin import exceptions, messaging
     from google.auth import exceptions as auth_errors
@@ -82,11 +83,13 @@ def send_firebase(installation_id, language):
         app = firebase_admin.initialize_app(options={"projectId": settings.BARKAD_FIREBASE_PROJECT_ID,
                                                    "httpTimeout": 10}, name="barkad-push")
     body = ("BARKAD колдонмосунда жаңы сунуш бар" if language == "ky" else "В приложении BARKAD новое предложение")
+    if screen == "cart":
+        body = "Себетте товарлар калды" if language == "ky" else "В корзине остались товары"
     try:
         return messaging.send(messaging.Message(
             fid=installation_id,
             notification=messaging.Notification(title="BARKAD", body=body),
-            data={"screen": "inbox"},
+            data={"screen": screen},
             android=messaging.AndroidConfig(ttl=NOTICE_LIFETIME,
                                             notification=messaging.AndroidNotification(tag="barkad-marketing")),
             apns=messaging.APNSConfig(headers={"apns-collapse-id": "barkad-marketing",
@@ -111,6 +114,23 @@ def eligible_language(user):
     return profile.language if allowed else None
 
 
+def notice_still_relevant(notice):
+    if notice.campaign_id is not None:
+        return True
+    orders = Order.objects.filter(user_id=notice.user_id, site__isnull=True)
+    if notice.cart_version is None:
+        return not orders.exists()
+    scenario = CartReminderScenario.objects.filter(pk=1, enabled_since__lte=notice.sent_at, channel="push").first()
+    if scenario is None:
+        return False
+    from .marketing import authorized_scenario
+
+    if not authorized_scenario(scenario):
+        return False
+    cart = SharedCart.objects.filter(user_id=notice.user_id, version=notice.cart_version, changed_at__isnull=False).exclude(quantities={}).first()
+    return cart is not None and not orders.filter(created_at__gte=cart.changed_at).exists()
+
+
 @transaction.atomic
 def deliver_one():
     now = timezone.now()
@@ -124,13 +144,14 @@ def deliver_one():
         pk=item.device_id, session__user=user, updated_at__gte=now - DEVICE_LIFETIME,
     ).first())
     language = eligible_language(user) if device and now - notice.sent_at < NOTICE_LIFETIME else None
-    ordered_since_queue = (language and notice.campaign_id is None and
-                           Order.objects.filter(user=user, site__isnull=True).exists())
     result = STATUS.SKIPPED
-    if language and not ordered_since_queue:
+    if language and notice_still_relevant(notice):
         item.attempts += 1
         try:
-            send_firebase(device.installation_id, language)
+            if notice.cart_version is None:
+                send_firebase(device.installation_id, language)
+            else:
+                send_firebase(device.installation_id, language, screen="cart")
         except UnregisteredPush:
             device.delete()
             result = STATUS.FAILED

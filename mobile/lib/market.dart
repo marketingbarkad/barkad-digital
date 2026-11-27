@@ -24,6 +24,7 @@ class Market extends StatefulWidget {
   final Future<void> Function()? buyerLogout;
   final Future<bool> Function()? enablePush;
   final ValueChanged<String>? onLanguageChanged;
+  final Listenable? cartRequests;
 
   const Market(
       {super.key,
@@ -31,7 +32,8 @@ class Market extends StatefulWidget {
       required this.profile,
       this.buyerLogout,
       this.enablePush,
-      this.onLanguageChanged});
+      this.onLanguageChanged,
+      this.cartRequests});
 
   @override
   State<Market> createState() => _MarketState();
@@ -74,6 +76,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    widget.cartRequests?.addListener(showCart);
     if (shared) {
       WidgetsBinding.instance.addObserver(this);
       refreshShared();
@@ -438,11 +441,23 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     await applyRepeat(draft);
   }
 
+  void showCart() {
+    setState(() => tab = 2);
+    if (shared) refreshShared(notify: true);
+  }
+
   Future<void> inbox() async {
     final draft = await Navigator.of(context).push<Json>(
       MaterialPageRoute(
-          builder: (_) =>
-              InboxScreen(api: widget.api, enablePush: widget.enablePush)),
+        builder: (inboxContext) => InboxScreen(
+          api: widget.api,
+          enablePush: widget.enablePush,
+          openCart: () {
+            Navigator.of(inboxContext).pop();
+            showCart();
+          },
+        ),
+      ),
     );
     await applyRepeat(draft);
   }
@@ -489,6 +504,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.cartRequests?.removeListener(showCart);
     cartPoll?.cancel();
     if (shared) WidgetsBinding.instance.removeObserver(this);
     search.dispose();

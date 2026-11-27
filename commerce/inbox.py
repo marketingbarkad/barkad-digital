@@ -13,10 +13,13 @@ CAMPAIGN_PREFIX = "campaign-"
 
 def campaign_view(notice):
     campaign = notice.campaign
-    return {"id": f"{CAMPAIGN_PREFIX}{notice.pk}", "order_id": None, "event": "marketing",
-            "label": campaign.name if campaign else notice.first_purchase_label,
-            "message": campaign.message if campaign else notice.first_purchase_message,
-            "read": notice.read_at is not None, "created_at": notice.sent_at}
+    result = {"id": f"{CAMPAIGN_PREFIX}{notice.pk}", "order_id": None, "event": "marketing",
+              "label": campaign.name if campaign else notice.scenario_label,
+              "message": campaign.message if campaign else notice.scenario_message,
+              "read": notice.read_at is not None, "created_at": notice.sent_at}
+    if notice.cart_version is not None:
+        result["destination"] = "cart"
+    return result
 
 
 def listing(user, offset, limit):

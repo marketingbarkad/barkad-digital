@@ -10,9 +10,14 @@ class InboxScreen extends StatefulWidget {
   final BarkadApi api;
   final bool openOrders;
   final Future<bool> Function()? enablePush;
+  final VoidCallback? openCart;
 
   const InboxScreen(
-      {super.key, required this.api, this.openOrders = true, this.enablePush});
+      {super.key,
+      required this.api,
+      this.openOrders = true,
+      this.enablePush,
+      this.openCart});
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -56,7 +61,12 @@ class _InboxScreenState extends State<InboxScreen> {
     opening = true;
     try {
       if (!isRead(item)) await markRead(item['id'] as Object);
-      if (!mounted || !widget.openOrders || item['order_id'] is! String) {
+      if (!mounted) return;
+      if (item['destination'] == 'cart' && widget.openCart != null) {
+        widget.openCart!();
+        return;
+      }
+      if (!widget.openOrders || item['order_id'] is! String) {
         return;
       }
       final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
@@ -134,6 +144,8 @@ class _InboxScreenState extends State<InboxScreen> {
                         ? context.tr('Прочитано')
                         : context.tr('Новое')),
                     onTap: !isRead(item) ||
+                            (widget.openCart != null &&
+                                item['destination'] == 'cart') ||
                             (widget.openOrders && item['order_id'] is String)
                         ? () => open(item)
                         : null,
