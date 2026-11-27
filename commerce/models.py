@@ -901,6 +901,9 @@ class AudienceSegment(Identified):
     name = models.CharField(max_length=120)
     language = models.CharField(max_length=3, default="all")
     purchase_history = models.CharField(max_length=9, choices=PurchaseHistory.choices, default=PurchaseHistory.ALL)
+    purchase_category = models.CharField(max_length=120, blank=True)
+    category_min_orders = models.PositiveSmallIntegerField(null=True, blank=True)
+    category_period_days = models.PositiveSmallIntegerField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 

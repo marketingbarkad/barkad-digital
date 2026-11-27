@@ -10,6 +10,7 @@ from . import push
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
 from .models import (
     AudienceSegment, CampaignDraft, CampaignNotice, ContentPage, CustomerProfile, MarketingConsent, Membership, Order,
+    OrderLine, Product,
 )
 
 
@@ -62,9 +63,33 @@ def segments(user):
     return AudienceSegment.objects.order_by("name", "pk")
 
 
+def category_criteria(segment):
+    return {"purchase_category": segment.purchase_category, "category_min_orders": segment.category_min_orders,
+            "category_period_days": segment.category_period_days}
+
+
 def segment_view(row):
     return {"id": str(row.pk), "name": row.name, "language": row.language,
-            "purchase_history": row.purchase_history, "version": row.version}
+            "purchase_history": row.purchase_history, "version": row.version, **category_criteria(row)}
+
+
+def update_category_criteria(row, data):
+    if not category_criteria(row).keys() & data.keys():
+        return
+    if "purchase_category" not in data:
+        raise bad_input("purchase_category")
+    category = text_field(data, "purchase_category", 120, required=False)
+    if not category:
+        if data.get("category_min_orders") is not None or data.get("category_period_days") is not None:
+            raise bad_input("purchase_category")
+        row.purchase_category = ""
+        row.category_min_orders = row.category_period_days = None
+        return
+    if category != row.purchase_category and not Product.objects.filter(category=category).exists():
+        raise bad_input("purchase_category")
+    row.purchase_category = category
+    row.category_min_orders = natural(data, "category_min_orders", maximum=100)
+    row.category_period_days = natural(data, "category_period_days", maximum=365)
 
 
 @transaction.atomic
@@ -85,6 +110,7 @@ def save_segment(user, data, pk=None):
         if purchase_history not in AudienceSegment.PurchaseHistory.values:
             raise bad_input("purchase_history")
         row.purchase_history = purchase_history
+    update_category_criteria(row, data)
     row.name, row.language = text_field(data, "name", 120), language
     row.save()
     return segment_view(row), 200 if pk else 201
@@ -160,20 +186,28 @@ def audience_profiles(segment):
         profiles = profiles.filter(language=segment.language)
     history = AudienceSegment.PurchaseHistory
     rule = segment.purchase_history
+    delivered = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True,
+                                     status__in=("delivered", "fulfilled"))
     if rule != history.ALL:
-        delivered = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True, status="delivered")
         if rule == history.REPEAT:
             profiles = profiles.filter(Exists(delivered[1:2]))
         elif rule == history.PURCHASED:
             profiles = profiles.filter(Exists(delivered))
         else:
             profiles = profiles.filter(~Exists(delivered))
+    if segment.purchase_category:
+        now = timezone.now()
+        category_lines = OrderLine.objects.filter(order_id=OuterRef("pk"), product__category=segment.purchase_category)
+        purchases = delivered.filter(Exists(category_lines),
+                                     created_at__range=(now - timedelta(days=segment.category_period_days), now))
+        offset = segment.category_min_orders - 1
+        profiles = profiles.filter(Exists(purchases[offset:offset + 1]))
     return profiles
 
 
 def segment_criteria(segment):
     return {"customer_type": "b2c", "language": segment.language,
-            "marketing_opt_in": True, "purchase_history": segment.purchase_history}
+            "marketing_opt_in": True, "purchase_history": segment.purchase_history, **category_criteria(segment)}
 
 
 def preview_view(row):

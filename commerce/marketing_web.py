@@ -9,7 +9,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import cart_reminders, first_purchase, marketing, marketing_metrics, reactivation
 from .contracts import Problem, bad_input, identity, missing
-from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario, ReactivationScenario
+from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario, Product, ReactivationScenario
 
 
 def number(data, field):
@@ -35,6 +35,9 @@ def write(request):
         scenario.configure(request.user, data)
         return redirect("marketing_office")
     if action == "segment":
+        for field in ("category_min_orders", "category_period_days"):
+            if field in data:
+                data[field] = number(data, field) if data[field] else None
         marketing.save_segment(request.user, data, target)
         return redirect("marketing_office")
     if action == "campaign":
@@ -77,6 +80,8 @@ def office(request):
         "segments": group, "drafts": drafts[:50], "selected": selected, "history": history,
         "languages": marketing.LANGUAGES.items(), "channels": marketing.CHANNELS.items(),
         "purchase_history_options": AudienceSegment.PurchaseHistory.choices, "error": error,
+        "purchase_categories": Product.objects.exclude(category="").order_by("category")
+                              .values_list("category", flat=True).distinct(),
         "can_launch": bool(selected and selected.channel in marketing.LAUNCH_CHANNELS
                            and request.user.has_perm(marketing.LAUNCH_PERMISSION)),
         "first_purchase": FirstPurchaseScenario.objects.select_related("promo").filter(pk=1).first()
