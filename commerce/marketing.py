@@ -37,13 +37,13 @@ def require_launch(user):
         raise forbidden()
 
 
-def update_scenario(scenario, user, data):
+def update_scenario(scenario, user, data, *, delay_field="delay_hours", max_delay=720):
     check_version(scenario, data)
     enabled = data.get("enabled") == "on"
     channel = data.get("channel")
     if channel not in LAUNCH_CHANNELS:
         raise bad_input("channel")
-    scenario.delay_hours = natural(data, "delay_hours", maximum=720)
+    setattr(scenario, delay_field, natural(data, delay_field, maximum=max_delay))
     scenario.channel = channel
     scenario.message_ru = text_field(data, "message_ru", 2000, required=enabled)
     scenario.message_ky = text_field(data, "message_ky", 2000, required=enabled)

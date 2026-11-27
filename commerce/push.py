@@ -114,9 +114,13 @@ def eligible_language(user):
     return profile.language if allowed else None
 
 
-def notice_still_relevant(notice):
+def notice_still_relevant(notice, now):
     if notice.campaign_id is not None:
         return True
+    if notice.reactivation_order_id is not None:
+        from .reactivation import still_relevant
+
+        return still_relevant(notice, now)
     orders = Order.objects.filter(user_id=notice.user_id, site__isnull=True)
     if notice.cart_version is None:
         return not orders.exists()
@@ -145,7 +149,7 @@ def deliver_one():
     ).first())
     language = eligible_language(user) if device and now - notice.sent_at < NOTICE_LIFETIME else None
     result = STATUS.SKIPPED
-    if language and notice_still_relevant(notice):
+    if language and notice_still_relevant(notice, now):
         item.attempts += 1
         try:
             if notice.cart_version is None:

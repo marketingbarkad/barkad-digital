@@ -950,7 +950,6 @@ class MarketingScenario(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     enabled_since = models.DateTimeField(null=True, blank=True)
     authorized_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
-    delay_hours = models.PositiveSmallIntegerField(default=24)
     channel = models.CharField(max_length=12, default="in_app")
     message_ru = models.CharField(max_length=2000, blank=True)
     message_ky = models.CharField(max_length=2000, blank=True)
@@ -961,6 +960,7 @@ class MarketingScenario(models.Model):
 
 
 class FirstPurchaseScenario(MarketingScenario):
+    delay_hours = models.PositiveSmallIntegerField(default=24)
     promo = models.ForeignKey("PromoCode", null=True, blank=True, on_delete=models.PROTECT)
 
     class Meta:
@@ -968,8 +968,18 @@ class FirstPurchaseScenario(MarketingScenario):
 
 
 class CartReminderScenario(MarketingScenario):
+    delay_hours = models.PositiveSmallIntegerField(default=24)
+
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(id=1), name="cart_reminder_singleton")]
+
+
+class ReactivationScenario(MarketingScenario):
+    delay_days = models.PositiveSmallIntegerField(default=30)
+    promo = models.ForeignKey("PromoCode", null=True, blank=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="reactivation_singleton")]
 
 
 class CampaignNotice(Identified):
@@ -980,12 +990,16 @@ class CampaignNotice(Identified):
     scenario_label = models.CharField(max_length=120, blank=True)
     scenario_message = models.TextField(blank=True)
     cart_version = models.PositiveIntegerField(null=True, blank=True)
+    reactivation_order = models.ForeignKey(Order, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=("campaign", "user"), name="unique_campaign_recipient"),
-            models.UniqueConstraint(fields=("user",), condition=models.Q(campaign__isnull=True, cart_version__isnull=True),
+            models.UniqueConstraint(fields=("user",), condition=models.Q(campaign__isnull=True, cart_version__isnull=True,
+                                                                          reactivation_order__isnull=True),
                                     name="unique_first_purchase_recipient"),
+            models.UniqueConstraint(fields=("user", "reactivation_order"), condition=models.Q(reactivation_order__isnull=False),
+                                    name="unique_reactivation_period"),
             models.UniqueConstraint(fields=("user", "cart_version"), condition=models.Q(cart_version__isnull=False),
                                     name="unique_cart_reminder_version"),
         ]

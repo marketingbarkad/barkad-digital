@@ -7,9 +7,9 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import cart_reminders, first_purchase, marketing, marketing_metrics
+from . import cart_reminders, first_purchase, marketing, marketing_metrics, reactivation
 from .contracts import Problem, bad_input, identity, missing
-from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario
+from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario, ReactivationScenario
 
 
 def number(data, field):
@@ -25,11 +25,13 @@ def write(request):
     if target:
         data["version"] = number(data, "version")
     action = data.get("action")
-    if action in {"first_purchase", "cart_reminder"}:
+    scenarios = {"first_purchase": (first_purchase, "delay_hours"), "cart_reminder": (cart_reminders, "delay_hours"),
+                 "reactivation": (reactivation, "delay_days")}
+    if action in scenarios:
         marketing.require_launch(request.user)
+        scenario, delay_field = scenarios[action]
         data["version"] = number(data, "version")
-        data["delay_hours"] = number(data, "delay_hours")
-        scenario = first_purchase if action == "first_purchase" else cart_reminders
+        data[delay_field] = number(data, delay_field)
         scenario.configure(request.user, data)
         return redirect("marketing_office")
     if action == "segment":
@@ -80,6 +82,8 @@ def office(request):
         "first_purchase": FirstPurchaseScenario.objects.select_related("promo").filter(pk=1).first()
                           or FirstPurchaseScenario(),
         "cart_reminder": CartReminderScenario.objects.filter(pk=1).first() or CartReminderScenario(),
+        "reactivation": ReactivationScenario.objects.select_related("promo").filter(pk=1).first()
+                        or ReactivationScenario(),
         "launch_in_future": bool(selected and selected.planned_at and selected.planned_at > timezone.now()),
         "schedule_error": marketing.SCHEDULE_ERRORS.get(selected.schedule_error) if selected else None,
         "push_report": (marketing.push_report(request.user, selected.pk)

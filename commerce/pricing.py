@@ -1,7 +1,7 @@
 import re
 
 from django.conf import settings
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Exists, OuterRef, Q, Sum
 from django.utils import timezone
 
 from . import delivery_zones, marketing
@@ -80,6 +80,33 @@ def promo_limit_reached(promo, *, uses, used_by_customer, spent, discount):
     return (used_by_customer >= promo.per_user_limit or
             (promo.max_uses is not None and uses >= promo.max_uses) or
             (promo.budget_minor is not None and spent + discount > promo.budget_minor))
+
+
+def scenario_promo(data):
+    code = code_from(data)
+    if not code:
+        return None
+    promo = PromoCode.objects.filter(code=code, target_user__isnull=True).first()
+    if promo is None:
+        raise bad_input("promo_code")
+    return promo
+
+
+def profiles_with_scenario_promo(profiles, promo, now):
+    if promo is None:
+        return profiles
+    if not promo.active or not promo.starts_at <= now < promo.ends_at or promo.target_user_id:
+        return profiles.none()
+    redemptions = promo.redemptions.exclude(order__status="cancelled")
+    if promo.max_uses is not None or promo.budget_minor is not None:
+        totals = redemptions.aggregate(uses=Count("pk"), spent=Sum("discount_minor", default=0))
+        if promo_limit_reached(promo, used_by_customer=0, discount=1, **totals):
+            return profiles.none()
+    if promo.audience_segment_id:
+        profiles = profiles.filter(pk__in=marketing.audience_profiles(promo.audience_segment).values("pk"))
+    exhausted = (redemptions.filter(user_id=OuterRef("user_id")).order_by().values("user_id")
+                 .annotate(uses=Count("pk")).filter(uses__gte=promo.per_user_limit))
+    return profiles.filter(~Exists(exhausted))
 
 
 def personal_offers(user, language):

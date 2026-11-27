@@ -2,13 +2,12 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Sum
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from . import marketing, push
-from .contracts import bad_input, text_field
-from .models import CampaignNotice, FirstPurchaseScenario, Order, PromoCode
-from .pricing import promo_limit_reached
+from .models import CampaignNotice, FirstPurchaseScenario, Order
+from .pricing import profiles_with_scenario_promo, scenario_promo
 
 
 @transaction.atomic
@@ -16,37 +15,20 @@ def configure(user, data):
     marketing.require_launch(user)
     scenario, _ = FirstPurchaseScenario.objects.select_for_update().get_or_create(pk=1)
     marketing.update_scenario(scenario, user, data)
-    code = text_field(data, "promo_code", 40, required=False).upper()
-    promo = None
-    if code:
-        promo = PromoCode.objects.filter(code=code, target_user__isnull=True).first()
-        if promo is None:
-            raise bad_input("promo_code")
-    scenario.promo = promo
+    scenario.promo = scenario_promo(data)
     scenario.save()
 
 
 def eligible_profiles(scenario, now):
     orders = Order.objects.filter(user_id=OuterRef("user_id"), site__isnull=True)
-    sent = CampaignNotice.objects.filter(user_id=OuterRef("user_id"), campaign__isnull=True, cart_version__isnull=True)
+    sent = CampaignNotice.objects.filter(user_id=OuterRef("user_id"), campaign__isnull=True,
+                                         cart_version__isnull=True, reactivation_order__isnull=True)
     recent = CampaignNotice.objects.filter(user_id=OuterRef("user_id"), sent_at__gt=now - marketing.CAMPAIGN_INTERVAL)
     profiles = marketing.consenting_retail_profiles().filter(
         ~Exists(orders), ~Exists(sent), ~Exists(recent), user__date_joined__gte=scenario.enabled_since,
         user__date_joined__lte=now - timedelta(hours=scenario.delay_hours),
     )
-    promo = scenario.promo
-    if promo:
-        if not promo.active or not promo.starts_at <= now < promo.ends_at or promo.target_user_id:
-            return profiles.none()
-        if promo.max_uses is not None or promo.budget_minor is not None:
-            totals = promo.redemptions.exclude(order__status="cancelled").aggregate(
-                uses=Count("pk"), spent=Sum("discount_minor", default=0),
-            )
-            if promo_limit_reached(promo, used_by_customer=0, discount=1, **totals):
-                return profiles.none()
-        if promo.audience_segment_id:
-            profiles = profiles.filter(pk__in=marketing.audience_profiles(promo.audience_segment).values("pk"))
-    return profiles
+    return profiles_with_scenario_promo(profiles, scenario.promo, now)
 
 
 def make_notice(scenario, user_id, language, now):

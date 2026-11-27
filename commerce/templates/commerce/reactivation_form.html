@@ -1,0 +1,21 @@
+{% load l10n %}
+<section class="work-item">
+  <h2>Возврат покупателей</h2>
+  <p>{% if reactivation.enabled_since %}Включён с {{ reactivation.enabled_since|date:"d.m.Y H:i" }} по Бишкеку.{% else %}Выключен.{% endif %}</p>
+  {% if perms.commerce.launch_campaign %}
+  <p>Одно предложение покупателю после заданного периода с последней доставки, если у него нет активных заказов.</p>
+  <form method="post" action="{% url 'marketing_office' %}" class="filters">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ reactivation.version|unlocalize }}">
+    <label><input type="checkbox" name="enabled"{% if reactivation.enabled_since %} checked{% endif %}> Включить сценарий</label>
+    <label>Дней после последней доставки <input type="number" name="delay_days" min="1" max="365" value="{{ reactivation.delay_days|unlocalize }}" required></label>
+    <label>Канал <select name="channel">
+      {% for value, label in channels %}<option value="{{ value }}"{% if reactivation.channel == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Текст на русском <textarea name="message_ru" maxlength="2000" rows="3">{{ reactivation.message_ru }}</textarea></label>
+    <label>Текст на кыргызском <textarea name="message_ky" maxlength="2000" rows="3">{{ reactivation.message_ky }}</textarea></label>
+    <label>Промокод (необязательно) <input name="promo_code" maxlength="40" value="{{ reactivation.promo.code|default:'' }}"></label>
+    <button name="action" value="reactivation">Сохранить сценарий</button>
+  </form>
+  {% endif %}
+</section>
