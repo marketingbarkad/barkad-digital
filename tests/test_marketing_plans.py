@@ -288,3 +288,75 @@ class MarketingPlansTests(TestCase):
         self.assertIsNone(message.token)
         self.assertEqual(message.data, {"screen": "inbox"})
         self.assertIn("жаңы сунуш", message.notification.body)
+
+
+    def run_schedule(self, now):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        output = StringIO()
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            call_command("launch_due_campaigns", stdout=output)
+        return output.getvalue().strip()
+
+    def test_scheduled_push_uses_current_consent_and_runs_only_once(self):
+        now = timezone.now()
+        self.push_device(self.russian, "ru-schedule-device")
+        self.push_device(self.kyrgyz, "ky-schedule-device")
+        planned = self.campaign_for_inbox(channel="push", planned_at=(now + timedelta(minutes=5)).isoformat())
+        self.campaign_for_inbox(name="Без подтверждения", planned_at=(now + timedelta(minutes=1)).isoformat())
+        data = {"version": 1, "segment_version": 1}
+        response = self.post(planned + "/schedule", data)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual((response.json()["status"], response.json()["version"]), ("scheduled", 2))
+        self.assertIn("launched=0", self.run_schedule(now))
+        self.assertEqual(self.profile(self.kyrgyz, "ky", False, 2).status_code, 200)
+        self.assertIn("launched=1", self.run_schedule(now + timedelta(minutes=5)))
+        self.assertIn("launched=0", self.run_schedule(now + timedelta(minutes=6)))
+        self.client.force_login(self.marketer)
+        campaigns = self.client.get(PREFIX + "/campaigns").json()["items"]
+        campaign = next(row for row in campaigns if row["id"] == planned.split("/")[-1])
+        self.assertEqual(campaign["report"]["launch_mode"], "scheduled")
+        self.assertEqual(campaign["report"]["push_queued_count"], 1)
+        self.assertEqual(campaign["report"]["delivered_count"], 1)
+        self.assertEqual(next(row for row in campaigns if row["name"] == "Без подтверждения")["status"], "draft")
+
+    def test_schedule_can_be_cancelled_and_blocks_when_audience_changes(self):
+        now = timezone.now()
+        future = (now + timedelta(minutes=6)).isoformat()
+        path = self.campaign_for_inbox(planned_at=future)
+        campaign_id = path.split("/")[-1]
+        office = f"/office/marketing/?campaign={campaign_id}"
+        response = self.client.post(office, {"action": "schedule", "target": campaign_id,
+                                             "version": 1, "segment_version": 1})
+        self.assertEqual(response.status_code, 302, response.content)
+        self.assertContains(self.client.get(office), "Запланирована")
+        self.assertEqual(self.post(path, {"version": 2}).status_code, 409)
+        restored = self.post(path + "/cancel-schedule", {"version": 2})
+        self.assertEqual((restored.json()["status"], restored.json()["version"]), ("draft", 3))
+        self.assertIn("launched=0", self.run_schedule(now + timedelta(minutes=7)))
+        self.assertEqual(self.post(path + "/schedule", {"version": 3, "segment_version": 1}).status_code, 200)
+        segment = self.client.get(PREFIX + "/segments").json()["items"][0]["id"]
+        self.assertEqual(self.post(f"/segments/{segment}", {"name": "Изменён", "language": "ky", "version": 1}).status_code, 200)
+        self.assertIn("blocked=1", self.run_schedule(now + timedelta(minutes=7)))
+        campaign = self.client.get(PREFIX + "/campaigns").json()["items"][0]
+        self.assertEqual(campaign["status"], "schedule_blocked")
+        self.assertEqual(campaign["schedule_error"], "segment_changed")
+        self.assertIn("blocked=0", self.run_schedule(now + timedelta(minutes=8)))
+
+    def test_schedule_requires_launch_permission_and_checks_it_at_execution(self):
+        now = timezone.now()
+        path = self.campaign_for_inbox(planned_at=(now + timedelta(minutes=5)).isoformat())
+        operator = get_user_model().objects.create_user("scheduler", is_staff=True)
+        operator.user_permissions.add(Permission.objects.get(codename="manage_marketing_plans"))
+        self.client.force_login(operator)
+        data = {"version": 1, "segment_version": 1}
+        self.assertEqual(self.post(path + "/schedule", data).status_code, 403)
+        permission = Permission.objects.get(codename="launch_campaign")
+        operator.user_permissions.add(permission)
+        self.assertEqual(self.post(path + "/schedule", data).status_code, 200)
+        operator.user_permissions.remove(permission)
+        self.assertIn("blocked=1", self.run_schedule(now + timedelta(minutes=6)))
+        campaign = self.client.get(PREFIX + "/campaigns").json()["items"][0]
+        self.assertEqual(campaign["schedule_error"], "permission_revoked")
