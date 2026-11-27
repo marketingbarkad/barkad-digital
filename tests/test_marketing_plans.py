@@ -77,6 +77,64 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
 
+    def test_purchase_frequency_counts_only_delivered_retail_orders_in_window(self):
+        now = timezone.now()
+
+        def purchase(user, key, days, status="fulfilled", site=None):
+            order = Order.objects.create(user=user, site=site, total_minor=100, payment_method="cash_on_delivery",
+                                         idempotency_key=key, request_hash="hash", status=status)
+            Order.objects.filter(pk=order.pk).update(created_at=now - timedelta(days=days))
+
+        purchase(self.russian, "boundary", 30, status="delivered")
+        purchase(self.russian, "recent", 5)
+        purchase(self.kyrgyz, "recent", 3)
+        purchase(self.kyrgyz, "outside", 31)
+        purchase(self.kyrgyz, "cancelled", 2, status="cancelled")
+        purchase(self.kyrgyz, "active", 2, status="accepted")
+        purchase(self.kyrgyz, "wholesale", 2, site=self.partner.membership_set.get().site)
+        purchase(self.kyrgyz, "future", -2)
+        self.client.force_login(self.marketer)
+        rule = {"frequency_min_orders": 2, "frequency_period_days": 30}
+        segment = self.post("/segments", {"name": "Частые покупки", "language": "all", **rule})
+        self.assertEqual(segment.status_code, 201, segment.content)
+        for field, value in rule.items():
+            self.assertEqual(segment.json().get(field), value)
+        campaign = self.post("/campaigns", {"name": "Подборка", "segment_id": segment.json()["id"],
+                                            "channel": "in_app", "message": "Посмотрите каталог"})
+        self.assertEqual(campaign.status_code, 201, campaign.content)
+        path = f"/campaigns/{campaign.json()['id']}"
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            preview = self.post(path + "/preview", {"version": 1})
+            self.assertEqual(preview.status_code, 200, preview.content)
+            self.assertEqual(preview.json()["audience_count"], 1)
+            launch = self.post(path + "/launch", {"version": 1, "segment_version": 1})
+        self.assertEqual(launch.status_code, 200, launch.content)
+        for field, value in rule.items():
+            self.assertEqual(preview.json()["criteria"][field], value)
+            self.assertEqual(launch.json()["report"]["criteria"][field], value)
+        self.assertEqual(list(CampaignNotice.objects.values_list("user_id", flat=True)), [self.russian.pk])
+
+    def test_office_can_save_and_clear_purchase_frequency(self):
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertContains(self.client.get(office), 'name="frequency_min_orders"')
+        base = {"action": "segment", "name": "Частые покупки", "language": "all"}
+        rule = {"frequency_min_orders": "2", "frequency_period_days": "30"}
+        for invalid in ({"frequency_min_orders": "0"}, {"frequency_min_orders": "101"},
+                        {"frequency_period_days": "366"}, {"frequency_period_days": ""}):
+            self.assertEqual(self.client.post(office, {**base, **rule, **invalid}).status_code, 400)
+        self.assertEqual(self.client.post(office, {**base, **rule}).status_code, 302)
+        segment = AudienceSegment.objects.get()
+        updated = self.post(f"/segments/{segment.pk}", {"name": "Частые покупки", "language": "ru",
+                                                        "version": 1, "registration_period_days": 90})
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual((updated.json()["frequency_min_orders"], updated.json()["frequency_period_days"]), (2, 30))
+        result = self.client.post(office, {**base, **dict.fromkeys(rule, ""), "target": segment.pk, "version": 2})
+        self.assertEqual(result.status_code, 302)
+        segment.refresh_from_db()
+        self.assertEqual((segment.frequency_min_orders, segment.frequency_period_days), (None, None))
+        self.assertEqual(segment.registration_period_days, 90)
+
     def test_inactivity_segment_recalculates_using_latest_non_cancelled_retail_order(self):
         now = timezone.now()
         no_orders = get_user_model().objects.create_user("customer:+996555011727")
