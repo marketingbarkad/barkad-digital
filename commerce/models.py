@@ -922,6 +922,24 @@ class CampaignDraft(Identified):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
+    launched_at = models.DateTimeField(null=True, blank=True)
+    launched_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="launched_marketing_campaigns")
+    launch_report = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        permissions = [("launch_campaign", "Can launch internal marketing campaigns")]
+
+
+class CampaignNotice(Identified):
+    campaign = models.ForeignKey(CampaignDraft, on_delete=models.PROTECT)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    sent_at = models.DateTimeField()
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("campaign", "user"), name="unique_campaign_recipient")]
+        indexes = [models.Index(fields=("user", "-sent_at"), name="campaign_notice_user_sent")]
 
 
 class CampaignPreview(models.Model):

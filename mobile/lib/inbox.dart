@@ -18,14 +18,14 @@ class InboxScreen extends StatefulWidget {
 
 class _InboxScreenState extends State<InboxScreen> {
   late Future<Json> feed = widget.api.get('/notifications');
-  final confirmedRead = <int>{};
+  final confirmedRead = <Object>{};
   bool opening = false;
 
   void reload() => setState(() {
         feed = widget.api.get('/notifications');
       });
 
-  Future<void> markRead(int id) async {
+  Future<void> markRead(Object id) async {
     try {
       await widget.api.post('/notifications/$id/read', {});
       if (mounted) setState(() => confirmedRead.add(id));
@@ -41,7 +41,7 @@ class _InboxScreenState extends State<InboxScreen> {
     if (opening) return;
     opening = true;
     try {
-      if (!isRead(item)) await markRead(item['id'] as int);
+      if (!isRead(item)) await markRead(item['id'] as Object);
       if (!mounted || !widget.openOrders || item['order_id'] is! String) {
         return;
       }
@@ -91,7 +91,9 @@ class _InboxScreenState extends State<InboxScreen> {
               children: [
                 for (final item in items)
                   ListTile(
-                    title: Text(context.tr(item['label'] as String)),
+                    title: Text(item['event'] == 'marketing'
+                        ? item['label'] as String
+                        : context.tr(item['label'] as String)),
                     subtitle: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,11 +101,14 @@ class _InboxScreenState extends State<InboxScreen> {
                         if (item['order_id'] case final String id)
                           Text(id,
                               maxLines: 1, overflow: TextOverflow.ellipsis),
+                        if (item['message'] case final String message)
+                          Text(message),
                         if (item['created_at'] case final String created)
                           Text(orderEventTime(created)),
                       ],
                     ),
-                    isThreeLine: item['order_id'] is String &&
+                    isThreeLine: (item['order_id'] is String ||
+                            item['message'] is String) &&
                         item['created_at'] is String,
                     trailing: Text(isRead(item)
                         ? context.tr('Прочитано')

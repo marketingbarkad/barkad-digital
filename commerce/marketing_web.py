@@ -33,6 +33,9 @@ def write(request):
         target = campaign["id"]
     elif action == "preview" and target:
         marketing.preview(request.user, target, data)
+    elif action == "launch" and target:
+        data["segment_version"] = number(data, "segment_version")
+        marketing.launch(request.user, target, data)
     else:
         raise bad_input("action")
     return redirect(reverse("marketing_office") + "?campaign=" + str(target))
@@ -48,13 +51,13 @@ def office(request):
     drafts = marketing.drafts(request.user)
     selected, history = None, []
     try:
-        if request.method == "POST":
-            return write(request)
         if request.GET.get("campaign"):
             selected = drafts.filter(pk=identity(request.GET["campaign"])).first()
             if selected is None:
                 raise missing()
             history = selected.previews.order_by("-calculated_at", "-pk")[:20]
+        if request.method == "POST":
+            return write(request)
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/marketing_office.html", {

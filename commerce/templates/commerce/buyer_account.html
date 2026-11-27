@@ -1,5 +1,5 @@
 {% extends "commerce/base.html" %}
-{% load retail_text %}
+{% load retail_text l10n %}
 {% block title %}{% retail 'Кабинет покупателя' %} · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
@@ -30,13 +30,17 @@
     <h2>{% retail 'Уведомления' %}</h2>
     <ul class="notification-list">{% for row in notifications %}
       <li>
+        {% if row.order_id %}
         <a href="{% url 'buyer_order' row.order_id %}">{% retail row.label %}</a>
+        {% else %}
+        <div><strong>{{ row.label }}</strong><p>{{ row.message }}</p></div>
+        {% endif %}
         <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
         <span>{% if row.read %}{% retail 'Прочитано' %}{% else %}{% retail 'Новое' %}{% endif %}</span>
         {% if not row.read %}
         <form method="post">
           {% csrf_token %}
-          <input type="hidden" name="event_id" value="{{ row.id|stringformat:'d' }}">
+          <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
           <button name="flow" value="notification_read">{% retail 'Отметить прочитанным' %}</button>
         </form>
         {% endif %}

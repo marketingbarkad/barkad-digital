@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, marketing, marketing_metrics,
+    access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, inbox, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partners, pricing, product_reviews, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     payment_register, stock_monitor,
@@ -459,6 +459,11 @@ def campaign_preview(request, user, data, campaign_id):
     return marketing.preview(user, campaign_id, data)
 
 
+@api("POST")
+def campaign_launch(request, user, data, campaign_id):
+    return marketing.launch(user, campaign_id, data)
+
+
 @api("GET")
 def campaign_preview_history(request, user, data, campaign_id):
     return listing(request, marketing.previews(user, campaign_id), marketing.preview_view)
@@ -761,12 +766,20 @@ def cancellation_decision(request, user, data, cancellation_id):
 
 @api("GET")
 def notification_list(request, user, data):
-    return listing(request, operations.notifications(user), operations.notification_view)
+    result = inbox.listing(user, *paging(request))
+    for item in result["items"]:
+        item["created_at"] = item["created_at"].isoformat()
+    return result
 
 
 @api("POST")
 def notification_read(request, user, data, event_id):
     return operations.mark_notification(user, event_id)
+
+
+@api("POST")
+def campaign_notification_read(request, user, data, notice_id):
+    return inbox.mark_campaign(user, notice_id)
 
 
 @api("GET")

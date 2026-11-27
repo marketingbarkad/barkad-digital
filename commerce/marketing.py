@@ -1,13 +1,20 @@
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .contracts import bad_input, check_version, forbidden, identity, missing, natural, text_field
-from .models import AudienceSegment, CampaignDraft, ContentPage, CustomerProfile, MarketingConsent, Membership, Order
+from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
+from .models import (
+    AudienceSegment, CampaignDraft, CampaignNotice, ContentPage, CustomerProfile, MarketingConsent, Membership, Order,
+)
 
 
 PERMISSION = "commerce.manage_marketing_plans"
+LAUNCH_PERMISSION = "commerce.launch_campaign"
+CAMPAIGN_INTERVAL = timedelta(hours=24)
 LANGUAGES = {"all": "Все", **dict(ContentPage.Language.choices)}
 CHANNELS = {"in_app": "В приложении", "sms": "SMS", "email": "Email"}
 
@@ -56,9 +63,11 @@ def drafts(user):
 
 
 def campaign_view(row):
-    return {"id": str(row.pk), "name": row.name, "segment_id": str(row.segment_id), "segment": row.segment.name,
+    return {"id": str(row.pk), "name": row.name, "segment_id": str(row.segment_id), "segment": row.launch_report["segment_name"] if row.launched_at else row.segment.name,
             "channel": row.channel, "message": row.message, "planned_at": row.planned_at,
-            "budget_minor": row.budget_minor, "version": row.version, "status": "draft"}
+            "budget_minor": row.budget_minor, "version": row.version,
+            "status": "launched" if row.launched_at else "draft", "launched_at": row.launched_at,
+            "report": row.launch_report if row.launched_at else None}
 
 
 def planned_time(data, local):
@@ -85,6 +94,8 @@ def save_campaign(user, data, pk=None, *, local=False):
         if row is None:
             raise missing()
         check_version(row, data)
+        if row.launched_at:
+            raise Problem("campaign_launched", "Запущенную кампанию нельзя изменить.", 409)
         row.version += 1
     segment = AudienceSegment.objects.filter(pk=identity(data.get("segment_id"))).first()
     if segment is None:
@@ -125,6 +136,11 @@ def audience_profiles(segment):
     return profiles
 
 
+def segment_criteria(segment):
+    return {"customer_type": "b2c", "language": segment.language,
+            "marketing_opt_in": True, "purchase_history": segment.purchase_history}
+
+
 def preview_view(row):
     return {"campaign_version": row.campaign_version, "segment_version": row.segment_version, "criteria": row.criteria,
             "audience_count": row.audience_count, "calculated_at": row.calculated_at}
@@ -139,14 +155,56 @@ def previews(user, campaign_id):
 
 @transaction.atomic
 def preview(user, campaign_id, data):
-    row = drafts(user).select_for_update().filter(pk=campaign_id).first()
+    require(user)
+    row = CampaignDraft.objects.select_for_update().filter(pk=campaign_id).first()
     if row is None:
         raise missing()
     check_version(row, data)
     segment = row.segment
     return preview_view(row.previews.create(
         campaign_version=row.version, segment_version=segment.version, actor=user,
-        criteria={"customer_type": "b2c", "language": segment.language,
-                  "marketing_opt_in": True, "purchase_history": segment.purchase_history},
+        criteria=segment_criteria(segment),
         audience_count=audience_profiles(segment).count(),
     ))
+
+
+@transaction.atomic
+def launch(user, campaign_id, data):
+    require(user)
+    if not user.has_perm(LAUNCH_PERMISSION):
+        raise forbidden()
+    row = CampaignDraft.objects.select_for_update().filter(pk=campaign_id).first()
+    if row is None:
+        raise missing()
+    check_version(row, data)
+    if row.launched_at:
+        return campaign_view(row)
+    segment = AudienceSegment.objects.select_for_update().get(pk=row.segment_id)
+    check_version(segment, {"version": natural(data, "segment_version")})
+    if row.channel != "in_app":
+        raise Problem("campaign_channel_unavailable", "Доступен запуск только внутренних уведомлений.", 409)
+    if row.planned_at and row.planned_at > timezone.now():
+        raise Problem("campaign_scheduled", "Кампания ещё не достигла запланированного времени.", 409)
+
+    audience = audience_profiles(segment)
+    # Consent updates also lock this user row. Sorted locks serialize overlapping launches.
+    candidate_ids = list(get_user_model().objects.filter(pk__in=audience.values("user_id"))
+                         .order_by("pk").select_for_update().values_list("pk", flat=True))
+    now = timezone.now()
+    eligible_count, delivered_count = 0, 0
+    for start in range(0, len(candidate_ids), 500):
+        eligible = list(audience.filter(user_id__in=candidate_ids[start:start + 500])
+                        .values_list("user_id", flat=True))
+        recent = set(CampaignNotice.objects.filter(user_id__in=eligible, sent_at__gt=now - CAMPAIGN_INTERVAL)
+                     .values_list("user_id", flat=True))
+        notices = [CampaignNotice(campaign=row, user_id=user_id, sent_at=now)
+                   for user_id in eligible if user_id not in recent]
+        CampaignNotice.objects.bulk_create(notices)
+        eligible_count += len(eligible)
+        delivered_count += len(notices)
+    row.launched_at, row.launched_by = now, user
+    row.launch_report = {"criteria": segment_criteria(segment), "segment_version": segment.version,
+                         "segment_name": segment.name, "audience_count": eligible_count, "delivered_count": delivered_count,
+                         "frequency_skipped_count": eligible_count - delivered_count}
+    row.save(update_fields=("launched_at", "launched_by", "launch_report", "updated_at"))
+    return campaign_view(row)
