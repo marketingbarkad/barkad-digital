@@ -129,6 +129,8 @@ urlpatterns = [
     path("api/v1/claims/<uuid:claim_id>/decision", api.claim_decision),
     path("api/v1/claims/<uuid:claim_id>/photos", api.claim_photo_collection),
     path("api/v1/claims/<uuid:claim_id>/photos/<uuid:photo_id>/file", api.claim_photo_file, name="claim_photo_file"),
+    path("api/v1/me/push-device", api.push_device),
+    path("api/v1/office/marketing/campaigns/<uuid:campaign_id>/push-report", api.campaign_push_report),
     path("api/v1/notifications", api.notification_list),
     path("api/v1/notifications/<int:event_id>/read", api.notification_read),
     path("api/v1/notifications/campaign-<uuid:notice_id>/read", api.campaign_notification_read),

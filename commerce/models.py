@@ -942,6 +942,30 @@ class CampaignNotice(Identified):
         indexes = [models.Index(fields=("user", "-sent_at"), name="campaign_notice_user_sent")]
 
 
+class PushDevice(Identified):
+    session = models.OneToOneField(ApiSession, on_delete=models.CASCADE)
+    installation_id = models.CharField(max_length=128, unique=True, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CampaignPush(models.Model):
+    class Status(models.TextChoices):
+        QUEUED = "queued"
+        SENT = "sent"
+        SKIPPED = "skipped"
+        FAILED = "failed"
+
+    notice = models.ForeignKey(CampaignNotice, on_delete=models.CASCADE, related_name="push_deliveries")
+    device_id = models.UUIDField()
+    status = models.CharField(max_length=7, choices=Status.choices, default=Status.QUEUED)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("notice", "device_id"), name="unique_campaign_push_device")]
+        indexes = [models.Index(fields=("status", "next_attempt_at"), name="campaign_push_schedule")]
+
+
 class CampaignPreview(models.Model):
     campaign = models.ForeignKey(CampaignDraft, related_name="previews", on_delete=models.PROTECT)
     campaign_version = models.PositiveIntegerField()

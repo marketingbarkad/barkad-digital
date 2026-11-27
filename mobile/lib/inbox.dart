@@ -9,8 +9,10 @@ import 'retail_strings.dart';
 class InboxScreen extends StatefulWidget {
   final BarkadApi api;
   final bool openOrders;
+  final Future<bool> Function()? enablePush;
 
-  const InboxScreen({super.key, required this.api, this.openOrders = true});
+  const InboxScreen(
+      {super.key, required this.api, this.openOrders = true, this.enablePush});
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -20,6 +22,18 @@ class _InboxScreenState extends State<InboxScreen> {
   late Future<Json> feed = widget.api.get('/notifications');
   final confirmedRead = <Object>{};
   bool opening = false;
+  bool enablingPush = false;
+
+  Future<void> enableDevicePush() async {
+    setState(() => enablingPush = true);
+    final enabled = await widget.enablePush!();
+    if (!mounted) return;
+    setState(() => enablingPush = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(context.tr(enabled
+            ? 'Push-уведомления включены'
+            : 'Не удалось включить push. Проверьте разрешение в настройках телефона и попробуйте снова.'))));
+  }
 
   void reload() => setState(() {
         feed = widget.api.get('/notifications');
@@ -60,6 +74,12 @@ class _InboxScreenState extends State<InboxScreen> {
         appBar: AppBar(
           title: Text(context.tr('Уведомления')),
           actions: [
+            if (widget.enablePush != null)
+              IconButton(
+                onPressed: enablingPush ? null : enableDevicePush,
+                tooltip: context.tr('Включить push-уведомления'),
+                icon: const Icon(Icons.notifications_active_outlined),
+              ),
             IconButton(
               onPressed: reload,
               tooltip: context.tr('Обновить'),

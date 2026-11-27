@@ -64,6 +64,10 @@ def office(request):
         "segments": group, "drafts": drafts[:50], "selected": selected, "history": history,
         "languages": marketing.LANGUAGES.items(), "channels": marketing.CHANNELS.items(),
         "purchase_history_options": AudienceSegment.PurchaseHistory.choices, "error": error,
+        "can_launch": bool(selected and selected.channel in marketing.LAUNCH_CHANNELS
+                           and request.user.has_perm(marketing.LAUNCH_PERMISSION)),
+        "push_report": (marketing.push_report(request.user, selected.pk)
+                        if selected and selected.launched_at and selected.channel == "push" else None),
     }, status=status)
 
 

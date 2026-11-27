@@ -33,16 +33,25 @@
     <p>Запущена {{ selected.launched_at|date:"d.m.Y H:i" }}. Сегмент версии {{ selected.launch_report.segment_version }}.</p>
     <ul>
       <li>Получателей с согласием: {{ selected.launch_report.audience_count }}</li>
-      <li>Доставлено: {{ selected.launch_report.delivered_count }}</li>
+      <li>{% if push_report %}Сообщений в разделе уведомлений{% else %}Доставлено{% endif %}: {{ selected.launch_report.delivered_count }}</li>
       <li>Пропущено по лимиту: {{ selected.launch_report.frequency_skipped_count }}</li>
     </ul>
+    {% if push_report %}
+    <p>Push-уведомления по устройствам</p>
+    <ul>
+      <li>В очереди: {{ push_report.queued }}</li>
+      <li>Приняты Firebase: {{ push_report.sent }}</li>
+      <li>Пропущено: {{ push_report.skipped }}</li>
+      <li>Ошибки: {{ push_report.failed }}</li>
+    </ul>
+    {% endif %}
     {% else %}
     {% include "commerce/marketing_campaign_form.html" with draft=selected %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="target" value="{{ selected.pk }}"><input type="hidden" name="version" value="{{ selected.version }}">
       <button name="action" value="preview">Пересчитать аудиторию с согласием</button>
     </form>
-    {% if perms.commerce.launch_campaign and selected.channel == 'in_app' %}
+    {% if can_launch %}
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="target" value="{{ selected.pk }}">

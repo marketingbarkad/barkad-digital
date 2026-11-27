@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
@@ -6,11 +9,15 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
 import 'brand_theme.dart';
+import 'firebase_push.dart';
+import 'inbox.dart';
 import 'partner_application.dart';
+import 'push_registration.dart';
 import 'retail_strings.dart';
 import 'workspace.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   const url = String.fromEnvironment(
     'BARKAD_API',
     defaultValue: 'http://10.0.2.2:8000/api/v1',
@@ -19,20 +26,33 @@ void main() {
   if (!kDebugMode && uri.scheme != 'https') {
     throw StateError('Set BARKAD_API to an HTTPS URL for a release build.');
   }
-  runApp(BarkadApp(api: BarkadApi(uri), store: SecureSessionStore()));
+  final firebase = await FirebasePush.initialize();
+  runApp(BarkadApp(
+      api: BarkadApi(uri), store: SecureSessionStore(), firebase: firebase));
 }
 
 class BarkadApp extends StatefulWidget {
   final BarkadApi api;
   final SessionStore store;
 
-  const BarkadApp({super.key, required this.api, required this.store});
+  final FirebasePush? firebase;
+
+  const BarkadApp(
+      {super.key, required this.api, required this.store, this.firebase});
 
   @override
   State<BarkadApp> createState() => _BarkadAppState();
 }
 
-class _BarkadAppState extends State<BarkadApp> {
+class _BarkadAppState extends State<BarkadApp> with WidgetsBindingObserver {
+  final navigator = GlobalKey<NavigatorState>();
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+  PushRegistration? push;
+  StreamSubscription<RemoteMessage>? opened;
+  StreamSubscription<RemoteMessage>? foreground;
+  bool pendingInbox = false;
+  bool inboxOpen = false;
+  bool signingOut = false;
   Json? contextData;
   String language = 'ru';
   bool restoring = true;
@@ -41,7 +61,82 @@ class _BarkadAppState extends State<BarkadApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final firebase = widget.firebase;
+    if (firebase != null) {
+      push = PushRegistration(widget.api, firebase);
+      opened = firebase.opened.listen(openPush);
+      foreground = firebase.foreground.listen(showPush);
+      unawaited(checkInitialPush(firebase));
+    }
     restore();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(opened?.cancel());
+    unawaited(foreground?.cancel());
+    unawaited(push?.dispose());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        contextData?['role'] == 'customer' &&
+        !signingOut) {
+      unawaited(push?.start());
+    }
+  }
+
+  Future<void> checkInitialPush(FirebasePush firebase) async {
+    try {
+      final message = await firebase.initialMessage;
+      if (mounted && message != null) openPush(message);
+    } catch (_) {
+      // An unavailable message never blocks startup.
+    }
+  }
+
+  void openPush(RemoteMessage message) {
+    if (message.data['screen'] != 'inbox' || signingOut) return;
+    pendingInbox = true;
+    if (contextData?['role'] == 'customer') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => openPendingInbox());
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+  }
+
+  void showPush(RemoteMessage message) {
+    if (message.data['screen'] != 'inbox' ||
+        signingOut ||
+        contextData?['role'] != 'customer') return;
+    messenger.currentState?.showSnackBar(SnackBar(
+      content: Text(retailText(language, 'У BARKAD новое предложение')),
+      action: SnackBarAction(
+          label: retailText(language, 'Уведомления'),
+          onPressed: () => openPush(message)),
+    ));
+  }
+
+  Future<void> openPendingInbox() async {
+    final state = navigator.currentState;
+    if (!mounted ||
+        !pendingInbox ||
+        inboxOpen ||
+        state == null ||
+        contextData?['role'] != 'customer') return;
+    pendingInbox = false;
+    inboxOpen = true;
+    try {
+      await state.push<void>(MaterialPageRoute(
+        builder: (_) => InboxScreen(
+            api: widget.api, enablePush: push?.enable, openOrders: false),
+      ));
+    } finally {
+      inboxOpen = false;
+    }
   }
 
   Future<void> restore() async {
@@ -53,6 +148,13 @@ class _BarkadAppState extends State<BarkadApp> {
       if (mounted) enterWorkspace(result);
     } on ApiFailure catch (error) {
       if (error.status == 401) {
+        try {
+          await widget.firebase
+              ?.unregister()
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {
+          // An expired login can still be cleared offline.
+        }
         widget.api.token = null;
         await widget.store.write(null);
       } else {
@@ -70,6 +172,12 @@ class _BarkadAppState extends State<BarkadApp> {
       contextData = profile;
       setLanguage(profile['role'] == 'customer' ? profile['language'] : 'ru');
     });
+    if (profile['role'] == 'customer') {
+      unawaited(push?.start());
+      WidgetsBinding.instance.addPostFrameCallback((_) => openPendingInbox());
+    } else {
+      pendingInbox = false;
+    }
   }
 
   void setLanguage(Object? selected) {
@@ -78,6 +186,11 @@ class _BarkadAppState extends State<BarkadApp> {
   }
 
   Future<void> switchAccount() async {
+    if (signingOut) return;
+    signingOut = true;
+    pendingInbox = false;
+    messenger.currentState?.clearSnackBars();
+    await push?.stop();
     try {
       await widget.api.post('/auth/logout', {});
     } catch (_) {
@@ -85,6 +198,7 @@ class _BarkadAppState extends State<BarkadApp> {
     }
     widget.api.token = null;
     await widget.store.write(null);
+    signingOut = false;
     if (mounted) {
       setState(() {
         restoreError = null;
@@ -97,6 +211,8 @@ class _BarkadAppState extends State<BarkadApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Barkad Digital',
+      navigatorKey: navigator,
+      scaffoldMessengerKey: messenger,
       locale: Locale(language),
       supportedLocales: retailLocales,
       // Keep the bundled delegates for the same SDK range as Material widgets.
@@ -148,6 +264,7 @@ class _BarkadAppState extends State<BarkadApp> {
                       api: widget.api,
                       profile: contextData!,
                       logout: switchAccount,
+                      enablePush: push?.enable,
                       onLanguageChanged: (value) =>
                           setState(() => setLanguage(value)),
                     ),

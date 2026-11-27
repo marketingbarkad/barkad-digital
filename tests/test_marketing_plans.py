@@ -207,11 +207,11 @@ class MarketingPlansTests(TestCase):
             self.assertEqual(self.post(draft + "/launch", {"version": 1, "segment_version": 1}).status_code, 409)
 
 
-    def push_device(self, user, token):
+    def push_device(self, user, installation_id):
         from commerce.access import new_session
 
         authorization = "Bearer " + new_session(user)["token"]
-        response = self.client.post("/api/v1/me/push-device", {"token": token},
+        response = self.client.post("/api/v1/me/push-device", {"fid": installation_id},
                                     content_type="application/json", HTTP_AUTHORIZATION=authorization)
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json(), {"registered": True})
@@ -243,13 +243,13 @@ class MarketingPlansTests(TestCase):
 
         url = "/api/v1/me/push-device"
         self.client.force_login(self.russian)
-        self.assertEqual(self.client.post(url, {"token": "demo-device-token"},
+        self.assertEqual(self.client.post(url, {"fid": "demo-device-token"},
                                           content_type="application/json").status_code, 401)
         partner_bearer = "Bearer " + new_session(self.partner)["token"]
-        self.assertEqual(self.client.post(url, {"token": "demo-device-token"}, content_type="application/json",
+        self.assertEqual(self.client.post(url, {"fid": "demo-device-token"}, content_type="application/json",
                                           HTTP_AUTHORIZATION=partner_bearer).status_code, 403)
         bearer = self.push_device(self.russian, "demo-device-token")
-        self.assertEqual(self.client.post(url, {"token": "rotated-device-token"}, content_type="application/json",
+        self.assertEqual(self.client.post(url, {"fid": "rotated-device-token"}, content_type="application/json",
                                           HTTP_AUTHORIZATION=bearer).json(), {"registered": True})
         campaign = self.campaign_for_inbox(channel="push")
         report = self.post(campaign + "/launch", {"version": 1, "segment_version": 1}).json()["report"]
@@ -260,7 +260,7 @@ class MarketingPlansTests(TestCase):
             self.assertEqual(push.deliver_pending()["skipped"], 1)
             send.assert_not_called()
 
-    def test_push_worker_retries_transient_failure_and_drops_invalid_token(self):
+    def test_push_worker_retries_transient_failure_and_drops_invalid_installation(self):
         from commerce import push
 
         self.push_device(self.russian, "demo-device-token")
@@ -275,3 +275,16 @@ class MarketingPlansTests(TestCase):
                 self.assertEqual(push.deliver_pending()["failed"], 1)
         self.assertEqual(self.client.get(PREFIX + campaign + "/push-report").json(),
                          {"queued": 0, "sent": 0, "skipped": 0, "failed": 1})
+
+
+    def test_firebase_message_targets_installation_and_opens_inbox(self):
+        from commerce import push
+        from firebase_admin import messaging
+
+        with patch("firebase_admin.get_app", return_value=object()), patch.object(messaging, "send") as send:
+            push.send_firebase("demo-installation-id", "ky")
+        message = send.call_args.args[0]
+        self.assertEqual(message.fid, "demo-installation-id")
+        self.assertIsNone(message.token)
+        self.assertEqual(message.data, {"screen": "inbox"})
+        self.assertIn("жаңы сунуш", message.notification.body)

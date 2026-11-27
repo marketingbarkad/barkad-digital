@@ -11,6 +11,7 @@ class Workspace extends StatelessWidget {
   final BarkadApi api;
   final Json profile;
   final Future<void> Function() logout;
+  final Future<bool> Function()? enablePush;
   final ValueChanged<String>? onLanguageChanged;
 
   const Workspace(
@@ -18,6 +19,7 @@ class Workspace extends StatelessWidget {
       required this.api,
       required this.profile,
       required this.logout,
+      this.enablePush,
       this.onLanguageChanged});
 
   @override
@@ -28,6 +30,7 @@ class Workspace extends StatelessWidget {
           api: api,
           profile: profile,
           buyerLogout: logout,
+          enablePush: enablePush,
           onLanguageChanged: onLanguageChanged);
     }
     if (role == 'courier' || role == 'expediter') {

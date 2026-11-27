@@ -6,6 +6,7 @@ from django.db.models import Exists, OuterRef, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from . import push
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, text_field
 from .models import (
     AudienceSegment, CampaignDraft, CampaignNotice, ContentPage, CustomerProfile, MarketingConsent, Membership, Order,
@@ -16,7 +17,9 @@ PERMISSION = "commerce.manage_marketing_plans"
 LAUNCH_PERMISSION = "commerce.launch_campaign"
 CAMPAIGN_INTERVAL = timedelta(hours=24)
 LANGUAGES = {"all": "Все", **dict(ContentPage.Language.choices)}
-CHANNELS = {"in_app": "В приложении", "sms": "SMS", "email": "Email"}
+CHANNELS = {"in_app": "Уведомления сайта и приложения", "push": "Push через Firebase"}
+LEGACY_CHANNELS = {"sms", "email"}
+LAUNCH_CHANNELS = frozenset(CHANNELS)
 
 
 def require(user):
@@ -101,7 +104,7 @@ def save_campaign(user, data, pk=None, *, local=False):
     if segment is None:
         raise missing()
     channel = text_field(data, "channel", 12)
-    if channel not in CHANNELS:
+    if channel not in LAUNCH_CHANNELS | LEGACY_CHANNELS:
         raise bad_input("channel")
     row.segment, row.channel = segment, channel
     row.name = text_field(data, "name", 120)
@@ -168,6 +171,13 @@ def preview(user, campaign_id, data):
     ))
 
 
+def push_report(user, campaign_id):
+    row = drafts(user).filter(pk=campaign_id, channel="push", launched_at__isnull=False).first()
+    if row is None:
+        raise missing()
+    return push.report(row.pk)
+
+
 @transaction.atomic
 def launch(user, campaign_id, data):
     require(user)
@@ -181,8 +191,8 @@ def launch(user, campaign_id, data):
         return campaign_view(row)
     segment = AudienceSegment.objects.select_for_update().get(pk=row.segment_id)
     check_version(segment, {"version": natural(data, "segment_version")})
-    if row.channel != "in_app":
-        raise Problem("campaign_channel_unavailable", "Доступен запуск только внутренних уведомлений.", 409)
+    if row.channel not in LAUNCH_CHANNELS:
+        raise Problem("campaign_channel_unavailable", "Выберите внутреннее уведомление или push.", 409)
     if row.planned_at and row.planned_at > timezone.now():
         raise Problem("campaign_scheduled", "Кампания ещё не достигла запланированного времени.", 409)
 
@@ -191,7 +201,7 @@ def launch(user, campaign_id, data):
     candidate_ids = list(get_user_model().objects.filter(pk__in=audience.values("user_id"))
                          .order_by("pk").select_for_update().values_list("pk", flat=True))
     now = timezone.now()
-    eligible_count, delivered_count = 0, 0
+    eligible_count, delivered_count, push_queued_count = 0, 0, 0
     for start in range(0, len(candidate_ids), 500):
         eligible = list(audience.filter(user_id__in=candidate_ids[start:start + 500])
                         .values_list("user_id", flat=True))
@@ -200,11 +210,15 @@ def launch(user, campaign_id, data):
         notices = [CampaignNotice(campaign=row, user_id=user_id, sent_at=now)
                    for user_id in eligible if user_id not in recent]
         CampaignNotice.objects.bulk_create(notices)
+        if row.channel == "push":
+            push_queued_count += push.queue(notices, now)
         eligible_count += len(eligible)
         delivered_count += len(notices)
     row.launched_at, row.launched_by = now, user
     row.launch_report = {"criteria": segment_criteria(segment), "segment_version": segment.version,
                          "segment_name": segment.name, "audience_count": eligible_count, "delivered_count": delivered_count,
                          "frequency_skipped_count": eligible_count - delivered_count}
+    if row.channel == "push":
+        row.launch_report["push_queued_count"] = push_queued_count
     row.save(update_fields=("launched_at", "launched_by", "launch_report", "updated_at"))
     return campaign_view(row)

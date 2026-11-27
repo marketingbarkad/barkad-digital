@@ -20,3 +20,8 @@ mobile/ios/Flutter/Generated.xcconfig
 mobile/ios/Flutter/flutter_export_environment.sh
 *.iml
 .idea/
+
+# Environment-specific Firebase files
+mobile/android/app/google-services.json
+mobile/ios/Runner/GoogleService-Info.plist
+*.p8

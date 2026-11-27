@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, inbox, marketing, marketing_metrics,
-    operations, order_corrections, partner_finance, partners, pricing, product_reviews, recipes, redelivery, referrals, refunds, reporting, sales,
+    operations, order_corrections, partner_finance, partners, pricing, product_reviews, push, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     payment_register, stock_monitor,
     word_campaign,
@@ -266,6 +266,11 @@ def logout(request, user, data):
     return {"signed_out": True}
 
 
+@api("POST")
+def push_device(request, user, data):
+    return push.register(request, user, data)
+
+
 @api("GET", public=True)
 def catalog(request, user, data):
     skus = request.GET.getlist("sku")
@@ -462,6 +467,11 @@ def campaign_preview(request, user, data, campaign_id):
 @api("POST")
 def campaign_launch(request, user, data, campaign_id):
     return marketing.launch(user, campaign_id, data)
+
+
+@api("GET")
+def campaign_push_report(request, user, data, campaign_id):
+    return marketing.push_report(user, campaign_id)
 
 
 @api("GET")

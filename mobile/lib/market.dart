@@ -22,6 +22,7 @@ class Market extends StatefulWidget {
   final BarkadApi api;
   final Json profile;
   final Future<void> Function()? buyerLogout;
+  final Future<bool> Function()? enablePush;
   final ValueChanged<String>? onLanguageChanged;
 
   const Market(
@@ -29,6 +30,7 @@ class Market extends StatefulWidget {
       required this.api,
       required this.profile,
       this.buyerLogout,
+      this.enablePush,
       this.onLanguageChanged});
 
   @override
@@ -438,7 +440,9 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   Future<void> inbox() async {
     final draft = await Navigator.of(context).push<Json>(
-      MaterialPageRoute(builder: (_) => InboxScreen(api: widget.api)),
+      MaterialPageRoute(
+          builder: (_) =>
+              InboxScreen(api: widget.api, enablePush: widget.enablePush)),
     );
     await applyRepeat(draft);
   }

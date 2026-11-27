@@ -14,10 +14,10 @@ class FakePushDevice implements PushDevice {
   int prompts = 0;
 
   @override
-  Stream<String> get tokenChanges => changes.stream;
+  Stream<String> get registrationChanges => changes.stream;
 
   @override
-  Future<String?> token({required bool requestPermission}) async {
+  Future<String?> installationId({required bool requestPermission}) async {
     if (requestPermission) {
       prompts++;
       allowed = true;
@@ -26,20 +26,23 @@ class FakePushDevice implements PushDevice {
   }
 
   @override
-  Future<void> deleteToken() async => deleted = true;
+  Future<void> unregister() async => deleted = true;
 }
 
 void main() {
-  test('push registration requests permission on demand, rotates and signs out', () async {
+  test('push registration requests permission on demand, rotates and signs out',
+      () async {
     final requests = <Object?>[];
     final api = BarkadApi(Uri.parse('https://example.test/api/v1'),
         client: MockClient((request) async {
       expect(request.url.path, '/api/v1/me/push-device');
       expect(request.headers['authorization'], 'Bearer demo-session');
       final payload = jsonDecode(request.body) as Map<String, dynamic>;
-      requests.add(payload['token']);
-      return http.Response(jsonEncode({'registered': payload['token'] != null}), 200);
-    }))..token = 'demo-session';
+      requests.add(payload['fid']);
+      return http.Response(
+          jsonEncode({'registered': payload['fid'] != null}), 200);
+    }))
+      ..token = 'demo-session';
     final device = FakePushDevice();
     final registration = PushRegistration(api, device);
     addTearDown(device.changes.close);
