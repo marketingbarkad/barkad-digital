@@ -74,6 +74,67 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
 
+    def test_average_order_segment_compares_exact_amount_and_uses_delivered_retail_orders(self):
+        now = timezone.now()
+
+        def order(user, key, total, age, status="fulfilled", site=None):
+            entry = Order.objects.create(user=user, site=site, total_minor=total, payment_method="cash_on_delivery",
+                                         idempotency_key=key, request_hash="hash", status=status)
+            Order.objects.filter(pk=entry.pk).update(created_at=now - timedelta(days=age))
+
+        order(self.russian, "boundary-low", 100000, 60)
+        order(self.russian, "boundary-high", 200100, 1, status="delivered")
+        order(self.russian, "older", 100, 61)
+        order(self.kyrgyz, "below-low", 100000, 1)
+        order(self.kyrgyz, "below-high", 200099, 1)
+        order(self.kyrgyz, "wholesale", 1000000, 1, site=self.partner.membership_set.get().site)
+        order(self.kyrgyz, "cancelled", 1000000, 1, status="cancelled")
+        order(self.kyrgyz, "active", 1000000, 1, status="accepted")
+        self.client.force_login(self.marketer)
+        rule = {"avg_order_min_minor": 150050, "avg_order_period_days": 60}
+        segment = self.post("/segments", {"name": "Средний чек", "language": "all", **rule})
+        self.assertEqual(segment.status_code, 201, segment.content)
+        for field, value in rule.items():
+            self.assertEqual(segment.json().get(field), value)
+        campaign = self.post("/campaigns", {"name": "Предложение", "segment_id": segment.json()["id"],
+                                            "channel": "in_app", "message": "Подборка для вас"})
+        self.assertEqual(campaign.status_code, 201, campaign.content)
+        path = f"/campaigns/{campaign.json()['id']}/preview"
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            result = self.post(path, {"version": 1})
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["audience_count"], 1)
+        for field, value in rule.items():
+            self.assertEqual(result.json()["criteria"][field], value)
+        self.assertEqual(self.profile(self.russian, "ru", False, 2).status_code, 200)
+        self.client.force_login(self.marketer)
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            self.assertEqual(self.post(path, {"version": 1}).json()["audience_count"], 0)
+
+    def test_average_order_rule_is_editable_in_som_and_preserved_by_legacy_updates(self):
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertContains(self.client.get(office), 'name="avg_order_min_som"')
+        base = {"action": "segment", "name": "Средний чек", "language": "all"}
+        rule = {"avg_order_min_som": "1500,50", "avg_order_period_days": "45"}
+        for patch_fields in ({"avg_order_min_som": "0"}, {"avg_order_min_som": "1500,505"},
+                             {"avg_order_period_days": "366"}, {"avg_order_period_days": ""}):
+            result = self.client.post(office, {**base, **rule, **patch_fields})
+            self.assertEqual(result.status_code, 400)
+        result = self.client.post(office, {**base, **rule})
+        self.assertEqual(result.status_code, 302)
+        segment = AudienceSegment.objects.get()
+        self.assertEqual((segment.avg_order_min_minor, segment.avg_order_period_days), (150050, 45))
+        self.assertContains(self.client.get(office), 'value="1500.50"')
+        legacy = self.post(f"/segments/{segment.pk}", {"name": "Новое имя", "language": "ru", "version": 1})
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertEqual(legacy.json()["avg_order_min_minor"], 150050)
+        cleared = self.client.post(office, {**base, **dict.fromkeys(rule, ""), "target": segment.pk, "version": 2})
+        self.assertEqual(cleared.status_code, 302, cleared.content)
+        segment.refresh_from_db()
+        self.assertIsNone(segment.avg_order_min_minor)
+        self.assertIsNone(segment.avg_order_period_days)
+
     def test_category_segment_counts_distinct_completed_retail_orders_in_period(self):
         dumplings = Product.objects.create(external_id="dumplings", sku="DUM", name="Домашние",
                                           category="Пельмени", unit="шт", retail_price_minor=100)
