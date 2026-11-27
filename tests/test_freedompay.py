@@ -1,15 +1,15 @@
 from hashlib import md5
 from io import StringIO
 from os import environ
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 from unittest.mock import patch
 from xml.etree import ElementTree as xml
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.test import SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 
-from commerce.models import Company, GoPayPayment, Order, Site
+from commerce.models import Company, FreedomPayTestPayment, GoPayPayment, Order, Site
 
 from commerce import freedompay, provider_http
 
@@ -177,3 +177,61 @@ class VerifyFreedomPayTests(TestCase):
         self.assertContains(page, "Freedom Pay")
         self.assertContains(page, "ОсОО Учебный рынок")
         self.assertContains(page, "Запрос статуса")
+
+
+class FreedomPayResultTests(TestCase):
+    url = "/api/v1/payments/freedompay/test/result"
+    credentials = VerifyFreedomPayTests.credentials
+
+    def setUp(self):
+        self.client = Client(enforce_csrf_checks=True)
+        self.payment = FreedomPayTestPayment.objects.create(provider_id="42", order_ref="barkad-test-fixture",
+                                                            amount_minor=1234)
+
+    def notify(self, *, updates=None, valid_signature=True):
+        fields = {"pg_payment_id": "42", "pg_order_id": self.payment.order_ref, "pg_currency": "KGS",
+                  "pg_amount": "12.34", "pg_result": "1", "pg_salt": "resultFixture", "new_field": "accepted"}
+        fields.update(updates or {})
+        signature = xml.fromstring(signed_xml("result", **fields)).findtext("pg_sig")
+        fields["pg_sig"] = signature if valid_signature else "0" * 32
+        return self.client.post(self.url, urlencode(fields), secure=True,
+                                content_type="application/x-www-form-urlencoded")
+
+    def gateway_status(self, **overrides):
+        fields = {"pg_status": "ok", "pg_payment_id": "42", "pg_payment_status": "success", "pg_currency": "KGS",
+                  "pg_amount": "12.34", "pg_captured": "1", "pg_clearing_amount": "12.34",
+                  "pg_testing_mode": "1", "pg_salt": "statusFixture"}
+        return signed_xml("get_status3.php", **(fields | overrides))
+
+    def test_signed_callback_confirms_registered_test_payment_once(self):
+        with patch.dict(environ, self.credentials), patch("commerce.provider_http.post",
+                                                           return_value=self.gateway_status()) as gateway:
+            response = self.notify()
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(xml.fromstring(response.content).findtext("pg_status"), "ok")
+            repeated = self.notify()
+            self.assertEqual(repeated.content, response.content)
+            self.assertEqual(gateway.call_count, 1)
+        self.payment.refresh_from_db()
+        self.assertEqual((self.payment.status, self.payment.source), ("success", "callback"))
+        self.assertFalse(Order.objects.exists())
+
+    def test_invalid_notification_does_not_query_provider_or_update_payment(self):
+        with patch.dict(environ, self.credentials), patch("commerce.provider_http.post") as gateway:
+            self.assertEqual(self.notify(valid_signature=False).status_code, 403)
+            for updates in ({"pg_order_id": "another-order"}, {"pg_currency": "KZT"}, {"pg_amount": "12.35"}):
+                self.assertEqual(self.notify(updates=updates).status_code, 409)
+            self.assertEqual(self.notify(updates={"pg_payment_id": "43"}).status_code, 404)
+            gateway.assert_not_called()
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, "new")
+
+    def test_provider_must_confirm_test_mode_and_final_result(self):
+        responses = [self.gateway_status(pg_testing_mode="0"), self.gateway_status(pg_captured="0"),
+                     self.gateway_status(pg_payment_status="error", pg_captured="0")]
+        with patch.dict(environ, self.credentials), patch("commerce.provider_http.post", side_effect=responses):
+            self.assertEqual(self.notify().status_code, 503)
+            self.assertEqual(self.notify().status_code, 503)
+            self.assertEqual(self.notify(updates={"pg_result": "0"}).status_code, 200)
+        self.payment.refresh_from_db()
+        self.assertEqual((self.payment.status, self.payment.source), ("error", "callback"))
