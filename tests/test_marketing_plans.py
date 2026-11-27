@@ -77,6 +77,62 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
 
+    def test_inactivity_segment_recalculates_using_latest_non_cancelled_retail_order(self):
+        now = timezone.now()
+        no_orders = get_user_model().objects.create_user("customer:+996555011727")
+        self.assertEqual(self.profile(no_orders, "ru", True, 1).status_code, 200)
+        Order.objects.filter(user=self.russian, idempotency_key="order").update(
+            created_at=now - timedelta(days=20), status="fulfilled",
+        )
+
+        def order(user, key, age, status, site=None):
+            entry = Order.objects.create(user=user, site=site, total_minor=100, payment_method="cash_on_delivery",
+                                         idempotency_key=key, request_hash="hash", status=status)
+            Order.objects.filter(pk=entry.pk).update(created_at=now - timedelta(days=age))
+
+        order(self.kyrgyz, "previous", 25, "delivered")
+        order(self.kyrgyz, "cancelled", 1, "cancelled")
+        order(self.kyrgyz, "wholesale", 1, "fulfilled", self.partner.membership_set.get().site)
+        self.client.force_login(self.marketer)
+        segment = self.post("/segments", {"name": "Давно не заказывали", "language": "all",
+                                          "inactivity_period_days": 20})
+        self.assertEqual(segment.status_code, 201, segment.content)
+        self.assertEqual(segment.json().get("inactivity_period_days"), 20)
+        campaign = self.post("/campaigns", {"name": "Возвращайтесь", "segment_id": segment.json()["id"],
+                                            "channel": "in_app", "message": "Посмотрите каталог"})
+        self.assertEqual(campaign.status_code, 201, campaign.content)
+        path = f"/campaigns/{campaign.json()['id']}"
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            preview = self.post(path + "/preview", {"version": 1})
+            self.assertEqual(preview.status_code, 200, preview.content)
+            self.assertEqual(preview.json()["audience_count"], 2)
+            self.assertEqual(preview.json()["criteria"]["inactivity_period_days"], 20)
+            order(self.russian, "new-order", 0, "accepted")
+            launch = self.post(path + "/launch", {"version": 1, "segment_version": 1})
+        self.assertEqual(launch.status_code, 200, launch.content)
+        self.assertEqual(launch.json()["report"]["audience_count"], 1)
+        self.assertEqual(list(CampaignNotice.objects.values_list("user_id", flat=True)), [self.kyrgyz.pk])
+
+    def test_office_inactivity_filter_can_be_saved_and_cleared_independently(self):
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertContains(self.client.get(office), 'name="inactivity_period_days"')
+        base = {"action": "segment", "name": "Давно не заказывали", "language": "all"}
+        for invalid in ("0", "366", "1.5"):
+            self.assertEqual(self.client.post(office, {**base, "inactivity_period_days": invalid}).status_code, 400)
+        self.assertEqual(self.client.post(office, {**base, "inactivity_period_days": "20"}).status_code, 302)
+        segment = AudienceSegment.objects.get()
+        self.assertEqual(segment.inactivity_period_days, 20)
+        updated = self.post(f"/segments/{segment.pk}", {"name": "Давно не заказывали", "language": "ru",
+                                                        "version": 1, "registration_period_days": 90})
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["inactivity_period_days"], 20)
+        result = self.client.post(office, {**base, "target": segment.pk, "version": 2, "inactivity_period_days": ""})
+        self.assertEqual(result.status_code, 302)
+        segment.refresh_from_db()
+        self.assertIsNone(segment.inactivity_period_days)
+        self.assertEqual(segment.registration_period_days, 90)
+
     def test_registration_segment_uses_account_age_and_recalculates_at_launch(self):
         now = timezone.now()
         users = get_user_model().objects
