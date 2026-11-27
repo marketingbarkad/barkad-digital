@@ -77,6 +77,58 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
 
+    def test_registration_segment_uses_account_age_and_recalculates_at_launch(self):
+        now = timezone.now()
+        users = get_user_model().objects
+        recent = users.create_user("customer:+996555011724", date_joined=now - timedelta(days=1))
+        delivered_buyer = users.create_user("customer:+996555011725", date_joined=now - timedelta(days=1))
+        future_account = users.create_user("customer:+996555011726", date_joined=now + timedelta(days=2))
+        for person in (recent, delivered_buyer, future_account):
+            self.assertEqual(self.profile(person, "ru", True, 1).status_code, 200)
+        users.filter(pk=self.russian.pk).update(date_joined=now - timedelta(days=7))
+        users.filter(pk=self.kyrgyz.pk).update(date_joined=now - timedelta(days=8))
+        Order.objects.create(user=delivered_buyer, total_minor=100, payment_method="cash_on_delivery",
+                             idempotency_key="delivered", request_hash="hash", status="fulfilled")
+        self.client.force_login(self.marketer)
+        segment = self.post("/segments", {"name": "Новые", "language": "all", "purchase_history": "none",
+                                          "registration_period_days": 7})
+        self.assertEqual(segment.status_code, 201, segment.content)
+        self.assertEqual(segment.json().get("registration_period_days"), 7)
+        campaign = self.post("/campaigns", {"name": "Добро пожаловать", "segment_id": segment.json()["id"],
+                                            "channel": "in_app", "message": "Посмотрите наш каталог"})
+        self.assertEqual(campaign.status_code, 201, campaign.content)
+        path = f"/campaigns/{campaign.json()['id']}"
+        with patch("commerce.marketing.timezone.now", return_value=now):
+            preview = self.post(path + "/preview", {"version": 1})
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(preview.json()["audience_count"], 2)
+        self.assertEqual(preview.json()["criteria"]["registration_period_days"], 7)
+        with patch("commerce.marketing.timezone.now", return_value=now + timedelta(days=1)):
+            launch = self.post(path + "/launch", {"version": 1, "segment_version": 1})
+        self.assertEqual(launch.status_code, 200, launch.content)
+        self.assertEqual(launch.json()["report"]["audience_count"], 1)
+        self.assertEqual(list(CampaignNotice.objects.values_list("user_id", flat=True)), [recent.pk])
+
+    def test_office_can_set_and_clear_registration_period(self):
+        self.client.force_login(self.marketer)
+        office = "/office/marketing/"
+        self.assertContains(self.client.get(office), 'name="registration_period_days"')
+        base = {"action": "segment", "name": "Новые", "language": "all"}
+        for invalid in ("0", "366", "1.5"):
+            result = self.client.post(office, {**base, "registration_period_days": invalid})
+            self.assertEqual(result.status_code, 400)
+        result = self.client.post(office, {**base, "registration_period_days": "7"})
+        self.assertEqual(result.status_code, 302)
+        segment = AudienceSegment.objects.get()
+        self.assertEqual(segment.registration_period_days, 7)
+        legacy = self.post(f"/segments/{segment.pk}", {"name": "Новое имя", "language": "ru", "version": 1})
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertEqual(legacy.json()["registration_period_days"], 7)
+        result = self.client.post(office, {**base, "target": segment.pk, "version": 2, "registration_period_days": ""})
+        self.assertEqual(result.status_code, 302)
+        segment.refresh_from_db()
+        self.assertIsNone(segment.registration_period_days)
+
     def test_promo_segment_uses_delivered_discounted_orders_for_preview_and_launch(self):
         now = timezone.now()
         promo = PromoCode.objects.create(code="OFFER", name="Учебный промокод", fixed_minor=500, active=False,
