@@ -1,5 +1,10 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase
+from django.utils import timezone
 
 from commerce.models import Audit, Company, Membership, Order, Site
 
@@ -132,3 +137,71 @@ class MarketingPlansTests(TestCase):
         self.assertEqual([(row["segment_version"], row["criteria"]["purchase_history"]) for row in history],
                          [(3, "all"), (1, "none")])
         self.assertContains(self.client.get(office + f"?campaign={campaign['id']}"), "Без доставленных заказов")
+
+    def campaign_for_inbox(self, name="Новинки", channel="in_app", planned_at=None):
+        self.client.force_login(self.marketer)
+        segment = self.post("/segments", {"name": "Розница", "language": "all"}).json()
+        campaign = self.post("/campaigns", {"name": name, "channel": channel, "segment_id": segment["id"],
+                                             "message": "Откройте новый каталог", "planned_at": planned_at or ""})
+        self.assertEqual(campaign.status_code, 201, campaign.content)
+        return f"/campaigns/{campaign.json()['id']}"
+
+    def test_launch_rechecks_consent_and_shared_inbox_only_allows_owner_to_read(self):
+        campaign = self.campaign_for_inbox()
+        self.assertEqual(self.post(campaign + "/preview", {"version": 1}).json()["audience_count"], 2)
+        self.assertEqual(self.profile(self.kyrgyz, "ky", False, 2).status_code, 200)
+        self.client.force_login(self.marketer)
+        launch = self.post(campaign + "/launch", {"version": 1, "segment_version": 1})
+        self.assertEqual(launch.status_code, 200, launch.content)
+        self.assertEqual(launch.json()["status"], "launched")
+        self.assertEqual(launch.json()["report"]["delivered_count"], 1)
+        self.assertEqual(self.post(campaign + "/launch", {"version": 1, "segment_version": 1}).json(), launch.json())
+        self.assertEqual(self.post(campaign, {"version": 1}).status_code, 409)
+
+        self.client.force_login(self.russian)
+        inbox = "/api/v1/notifications"
+        result = self.client.get(inbox, {"limit": 1}).json()
+        message, = result["items"]
+        self.assertEqual((message["event"], message["message"], message["order_id"], message["read"]),
+                         ("marketing", "Откройте новый каталог", None, False))
+        self.assertEqual(self.client.get(inbox, {"offset": result["next_offset"], "limit": 1})
+                         .json()["items"][0]["event"], "accept")
+        self.assertContains(self.client.get("/account/"), "Откройте новый каталог")
+        self.client.force_login(self.kyrgyz)
+        self.assertNotContains(self.client.get("/account/"), "Откройте новый каталог")
+        read_url = f"{inbox}/{message['id']}/read"
+        self.assertEqual(self.client.post(read_url, {}, content_type="application/json").status_code, 404)
+        self.client.force_login(self.russian)
+        marked = self.client.post("/account/", {"flow": "notification_read", "event_id": message["id"]})
+        self.assertEqual(marked.status_code, 302)
+        self.assertTrue(self.client.get(inbox).json()["items"][0]["read"])
+        self.assertEqual(self.client.post(read_url, {}, content_type="application/json").status_code, 200)
+
+    def test_frequency_is_global_for_in_app_campaigns_and_resets_after_24_hours(self):
+        campaign = self.campaign_for_inbox()
+        campaign_id = campaign.split("/")[-1]
+        first = self.client.post(f"/office/marketing/?campaign={campaign_id}",
+                                 {"action": "launch", "target": campaign_id, "version": 1, "segment_version": 1})
+        self.assertEqual(first.status_code, 302, first.content)
+        self.assertContains(self.client.get(first.url), "Доставлено: 2")
+        second = self.campaign_for_inbox("Скидки")
+        limited = self.post(second + "/launch", {"version": 1, "segment_version": 1}).json()["report"]
+        self.assertEqual((limited["delivered_count"], limited["frequency_skipped_count"]), (0, 2))
+        later = self.campaign_for_inbox("Новая подборка")
+        with patch("commerce.marketing.timezone.now", return_value=timezone.now() + timedelta(hours=24)):
+            result = self.post(later + "/launch", {"version": 1, "segment_version": 1})
+        self.assertEqual(result.json()["report"]["delivered_count"], 2)
+
+    def test_launch_checks_permission_versions_channel_and_future_time(self):
+        campaign = self.campaign_for_inbox()
+        plan_editor = get_user_model().objects.create_user("editor", is_staff=True)
+        plan_editor.user_permissions.add(Permission.objects.get(codename="manage_marketing_plans"))
+        self.client.force_login(plan_editor)
+        self.assertEqual(self.post(campaign + "/launch", {"version": 1, "segment_version": 1}).status_code, 403)
+        self.client.force_login(self.marketer)
+        for payload in ({"version": 2, "segment_version": 1}, {"version": 1, "segment_version": 2}):
+            self.assertEqual(self.post(campaign + "/launch", payload).status_code, 409)
+        sms = self.campaign_for_inbox(channel="sms")
+        future = self.campaign_for_inbox(planned_at=(timezone.now() + timedelta(days=1)).isoformat())
+        for draft in (sms, future):
+            self.assertEqual(self.post(draft + "/launch", {"version": 1, "segment_version": 1}).status_code, 409)

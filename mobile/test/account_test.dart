@@ -50,6 +50,49 @@ void main() {
     expect(find.text('Прочитано'), findsOneWidget);
   });
 
+  testWidgets('campaign notice opens without an order and can be marked read',
+      (tester) async {
+    const id = 'campaign-5072ab0a-1f6b-4a39-946a-4bc06e7562f7';
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond(retail);
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
+        case '/api/v1/catalog/products':
+          return respond({'items': []});
+        case '/api/v1/notifications':
+          return respond({
+            'items': [
+              {
+                'id': id,
+                'event': 'marketing',
+                'label': 'Новинки',
+                'message': 'Откройте новый каталог',
+                'order_id': null,
+                'read': false,
+              },
+            ],
+          });
+        case '/api/v1/notifications/$id/read':
+          expect(request.method, 'POST');
+          return respond({'id': id, 'read': true});
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Уведомления'));
+    await tester.pumpAndSettle();
+    expect(find.text('Откройте новый каталог'), findsOneWidget);
+    await tester.tap(find.text('Новинки'));
+    await tester.pumpAndSettle();
+    expect(find.text('Прочитано'), findsOneWidget);
+  });
+
   testWidgets('reorder shows price and availability changes before checkout',
       (tester) async {
     final api = fakeApi((request) async {
