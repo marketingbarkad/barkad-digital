@@ -7,6 +7,10 @@
     <dt>{% retail 'Способ оплаты' %}</dt>
     <dd>{% retail tracking.payment_label %}</dd>
     {% endif %}
+    {% if tracking.payment_status_label %}
+    <dt>{% retail 'Статус оплаты' %}</dt>
+    <dd>{% retail tracking.payment_status_label %}</dd>
+    {% endif %}
     <dt>{% retail 'Интервал доставки' %}</dt>
     <dd>{% if tracking.delivery_window %}
       {{ tracking.delivery_window.name }} ·

@@ -123,6 +123,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               const SizedBox(height: 8),
               if (tracking['payment_label'] case final String label)
                 Text(context.tr(label)),
+              if (tracking['payment_status_label'] case final String label) ...[
+                Text(context.tr('Статус оплаты'),
+                    style: theme.textTheme.titleSmall),
+                Text(context.tr(label)),
+              ],
               Text(context.tr('Интервал доставки'),
                   style: theme.textTheme.titleSmall),
               Text(window == null

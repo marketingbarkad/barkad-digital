@@ -41,6 +41,12 @@ PAYMENT_LABELS = {
     "gopay": "Онлайн-оплата GoPay",
     "bonuses": "Оплата бонусами",
 }
+PAYMENT_STATUS_LABELS = {
+    "unpaid": "Ожидает оплаты",
+    "paid": "Оплачен",
+    "test_paid": "Тестовая оплата подтверждена",
+    "refunded": "Возврат выполнен",
+}
 DELIVERY_STAGES = {"collected", "in_transit", "delivered", "failed", "partial"}
 
 
@@ -89,6 +95,7 @@ def view(order, delivery_status, history):
         "stage": stage,
         "label": labels[stage],
         "payment_label": PAYMENT_LABELS.get(order.payment_method),
+        "payment_status_label": PAYMENT_STATUS_LABELS.get(order.payment_status) if order.site_id else None,
         "delivery_window": delivery_window(order.pricing),
         "events": events,
     }
