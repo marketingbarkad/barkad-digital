@@ -1,7 +1,9 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.contrib.auth.models import Permission
+from django.test import TestCase, override_settings
+from django.urls import reverse
 
-from commerce.models import Delivery, Order, OrderLine, Product, StaffProfile, WarehouseReturn
+from commerce.models import DemoRefundReceipt, Delivery, GoPayPayment, Order, OrderLine, Product, StaffProfile, WarehouseReturn
 from commerce.sales import audit
 
 
@@ -60,6 +62,91 @@ class OperationsTests(TestCase):
         self.assertEqual(self.product.available, 15)
         self.assertEqual(self.order.status, "exception")
         self.assertEqual(self.order.payment_status, "paid")
+
+    @override_settings(BARKAD_DEMO=True)
+    def test_back_office_shows_independent_return_results_and_one_financial_execution(self):
+        self.order.payment_method = "gopay"
+        self.order.payment_status = "test_paid"
+        self.order.save(update_fields=("payment_method", "payment_status"))
+        payment = GoPayPayment.objects.create(order=self.order, amount_minor=60000, status="committed",
+                                             provider_id="ab" * 16)
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="in_transit")
+        self.client.force_login(self.courier)
+        failure = self.post(f"/deliveries/{delivery.pk}/actions", {
+            "action": "fail", "version": 1, "reason": "Повреждение части поставки в пути",
+        })
+        self.assertEqual(failure.status_code, 200, failure.content)
+        warehouse_return = WarehouseReturn.objects.get(delivery=delivery)
+        warehouse_path = f"/warehouse-returns/{warehouse_return.pk}"
+        self.client.force_login(self.warehouse)
+        received = self.post(warehouse_path + "/receive", {
+            "version": 1, "actual_lines": [{"sku": "MANTI", "quantity": 4, "condition": "damaged"}],
+            "transport_notes": "Упаковка повреждена",
+        })
+        self.assertEqual(received.status_code, 200, received.content)
+        self.assertEqual(received.json()["status"], "received")
+        self.client.force_login(self.quality)
+        inspected = self.post(warehouse_path + "/quality", {
+            "version": received.json()["version"], "decision": "quarantine", "reason": "Нарушена герметичность",
+        })
+        self.assertEqual(inspected.status_code, 200, inspected.content)
+        self.assertEqual(inspected.json()["decision"], "quarantine")
+
+        Delivery.objects.filter(pk=delivery.pk).update(is_current=False)
+        replacement = Delivery.objects.create(order=self.order, assignee=self.courier, status="in_transit", attempt=2)
+        self.client.force_login(self.courier)
+        delivered = self.post(f"/deliveries/{replacement.pk}/actions", {
+            "action": "deliver", "version": 1, "reason": "Повторная поставка получена",
+        })
+        self.assertEqual(delivered.status_code, 200, delivered.content)
+        self.client.force_login(self.buyer)
+        opened = self.post("/claims", {"order_id": str(self.order.pk), "sku": "MANTI", "quantity": 4,
+                                       "reason": "Претензия к повторной поставке"},
+                           HTTP_IDEMPOTENCY_KEY="at-11-claim")
+        self.assertEqual(opened.status_code, 201, opened.content)
+        claim_path = f"/claims/{opened.json()['id']}/decision"
+        self.client.force_login(self.manager)
+        for version, action in ((1, "review"), (2, "accept")):
+            decision = self.post(claim_path, {"version": version, "action": action, "reason": "Документы проверены"})
+            self.assertEqual(decision.status_code, 200, decision.content)
+        self.assertEqual(decision.json()["status"], "accepted")
+
+        self.manager.user_permissions.add(Permission.objects.get(content_type__app_label="commerce",
+                                                                 codename="view_refundcase"))
+        proposer = get_user_model().objects.create_superuser("return-proposer")
+        reviewer = get_user_model().objects.create_superuser("return-reviewer")
+        finance = "/office/finance/refunds"
+        proposal = {"payment_id": str(payment.pk), "amount_minor": 60000, "reason": "Учебный финансовый возврат"}
+        self.client.force_login(proposer)
+        asked = self.post(finance, proposal, HTTP_IDEMPOTENCY_KEY="at-11-refund")
+        self.assertEqual(asked.status_code, 201, asked.content)
+        refund_path = f"{finance}/{asked.json()['id']}"
+        self.client.force_login(reviewer)
+        approval = self.post(refund_path + "/decision", {"version": 1, "decision": "approve", "reason": "Сверено"})
+        self.assertEqual(approval.status_code, 200, approval.content)
+        self.assertEqual(approval.json()["execution_status"], "not_submitted")
+        self.client.force_login(proposer)
+        first = self.post(refund_path + "/execution", {"action": "submit"})
+        repeated = self.post(refund_path + "/execution", {"action": "submit"})
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(first.json()["execution_status"], "succeeded")
+        self.assertEqual(repeated.json()["execution_id"], first.json()["execution_id"])
+        self.assertEqual(DemoRefundReceipt.objects.filter(case__payment=payment).count(), 1)
+        self.assertEqual(self.post(finance, proposal, HTTP_IDEMPOTENCY_KEY="at-11-new-key").status_code, 409)
+
+        url = reverse("sales_order", args=(self.order.pk,))
+        self.client.force_login(self.manager)
+        page = self.client.get(url)
+        for label in ("Решение по претензии", "Одобрена", "Приёмка на складе", "Принят на склад",
+                      "Контроль качества", "Карантин", "Финансовый возврат", "Выполнен на учебном стенде",
+                      first.json()["execution_id"]):
+            self.assertContains(page, label)
+        self.manager.user_permissions.clear()
+        self.assertNotContains(self.client.get(url), first.json()["execution_id"])
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "test_paid")
 
     def test_damaged_complete_return_is_documented_and_requires_quality_disposition(self):
         delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
