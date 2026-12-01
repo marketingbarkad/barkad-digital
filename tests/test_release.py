@@ -1,12 +1,18 @@
+import hashlib
+import hmac
+import json
+from unittest.mock import patch
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from commerce.access import new_session
 from commerce.models import (
-    Audit, Company, Delivery, Membership, Order, Outbox, Product, Site, SitePrice, StaffProfile, WarehouseReturn,
+    Audit, Company, Delivery, GoPayPayment, Membership, Order, Outbox, Product, Site, SitePrice, StaffProfile, WarehouseReturn,
 )
 
 
@@ -328,6 +334,103 @@ class ReleaseTests(TestCase):
         self.assertEqual(self.client.get(API + order_path).status_code, 404)
         self.assertEqual(self.client.get(finance_url).status_code, 404)
         self.assertEqual(self.client.get(download).status_code, 404)
+
+    @override_settings(BARKAD_GOPAY_TEST_ENABLED=True, BARKAD_GOPAY_TEST_API_KEY="pilot-key",
+                       BARKAD_GOPAY_TEST_SECRET="pilot-request", BARKAD_GOPAY_WEBHOOK_SECRET="pilot-webhook")
+    def test_b2c_pilot_from_shared_cart_through_gopay_and_delivery(self):
+        browser = Client(enforce_csrf_checks=True)
+        buyer = get_user_model().objects.create_user("customer:+996555001001")
+        browser.force_login(buyer)
+        browser.get("/")
+        csrf = {"HTTP_X_CSRFTOKEN": browser.cookies["csrftoken"].value}
+        mobile = Client()
+        bearer = {"HTTP_AUTHORIZATION": "Bearer " + new_session(buyer)["token"]}
+
+        def checked(response, expected=200):
+            self.assertEqual(response.status_code, expected, response.content)
+            return response.json()
+
+        def post(client, path, data, **headers):
+            return client.post(API + path, data, content_type="application/json", **headers)
+
+        line = {"sku": self.product.sku, "quantity": 2}
+        checked(post(browser, "/cart", {"version": 0, "action": "adjust", "sku": line["sku"], "delta": 1}, **csrf))
+        cart = checked(post(mobile, "/cart", {"version": 1, "action": "adjust", "sku": line["sku"], "delta": 1}, **bearer))
+        self.assertEqual(checked(browser.get(API + "/cart")), cart)
+        self.assertEqual(cart["lines"], [line | {"name": self.product.name}])
+        quote = checked(post(browser, "/cart/quote", {"lines": [line], "cart_version": cart["version"]}, **csrf))
+        order = checked(post(browser, "/orders", {
+            "quote": quote["quote"], "address": "Бишкек, учебный адрес", "contact": "+996555001001",
+            "payment_method": "gopay",
+        }, HTTP_IDEMPOTENCY_KEY="pilot-b2c-gopay", **csrf), 201)
+        order_id = order["id"]
+        path = f"/orders/{order_id}"
+        payment_path = path + "/payment"
+        buyer_page = reverse("buyer_order", args=(order_id,))
+        self.assertEqual(order["total_minor"], 25980)
+        self.assertContains(browser.get("/account/"), buyer_page)
+        self.assertEqual([row["id"] for row in checked(mobile.get(API + "/orders", **bearer))["items"]], [order_id])
+        self.assertEqual(checked(browser.get(API + "/cart"))["lines"], [])
+        self.assertEqual(checked(mobile.get(API + "/cart", **bearer))["lines"], [])
+        self.assertEqual(post(mobile, payment_path, {}, **bearer).status_code, 409)
+        self.accept_exchange(order)
+
+        provider_id = "ab" * 16
+        payment_data = {"order_id": Order.objects.get(pk=order_id).pk.hex, "amount": "259.80",
+                        "payment_id": provider_id, "testing_mode": True,
+                        "checkout_url": f"https://pay.gopay.kg/p/{provider_id}/"}
+        reply = {"status": "OK", "code": "0000", "data": payment_data | {"status": "CREATED"}}
+        with patch("commerce.provider_http.post", return_value=json.dumps(reply).encode()) as gateway:
+            payment = checked(post(mobile, payment_path, {}, **bearer), 201)
+            self.assertEqual(checked(post(mobile, payment_path, {}, **bearer))["id"], payment["id"])
+            self.assertEqual(gateway.call_count, 1)
+            self.assertEqual(json.loads(gateway.call_args.args[2])["amount"], "259.80")
+        self.assertEqual((payment["amount_minor"], payment["currency"]), (order["total_minor"], "KGS"))
+        self.assertContains(browser.get(buyer_page, {"status": "COMMITTED"}), payment_data["checkout_url"])
+        self.assertEqual(checked(mobile.get(API + path, **bearer))["payment_status"], "unpaid")
+        self.client.force_login(self.manager)
+        confirm = {"version": 1, "action": "confirm"}
+        self.assertEqual(self.post(path + "/actions", confirm).status_code, 409)
+
+        notification = {"event": "payment.committed", "data": payment_data | {"status": "COMMITTED"}}
+        raw = json.dumps(notification).encode()
+        digest = hmac.new(b"pilot-webhook", b"pilot-b2c\n" + raw + b"\n", hashlib.sha512).hexdigest().upper()
+        gateway_client = Client()
+        for signature, status in (("bad", 401), (digest, 200), (digest, 200)):
+            response = post(gateway_client, "/payments/gopay/events", raw,
+                            HTTP_GOPAY_NONCE="pilot-b2c", HTTP_GOPAY_SIGNATURE=signature)
+            self.assertEqual(response.status_code, status, response.content)
+        self.assertEqual(Audit.objects.filter(order_id=order_id, action="gopay_test_paid").count(), 1)
+        self.assertEqual(GoPayPayment.objects.filter(order_id=order_id).count(), 1)
+        checked(self.post(path + "/actions", confirm))
+        self.client.force_login(self.warehouse)
+        picking = f"/picking-tasks/{order_id}/actions"
+        started = checked(self.post(picking, {"action": "start", "version": 1}))
+        checked(self.post(picking, {"action": "submit", "version": started["version"], "actual_lines": [line],
+                                    "packaging": {"packaging_intact": True, "label_readable": True}}))
+        self.client.force_login(self.logist)
+        route = checked(self.post("/routes", {"order_id": order_id, "assignee_id": self.courier.pk}), 201)
+        self.client.force_login(self.courier)
+        delivery = Delivery.objects.get(pk=route["id"])
+        receive_full_handoff(self.client, self.warehouse, delivery)
+        actions = f"/deliveries/{delivery.pk}/actions"
+        departed = checked(self.post(actions, {"action": "depart", "version": delivery.version}))
+        checked(self.post(actions, {"action": "deliver", "version": departed["version"], "reason": "Получил покупатель"}))
+
+        detail = checked(mobile.get(API + path, **bearer))
+        self.assertEqual((detail["tracking"]["stage"], detail["payment_status"], detail["total_minor"]),
+                         ("delivered", "test_paid", order["total_minor"]))
+        page = browser.get(buyer_page)
+        for text in ("Заказ доставлен", "Тестовая оплата подтверждена.", "259,80 сом"):
+            self.assertContains(page, text)
+        self.client.force_login(self.manager)
+        registry = checked(self.client.get(API + "/orders"))["items"][0]
+        self.assertEqual((registry["id"], registry["status"], registry["payment_status"], registry["exchange_status"]),
+                         (order_id, "fulfilled", "test_paid", "acknowledged"))
+        office = self.client.get(reverse("sales_order", args=(order_id,)))
+        self.assertContains(office, "Выполнен")
+        self.assertContains(office, "Тестовая оплата подтверждена")
+        self.assertContains(office, "В 1С")
 
     def test_checkout_rejects_unauthenticated_and_bad_json(self):
         self.assertEqual(self.post("/orders", {}).status_code, 401)
