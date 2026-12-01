@@ -6,6 +6,14 @@
   <p><a href="{% url 'office' %}">К реестру</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
   <p>{{ record.id }} · версия {{ record.version }}</p>
+  <section class="work-item" aria-labelledby="order-statuses">
+    <h2 id="order-statuses">Статусы</h2>
+    <dl>
+      <dt>Заказ</dt><dd>{{ order_status }}</dd>
+      <dt>Оплата</dt><dd>{{ payment_status }}</dd>
+      <dt>Обмен с 1С</dt><dd>{{ exchange_status }}</dd>
+    </dl>
+  </section>
   <section class="work-item">
     <h2>Поставка</h2>
     <p>{{ record.address }}</p>

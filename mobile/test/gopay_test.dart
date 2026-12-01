@@ -4,10 +4,53 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:barkad_digital/market.dart';
+import 'package:barkad_digital/order_details.dart';
 
 import 'journeys_test.dart' show fakeApi, respond, item;
 
 void main() {
+  testWidgets('delivered GoPay order shows the verified payment and total',
+      (tester) async {
+    final api = fakeApi((request) async {
+      expect(request.method, 'GET');
+      switch (request.url.path) {
+        case '/api/v1/orders/pilot-b2c':
+          return respond({
+            'address': 'Бишкек, учебный адрес',
+            'total_minor': 25980,
+            'payment_method': 'gopay',
+            'payment_status': 'test_paid',
+            'exchange_status': 'acknowledged',
+            'lines': [
+              {'name': 'Манты', 'quantity': 2}
+            ],
+            'tracking': {
+              'stage': 'delivered',
+              'label': 'Заказ доставлен',
+              'payment_label': 'Онлайн-оплата GoPay',
+              'events': []
+            }
+          });
+        case '/api/v1/orders/pilot-b2c/payment':
+          return respond({'status': 'committed', 'amount_minor': 25980});
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+        home: OrderDetailsScreen(api: api, id: 'pilot-b2c')));
+    await tester.pumpAndSettle();
+    expect(find.text('Заказ доставлен'), findsOneWidget);
+    expect(find.textContaining('259,80'), findsOneWidget);
+    expect(find.text('× 2'), findsOneWidget);
+    final confirmation = find.text('Тестовая оплата подтверждена.');
+    await tester.scrollUntilVisible(confirmation, 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(confirmation, findsOneWidget);
+    expect(find.text('Перейти на GoPay'), findsNothing);
+  });
+
   testWidgets(
       'checkout offers GoPay from server capabilities and sends the choice',
       (tester) async {

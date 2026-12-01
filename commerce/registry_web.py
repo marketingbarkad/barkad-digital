@@ -15,7 +15,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import (
     bulk_crm, crm, delivery_monitor, delivery_overview, gopay, order_corrections, redelivery, refunds, reporting, site_options,
-    office_documents, partner_finance, payment_register, receivables, stock_monitor,
+    office_documents, partner_finance, payment_register, receivables, retail_ui, stock_monitor,
 )
 from .access import staff_role
 from .api import listing, paging
@@ -255,7 +255,26 @@ def sales_order(request, order_id):
         record = order_corrections.details(request.user, order_id)
     except Problem as problem:
         return render(request, "commerce/sales_order.html", {"error": str(problem)}, status=problem.status)
-    return render(request, "commerce/sales_order.html", {"record": record})
+    payment_labels = {
+        "unpaid": "Ожидает оплаты",
+        "paid": "Оплачен",
+        "test_paid": "Тестовая оплата подтверждена",
+        "refunded": "Возврат выполнен",
+    }
+    exchange_labels = {
+        "pending": "Ожидает отправки",
+        "acknowledged": "В 1С",
+        "transport_error": "Ошибка связи",
+        "data_error": "Ошибка данных",
+        "unknown": "Требуется сверка",
+        "cancelled": "Отменён",
+    }
+    return render(request, "commerce/sales_order.html", {
+        "record": record,
+        "order_status": retail_ui.ORDER_STATES.get(record["status"], "Статус уточняется"),
+        "payment_status": payment_labels.get(record["payment_status"], "Статус уточняется"),
+        "exchange_status": exchange_labels.get(record["exchange_status"], "Статус уточняется"),
+    })
 
 
 @never_cache
