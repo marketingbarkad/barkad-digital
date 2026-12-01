@@ -54,6 +54,15 @@ class DispatchTests(TestCase):
                 "channel":"b2c", "capacity":2, "assignee_id":self.courier.pk,
                 "order_ids":[str(order.pk) for order in orders]}
 
+    def test_delivery_staff_context_has_a_stable_device_storage_account(self):
+        for employee in (self.courier, self.expediter):
+            with self.subTest(employee=employee):
+                for _ in range(2):
+                    token = new_session(employee)["token"]
+                    response = self.client.get(API + "/me/contexts", HTTP_AUTHORIZATION=f"Bearer {token}")
+                    self.assertEqual(response.status_code, 200, response.content)
+                    self.assertEqual(response.json().get("account_id"), employee.pk)
+
     def test_wholesale_route_allows_only_eligible_replacements_and_moves_mobile_access(self):
         users = get_user_model().objects
         replacement = users.create_user("reserve-expediter")
