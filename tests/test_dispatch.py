@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
+from commerce.access import new_session
 from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Outbox, Picking, Product, RetailReceipt, Site, StaffProfile
 
 
@@ -52,6 +53,56 @@ class DispatchTests(TestCase):
         return {"name":"Утренняя смена", "day":timezone.localdate().isoformat(), "shift":"Утро", "vehicle":"Тест-01",
                 "channel":"b2c", "capacity":2, "assignee_id":self.courier.pk,
                 "order_ids":[str(order.pk) for order in orders]}
+
+    def test_wholesale_route_allows_only_eligible_replacements_and_moves_mobile_access(self):
+        users = get_user_model().objects
+        replacement = users.create_user("reserve-expediter")
+        inactive = users.create_user("inactive-expediter", is_active=False)
+        for account in (replacement, inactive):
+            StaffProfile.objects.create(user=account, role="expediter")
+        wholesale = self.order("role-scoped-route", partner=True)
+        self.client.force_login(self.logist)
+        data = self.plan_payload(wholesale) | {"channel": "b2b"}
+        self.assertEqual(self.post("/delivery-plans", data).status_code, 404)
+        self.assertFalse(Delivery.objects.filter(order=wholesale).exists())
+        created = self.post("/delivery-plans", data | {"assignee_id": self.expediter.pk})
+        self.assertEqual(created.status_code, 201, created.content)
+        plan = created.json()
+        stop = plan["stops"][0]
+        path = f"/delivery-plans/{plan['id']}"
+        duplicate = self.post("/routes", {"order_id": str(wholesale.pk), "assignee_id": replacement.pk})
+        self.assertEqual(duplicate.status_code, 409, duplicate.content)
+        change = {"version": plan["version"], "reason": "Замена на смене"}
+        for ineligible in (self.courier, inactive):
+            denied = self.post(path + "/reassign", change | {"assignee_id": ineligible.pk})
+            self.assertEqual(denied.status_code, 404, denied.content)
+
+        def mobile(account):
+            return {"HTTP_AUTHORIZATION": "Bearer " + new_session(account)["token"]}
+
+        courier_headers = mobile(self.courier)
+        old_headers, new_headers = mobile(self.expediter), mobile(replacement)
+        self.assertEqual(self.client.get(API + path, **courier_headers).status_code, 404)
+        self.assertEqual(self.client.get(API + path, **old_headers).status_code, 200)
+        self.assertEqual(self.client.get(API + path, **new_headers).status_code, 404)
+        page = self.client.get("/office/delivery-plans/", {"plan": plan["id"]})
+        self.assertContains(page, "Новый исполнитель")
+        options = page.content.decode().split("Новый исполнитель", 1)[1].split("</select>", 1)[0]
+        self.assertIn(f'<option value="{replacement.pk}">', options)
+        for ineligible in (self.courier, self.other_courier, inactive, self.expediter):
+            self.assertNotIn(f'<option value="{ineligible.pk}">', options)
+
+        changed = self.post(path + "/reassign", change | {"assignee_id": replacement.pk})
+        self.assertEqual(changed.status_code, 200, changed.content)
+        self.assertEqual(changed.json()["stops"][0]["id"], stop["id"])
+        self.assertEqual(self.post(path + "/reassign", change | {"assignee_id": self.expediter.pk}).status_code, 409)
+        self.assertEqual(self.client.get(API + path, **old_headers).status_code, 404)
+        self.assertEqual(self.client.get(API + path, **new_headers).status_code, 200)
+        self.assertEqual(self.client.get(API + "/my/deliveries", **old_headers).json()["items"], [])
+        new_deliveries = self.client.get(API + "/my/deliveries", **new_headers).json()["items"]
+        self.assertEqual([item["id"] for item in new_deliveries], [stop["id"]])
+        self.assertEqual(list(Delivery.objects.filter(order=wholesale, is_current=True)
+                              .values_list("assignee_id", flat=True)), [replacement.pk])
 
     def test_multi_stop_plan_is_atomic_and_reorders_before_pickup(self):
         first, second, wholesale = self.order("first"), self.order("other"), self.order("wholesale", partner=True)
