@@ -21,6 +21,9 @@
     {% if record.comment %}<p>{{ record.comment }}</p>{% endif %}
     <ul>{% for item in record.lines %}<li>{{ item.name }} × {{ item.quantity }} {{ item.unit }}</li>{% endfor %}</ul>
   </section>
+  {% if claim_results or warehouse_results or financial_results %}
+  {% include "commerce/order_return_results.html" %}
+  {% endif %}
   {% if record.can_correct %}
   <form method="post" class="work-item">
     {% csrf_token %}<input name="version" type="hidden" value="{{ record.version }}">

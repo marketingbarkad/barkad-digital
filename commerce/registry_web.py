@@ -14,13 +14,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import (
-    bulk_crm, crm, delivery_monitor, delivery_overview, gopay, order_corrections, redelivery, refunds, reporting, site_options,
+    bulk_crm, crm, delivery_monitor, delivery_overview, gopay, operations, order_corrections, redelivery, refunds, reporting, site_options,
     office_documents, order_tracking, partner_finance, payment_register, receivables, retail_ui, stock_monitor,
 )
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
-from .models import DeliveryPlan, Order, PublicSettings
+from .models import Claim, DeliveryPlan, Order, PublicSettings, WarehouseReturn
 
 
 def status_metrics(query, rows, statuses):
@@ -223,6 +223,23 @@ def delivery_control(request):
     return register_page(request, "commerce/delivery_monitor.html", load_rows)
 
 
+def order_return_results(user, order_id):
+    claims = Claim.objects.filter(line__order_id=order_id).select_related("line").order_by("created_at", "pk")
+    warehouse = WarehouseReturn.objects.filter(delivery__order_id=order_id).select_related("delivery")
+    financial = refunds.registry(user).filter(payment__order_id=order_id) if refunds.can_view(user) else ()
+    return {
+        "claim_results": [{"sku": row.line.sku, "quantity": row.quantity,
+                           "label": retail_ui.CLAIM_STATES.get(row.status, "Статус уточняется")} for row in claims],
+        "warehouse_results": [
+            {"attempt": row.delivery.attempt, "received_at": row.received_at, "assessed_at": row.assessed_at,
+             "quality_label": operations.RETURN_DECISIONS.get(row.decision),
+             "lines": [(sku, qty, row.actual_lines.get(sku, 0)) for sku, qty in sorted(row.expected_lines.items())]}
+            for row in warehouse.order_by("delivery__attempt")
+        ],
+        "financial_results": [refunds.view(row) for row in financial],
+    }
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -264,6 +281,7 @@ def sales_order(request, order_id):
         "cancelled": "Отменён",
     }
     return render(request, "commerce/sales_order.html", {
+        **order_return_results(request.user, order_id),
         "record": record,
         "source_channel": dict(Order.SourceChannel.choices).get(record["source_channel"], Order.SourceChannel.UNKNOWN.label),
         "order_status": retail_ui.ORDER_STATES.get(record["status"], "Статус уточняется"),

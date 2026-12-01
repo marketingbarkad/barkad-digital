@@ -35,8 +35,12 @@ def view(row):
     }
 
 
+def can_view(user):
+    return any(user.has_perm(permission) for permission in (PROPOSE, REVIEW, EXECUTE, "commerce.view_refundcase"))
+
+
 def registry(user):
-    if not any(user.has_perm(permission) for permission in (PROPOSE, REVIEW, EXECUTE, "commerce.view_refundcase")):
+    if not can_view(user):
         raise forbidden()
     return (RefundCase.objects.select_related("payment", "proposed_by", "reviewed_by", "demo_receipt")
             .order_by("-created_at", "-pk"))
