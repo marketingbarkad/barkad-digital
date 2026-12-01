@@ -1,5 +1,8 @@
 import re
+from datetime import datetime
+from uuid import UUID
 
+from django.core import signing
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -9,6 +12,7 @@ from .models import Audit, Order, Outbox, Product, StockRejection, StockUpdate
 from .sales import InvalidStockOrderReference, audit
 
 
+ORDER_CURSOR_SALT = "commerce.exchange.pending-orders"
 ERROR_STATES = {"transport": "transport_error", "data": "data_error", "unknown": "unknown"}
 QUEUE_STATES = {"pending", "acknowledged", "cancelled", *ERROR_STATES.values()}
 
@@ -23,14 +27,33 @@ def event_view(event):
 
 
 @transaction.atomic
-def exported_page(offset, limit):
-    rows = list(pending_messages().select_for_update()[offset:offset + limit + 1])
+def exported_page(offset, limit, *, cursor=None):
+    pending = pending_messages().select_for_update()
+    if cursor:
+        if len(cursor) > 256:
+            raise bad_input("cursor")
+        try:
+            timestamp, event_id = signing.loads(cursor, salt=ORDER_CURSOR_SALT)
+            created_at = datetime.fromisoformat(timestamp)
+            pk = UUID(event_id)
+        except (signing.BadSignature, TypeError, ValueError):
+            raise bad_input("cursor") from None
+        pending = pending.filter(Q(created_at__gt=created_at) | Q(created_at=created_at, pk__gt=pk))
+    rows = list(pending[offset:offset + limit + 1])
     page = rows[:limit]
     new_ids = [row.pk for row in page if row.first_exposed_at is None]
     if new_ids:
         Outbox.objects.filter(pk__in=new_ids).update(first_exposed_at=timezone.now())
-    return {"items": [event_view(row) for row in page],
-            "next_offset": offset + limit if len(rows) > limit else None}
+    result = {"items": [event_view(row) for row in page]}
+    has_more = len(rows) > limit
+    if cursor is None:
+        result["next_offset"] = offset + limit if has_more else None
+    else:
+        result["next_cursor"] = None
+        if has_more:
+            last = page[-1]
+            result["next_cursor"] = signing.dumps((last.created_at.isoformat(), str(last.pk)), salt=ORDER_CURSOR_SALT)
+    return result
 
 
 def require_operator(user):

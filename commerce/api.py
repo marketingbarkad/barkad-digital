@@ -982,7 +982,10 @@ def stock(request, user, data):
 
 @api("GET", exchange=True)
 def exchange_orders(request, user, data):
-    return exchange.exported_page(*paging(request))
+    cursor = request.GET.get("cursor")
+    if cursor is not None and "offset" in request.GET:
+        raise bad_input("cursor")
+    return exchange.exported_page(*paging(request), cursor=cursor)
 
 
 @api("POST", exchange=True)

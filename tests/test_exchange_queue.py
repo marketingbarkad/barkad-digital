@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -37,9 +39,10 @@ class ExchangeQueueTests(TestCase):
             order = Order.objects.create(user=self.order.user, total_minor=1200, payment_method="cash_on_delivery",
                                          idempotency_key=key, request_hash=key)
             other_events.append(Outbox.objects.create(order=order, payload={}))
-        events = [self.event, *other_events]
-        Outbox.objects.filter(pk__in=[event.pk for event in events]).update(created_at=self.event.created_at)
-        expected = sorted(str(event.pk) for event in events)
+        second, third = other_events
+        Outbox.objects.filter(pk=second.pk).update(created_at=self.event.created_at)
+        Outbox.objects.filter(pk=third.pk).update(created_at=self.event.created_at + timedelta(seconds=1))
+        expected = sorted((str(self.event.pk), str(second.pk))) + [str(third.pk)]
         cursor = ""
         for index, event_id in enumerate(expected):
             response = self.integration("/orders", data={"limit": 1, "cursor": cursor})
