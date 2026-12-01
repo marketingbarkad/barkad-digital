@@ -52,6 +52,63 @@ class RetailTrackingTests(TestCase):
         }, status=201, HTTP_IDEMPOTENCY_KEY=key)
         return buyer, order["id"], window
 
+    def test_picking_shortage_blocks_handoff_and_shows_customer_order_needs_attention(self):
+        browser, order, _ = self.place("picking-shortage")
+        mobile = Client()
+        bearer = {"HTTP_AUTHORIZATION": "Bearer " + new_session(self.buyer)["token"]}
+        event = Outbox.objects.get(order_id=order)
+        self.post(Client(), f"/integration/1c/orders/{event.pk}/ack", {"external_id": "TRAIN-shortage"},
+                  HTTP_AUTHORIZATION="Bearer training-tracking-token")
+        self.post(self.as_role("manager"), f"/orders/{order}/actions", {"action": "confirm", "version": 1})
+        task = f"/picking-tasks/{order}/actions"
+        started = self.post(self.as_role("warehouse"), task, {"action": "start", "version": 1})
+        reason = "Учебная недостача одной упаковки на складе"
+        packing = {"packaging_intact": True, "label_readable": True}
+        discrepancy = self.post(self.as_role("warehouse"), task, {
+            "action": "submit", "version": started["version"], "reason": reason,
+            "actual_lines": [{"sku": "TRAIN", "quantity": 1}], "packaging": packing,
+        })
+        self.assertEqual(discrepancy["status"], "discrepancy")
+        self.assertEqual(discrepancy["lines"][0]["quantity"], 2)
+        self.assertEqual(discrepancy["actual_lines"], {"TRAIN": 1})
+        office = self.as_role("warehouse").get("/office/picking/", {"task": order})
+        self.assertContains(office, reason)
+        route = {"order_id": order, "assignee_id": self.staff["courier"].pk}
+        assigned = self.post(self.as_role("logist"), "/routes", route, status=201)
+        delivery = Delivery.objects.get(pk=assigned["id"])
+        delivery_actions = f"/deliveries/{delivery.pk}/actions"
+        collect = {"action": "collect", "version": delivery.version, "places": 1,
+                   "actual_lines": [{"sku": "TRAIN", "quantity": 2}]}
+        self.post(self.as_role("courier"), delivery_actions, collect, status=409)
+        reopen = {"action": "reopen", "version": discrepancy["version"], "reason": "Найдена новая упаковка"}
+        self.post(self.as_role("manager"), task, reopen, status=403)
+
+        api_path = f"/api/v1/orders/{order}"
+        page_path = f"/account/orders/{order}/"
+        response = mobile.get(api_path, **bearer)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, reason)
+        tracking = response.json()["tracking"]
+        self.assertEqual(tracking["stage"], "exception")
+        self.assertEqual(tracking["events"][-1]["label"], "Заказ требует уточнения")
+        page = browser.get(page_path)
+        self.assertContains(page, "Заказ требует уточнения")
+        self.assertNotContains(page, reason)
+
+        reopened = self.post(self.as_role("warehouse"), task, reopen)
+        self.assertEqual(mobile.get(api_path, **bearer).json()["tracking"]["stage"], "picking")
+        self.post(self.as_role("courier"), delivery_actions, collect, status=409)
+        finished = self.post(self.as_role("warehouse"), task, {
+            "action": "submit", "version": reopened["version"],
+            "actual_lines": [{"sku": "TRAIN", "quantity": 2}], "packaging": packing,
+        })
+        self.assertEqual(finished["status"], "ready")
+        tracking = mobile.get(api_path, **bearer).json()["tracking"]
+        self.assertEqual(tracking["stage"], "ready")
+        self.assertIn("Заказ требует уточнения", [row["label"] for row in tracking["events"]])
+        self.assertContains(browser.get(page_path), "Заказ собран")
+        receive_full_handoff(self.as_role("courier"), self.staff["warehouse"], delivery)
+
     def test_delivered_and_failed_orders_have_a_customer_timeline_in_web_and_mobile(self):
         mobile = {"HTTP_AUTHORIZATION": "Bearer " + new_session(self.buyer)["token"]}
         for outcome, delivery_state, label in (
