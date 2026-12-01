@@ -122,6 +122,48 @@ class ReleaseTests(TestCase):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(API + "/orders/" + first.json()["id"]).status_code, 404)
 
+    def test_shared_order_queue_preserves_the_originating_checkout_channel(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.customer)
+        browser.get("/")
+        csrf = {"HTTP_X_CSRFTOKEN": browser.cookies["csrftoken"].value}
+        mobile = Client()
+        bearer = {"HTTP_AUTHORIZATION": "Bearer " + new_session(self.customer)["token"]}
+        self.client.force_login(self.customer)
+        quote = self.quote(quantity=1).json()["quote"]
+        payload = {
+            "quote": quote, "contact": "+996555001001", "address": "Бишкек, учебный адрес",
+            "payment_method": "cash_on_delivery",
+        }
+
+        def submit(client, key, headers, expected):
+            response = client.post(API + "/orders", payload, content_type="application/json",
+                                   HTTP_IDEMPOTENCY_KEY=key, **headers)
+            self.assertEqual(response.status_code, expected, response.content)
+            return response.json()
+
+        web_order = submit(browser, "web-order", csrf, 201)
+        app_order = submit(mobile, "mobile-order", bearer, 201)
+        self.assertEqual(submit(mobile, "web-order", bearer, 200), web_order)
+        self.assertEqual(submit(browser, "mobile-order", csrf, 200), app_order)
+        self.assertEqual((web_order.get("source_channel"), app_order.get("source_channel")), ("web", "mobile"))
+        self.assertEqual(Order.objects.count(), 2)
+        self.assertEqual(Outbox.objects.count(), 2)
+
+        legacy = Order.objects.create(user=self.customer, idempotency_key="legacy-order", request_hash="legacy",
+                                      contact=payload["contact"], address=payload["address"], total_minor=12990,
+                                      payment_method="cash_on_delivery")
+        self.client.force_login(self.manager)
+        response = self.client.get(API + "/orders")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual({row["id"]: row["source_channel"] for row in response.json()["items"]}, {
+            web_order["id"]: "web", app_order["id"]: "mobile", str(legacy.pk): "unknown",
+        })
+        for order_id, label in ((web_order["id"], "Сайт"), (app_order["id"], "Приложение"),
+                                (legacy.pk, "Не указан")):
+            response = self.client.get(reverse("sales_order", args=(order_id,)))
+            self.assertContains(response, f"<dt>Канал оформления</dt><dd>{label}</dd>", html=True)
+
     def test_old_quote_requires_new_confirmation(self):
         self.client.force_login(self.customer)
         quote = self.quote().json()
