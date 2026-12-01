@@ -31,6 +31,38 @@ class ExchangeQueueTests(TestCase):
         return self.client.post(API + f"/office/integration/orders/{self.event.pk}/retry",
                                 {"version":version,"reason":"Восстановили связь"}, content_type="application/json")
 
+    def test_cursor_keeps_next_order_after_previous_orders_leave_queue(self):
+        other_events = []
+        for key in ("second", "third"):
+            order = Order.objects.create(user=self.order.user, total_minor=1200, payment_method="cash_on_delivery",
+                                         idempotency_key=key, request_hash=key)
+            other_events.append(Outbox.objects.create(order=order, payload={}))
+        events = [self.event, *other_events]
+        Outbox.objects.filter(pk__in=[event.pk for event in events]).update(created_at=self.event.created_at)
+        expected = sorted(str(event.pk) for event in events)
+        cursor = ""
+        for index, event_id in enumerate(expected):
+            response = self.integration("/orders", data={"limit": 1, "cursor": cursor})
+            self.assertEqual(response.status_code, 200, response.content)
+            page = response.json()
+            self.assertEqual([item["id"] for item in page["items"]], [event_id])
+            cursor = page["next_cursor"]
+            if index < len(expected) - 1:
+                self.assertTrue(cursor)
+                self.assertEqual(Outbox.objects.filter(first_exposed_at__isnull=False).count(), index + 1)
+            result = self.integration(f"/orders/{event_id}/ack", "post", {"external_id": f"doc-{index}"})
+            self.assertEqual(result.status_code, 200, result.content)
+        self.assertIsNone(cursor)
+        self.assertEqual(self.integration("/orders", data={"cursor": ""}).json(), {"items": [], "next_cursor": None})
+
+    def test_cursor_rejects_invalid_token_or_offset_and_keeps_legacy_paging(self):
+        legacy = self.integration("/orders", data={"offset": 0, "limit": 1})
+        self.assertEqual(set(legacy.json()), {"items", "next_offset"})
+        for query in ({"cursor": "damaged"}, {"cursor": "", "offset": 0}):
+            response = self.integration("/orders", data=query)
+            self.assertEqual(response.status_code, 400, response.content)
+            self.assertIn("cursor", response.json()["field_errors"])
+
     def test_transport_error_has_versioned_retry_and_no_personal_payload(self):
         response = self.integration(f"/orders/{self.event.pk}/failure", "post",
                                     {"version":1,"kind":"transport","error_code":"TIMEOUT"})
