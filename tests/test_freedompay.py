@@ -1,3 +1,4 @@
+from datetime import timedelta
 from hashlib import md5
 from io import StringIO
 from os import environ
@@ -8,6 +9,7 @@ from xml.etree import ElementTree as xml
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import Client, SimpleTestCase, TestCase
+from django.utils import timezone
 
 from commerce.models import Company, FreedomPayTestPayment, GoPayPayment, Order, Site
 
@@ -123,10 +125,12 @@ class VerifyFreedomPayTests(TestCase):
         buyer = users.objects.create_user("private-login")
         company = Company.objects.create(name="ОсОО Учебный рынок")
         site = Site.objects.create(company=company, name="Центр")
-        for key, order_site in (("retail", None), ("wholesale", site)):
+        now = timezone.now()
+        for key, order_site, seconds_ago in (("retail", None, 2), ("wholesale", site, 1)):
             order = Order.objects.create(user=buyer, site=order_site, address="Скрытый адрес", total_minor=1234,
                                          payment_method="gopay", idempotency_key=key, request_hash="hash")
-            GoPayPayment.objects.create(order=order, amount_minor=1234, provider_id=key, status="created")
+            payment = GoPayPayment.objects.create(order=order, amount_minor=1234, provider_id=key, status="created")
+            GoPayPayment.objects.filter(pk=payment.pk).update(created_at=now - timedelta(seconds=seconds_ago))
 
         checkout = "https://customer.freedompay.kg/pay.html?customer=fixture"
         initialization = signed_xml("init_payment.php", pg_status="ok", pg_payment_id="42",
