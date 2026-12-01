@@ -27,6 +27,7 @@
   <section class="work-item">
     <h2>{{ row.name|default:row.username }}</h2>
     <p>{{ row.username }} · {{ row.role }} · {{ row.status }}</p>
+    <p><a href="{% url 'staff_history' row.id %}">Журнал доступа<span class="visually-hidden"> · {{ row.username }}</span></a></p>
     {% if row.id != request.user.pk %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="employee" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">

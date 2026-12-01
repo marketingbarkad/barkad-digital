@@ -1,0 +1,28 @@
+{% extends "commerce/base.html" %}
+{% block title %}Журнал доступа · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'staff_office' %}">К списку сотрудников</a></p>
+  <h1>Журнал доступа</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <section class="work-item" aria-labelledby="employee-name">
+    <h2 id="employee-name">{{ record.name|default:record.username }}</h2>
+    <p>{{ record.username }} · {{ role_label }} · {{ status_label }}</p>
+    <ol>
+      {% for event in events reversed %}
+      <li>
+        <strong>{{ event.action_label }}</strong> · <time datetime="{{ event.created_at }}">{{ event.timestamp|date:"d.m.Y H:i" }}</time>
+        <dl>
+          <dt>Предыдущий статус</dt><dd>{{ event.previous_label }}</dd>
+          <dt>Новый статус</dt><dd>{{ event.current_label }}</dd>
+          <dt>Кто изменил</dt><dd>{{ event.actor }}</dd>
+          {% if event.reason %}<dt>Основание</dt><dd>{{ event.reason }}</dd>{% endif %}
+        </dl>
+      </li>
+      {% empty %}<li>Изменений доступа пока нет.</li>{% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
