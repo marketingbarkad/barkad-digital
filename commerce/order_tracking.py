@@ -22,6 +22,7 @@ EVENT_STAGES = {
     "accept": "accepted",
     "confirm": "confirmed",
     "picking_start": "picking",
+    "picking_discrepancy": "exception",
     "picking_reopen": "picking",
     "picking_ready": "ready",
     "picking_submit": "ready",
@@ -77,7 +78,9 @@ def view(order, delivery_status, history):
     last_stage = None
     for row in history:
         stage = EVENT_STAGES.get(row["action"])
-        if stage is None or (stage == "ready" and row["current"] != "ready"):
+        if stage == "ready" and row["current"] != "ready":
+            stage = "exception" if row["current"] == "discrepancy" else None
+        if stage is None:
             continue
         events.append({"event": row["action"], "label": labels[stage], "created_at": row["happened_at"]})
         last_stage = stage
