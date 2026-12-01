@@ -416,10 +416,13 @@ def create_delivery(user, data):
     return delivery_view(delivery)
 
 
+def delivery_assignees(*, wholesale):
+    role = "expediter" if wholesale else "courier"
+    return get_user_model().objects.filter(is_active=True, staff_profile__role=role)
+
+
 def eligible_assignee(order, assignee_id):
-    assignee = get_user_model().objects.filter(
-        pk=assignee_id, is_active=True, staff_profile__role="expediter" if order.site_id else "courier",
-    ).first()
+    assignee = delivery_assignees(wholesale=order.site_id is not None).filter(pk=assignee_id).first()
     if assignee is None:
         raise missing()
     return assignee

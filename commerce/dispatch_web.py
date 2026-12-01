@@ -23,6 +23,7 @@ from .registry_web import register_page, status_metrics
 @require_http_methods(["GET", "POST"])
 def plans(request):
     rows, selected, employees, candidates, history = [], None, [], [], None
+    replacements = []
     error, status = "", 200
     try:
         fulfillment.require_role(request.user, "logist")
@@ -49,6 +50,8 @@ def plans(request):
         if plan_id:
             plan_id = identity(plan_id)
             selected = dispatch.plan_detail(request.user, plan_id)
+            replacements = (fulfillment.delivery_assignees(wholesale=selected["channel"] == "b2b")
+                            .exclude(pk=selected["assignee_id"]).select_related("staff_profile").order_by("username"))
             if selected["channel"] == "b2b":
                 selected["report"] = expediter_reports.report(request.user, plan_id)
             history = dispatch_history.timeline(request.user, plan_id, request.GET.get("history_page"))
@@ -62,6 +65,7 @@ def plans(request):
     return render(request, "commerce/dispatch_plans.html", {
         "rows": rows, "selected": selected, "employees": employees, "candidates": candidates, "error": error,
         "can_view": status != 403, "today": timezone.localdate().isoformat(), "history": history,
+        "replacements": replacements,
     }, status=status)
 
 

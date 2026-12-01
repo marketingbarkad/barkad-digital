@@ -35,14 +35,18 @@
       <label>Причина <input name="reason" maxlength="400" required></label>
       <button name="action" value="reorder">Изменить порядок</button>
     </form>
+    {% if replacements %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
       <label>Новый исполнитель <select name="assignee_id" required>
-        {% for employee in employees %}<option value="{{ employee.pk }}">{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
+        {% for employee in replacements %}<option value="{{ employee.pk }}">{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
       </select></label>
       <label>Причина <input name="reason" maxlength="400" required></label>
       <button name="action" value="reassign">Переназначить маршрут</button>
     </form>
+    {% else %}
+    <p>Нет других активных исполнителей для этого направления.</p>
+    {% endif %}
     {% endif %}
   </section>
   {% include "commerce/dispatch_history.html" %}
