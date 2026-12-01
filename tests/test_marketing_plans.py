@@ -1,8 +1,10 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as utc_timezone
+from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
@@ -76,6 +78,53 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(newest.json()["audience_count"], 1)
         self.assertEqual(newest.json()["criteria"]["language"], "ky")
         self.assertEqual(self.client.get(PREFIX + "/campaigns").json()["items"][0]["status"], "draft")
+
+    def test_segment_history_records_consent_changes_and_separates_versions(self):
+        from django.apps import apps
+
+        office = "/office/marketing/"
+        self.client.force_login(self.marketer)
+        segment = self.post("/segments", {"name": "Розница", "language": "all"}).json()
+        target = segment["id"]
+        data = {"action": "refresh_segment", "target": target, "version": 1}
+        calculated = self.client.post(office, data)
+        self.assertRedirects(calculated, f"{office}?segment={target}")
+        snapshots = apps.get_model("commerce", "AudienceSnapshot").objects.filter(segment_id=target)
+        self.assertEqual(list(snapshots.values_list("audience_count", flat=True)), [2])
+        self.assertContains(self.client.get(office), "Покупателей: 2")
+        self.assertEqual(self.profile(self.kyrgyz, "ky", False, 2).status_code, 200)
+        self.assertEqual(self.client.post(office, data).status_code, 403)
+        self.client.force_login(self.marketer)
+        self.assertEqual(self.client.post(office, data).status_code, 302)
+        self.assertEqual(list(snapshots.order_by("pk").values_list("audience_count", flat=True)), [2, 1])
+        edited = self.post(f"/segments/{target}", {"name": "Розница", "language": "ky", "version": 1})
+        self.assertEqual(edited.status_code, 200, edited.content)
+        self.assertContains(self.client.get(office), "Текущая версия ещё не рассчитана")
+        self.assertEqual(self.client.post(office, data).status_code, 409)
+        self.assertEqual(self.client.post(office, {**data, "version": 2}).status_code, 302)
+        self.assertEqual(list(snapshots.order_by("pk").values_list("segment_version", "audience_count")),
+                         [(1, 2), (1, 1), (2, 0)])
+        self.assertEqual(snapshots.get(segment_version=2).criteria["language"], "ky")
+        history = self.client.get(f"{office}?segment={target}")
+        self.assertContains(history, "Покупателей: 0")
+        self.assertContains(history, "Версия 1")
+        self.assertContains(history, "Версия 2")
+
+    def test_daily_segment_snapshots_use_bishkek_date_and_are_repeatable(self):
+        from django.apps import apps
+
+        self.client.force_login(self.marketer)
+        for lang in ("ru", "ky"):
+            self.assertEqual(self.post("/segments", {"name": lang, "language": lang}).status_code, 201)
+        before_midnight = datetime(2026, 11, 30, 17, 59, tzinfo=utc_timezone.utc)
+        for now in (before_midnight, before_midnight, before_midnight + timedelta(minutes=1)):
+            with patch("django.utils.timezone.now", return_value=now):
+                call_command("snapshot_audiences", stdout=StringIO())
+        snapshots = apps.get_model("commerce", "AudienceSnapshot").objects
+        self.assertEqual(snapshots.count(), 4)
+        self.assertEqual(set(snapshots.values_list("audience_count", flat=True)), {1})
+        self.assertEqual({day.isoformat() for day in snapshots.values_list("day", flat=True)},
+                         {"2026-11-30", "2026-12-01"})
 
     def test_purchase_frequency_counts_only_delivered_retail_orders_in_window(self):
         now = timezone.now()
