@@ -930,6 +930,22 @@ class AudienceSegment(Identified):
         return self.name
 
 
+class AudienceSnapshot(models.Model):
+    segment = models.ForeignKey(AudienceSegment, related_name="snapshots", on_delete=models.CASCADE)
+    segment_version = models.PositiveIntegerField()
+    criteria = models.JSONField()
+    audience_count = models.PositiveIntegerField()
+    calculated_at = models.DateTimeField()
+    day = models.DateField()
+    scheduled = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=("segment", "segment_version", "-calculated_at", "-id"),
+                                name="audience_snapshot_latest")]
+        constraints = [models.UniqueConstraint(fields=("segment", "segment_version", "day"),
+                                               condition=models.Q(scheduled=True), name="audience_daily_snapshot")]
+
+
 class CampaignDraft(Identified):
     segment = models.ForeignKey(AudienceSegment, on_delete=models.PROTECT)
     name = models.CharField(max_length=120)

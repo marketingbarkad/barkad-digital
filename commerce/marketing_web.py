@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import cart_reminders, first_purchase, marketing, marketing_metrics, reactivation
+from . import audience_history, cart_reminders, first_purchase, marketing, marketing_metrics, reactivation
 from .contracts import Problem, bad_input, identity, missing, som_minor
 from .models import AudienceSegment, CartReminderScenario, FirstPurchaseScenario, Product, ReactivationScenario
 
@@ -34,6 +34,9 @@ def write(request):
         data[delay_field] = number(data, delay_field)
         scenario.configure(request.user, data)
         return redirect("marketing_office")
+    if action == "refresh_segment" and target:
+        audience_history.refresh(request.user, target, data)
+        return redirect(reverse("marketing_office") + "?segment=" + str(target))
     if action == "segment":
         for field in ("category_min_orders", "category_period_days", "avg_order_period_days",
                       "promo_min_orders", "promo_period_days", "registration_period_days", "inactivity_period_days",
@@ -70,7 +73,13 @@ def office(request):
     group = marketing.segments(request.user)
     drafts = marketing.drafts(request.user)
     selected, history = None, []
+    selected_segment, snapshots = None, []
     try:
+        if request.GET.get("segment"):
+            selected_segment = group.filter(pk=identity(request.GET["segment"])).first()
+            if selected_segment is None:
+                raise missing()
+            snapshots = selected_segment.snapshots.order_by("-calculated_at", "-pk")[:30]
         if request.GET.get("campaign"):
             selected = drafts.filter(pk=identity(request.GET["campaign"])).first()
             if selected is None:
@@ -81,7 +90,8 @@ def office(request):
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/marketing_office.html", {
-        "segments": group, "drafts": drafts[:50], "selected": selected, "history": history,
+        "segments": audience_history.with_latest_counts(group), "selected_segment": selected_segment,
+        "snapshots": snapshots, "drafts": drafts[:50], "selected": selected, "history": history,
         "languages": marketing.LANGUAGES.items(), "channels": marketing.CHANNELS.items(),
         "purchase_history_options": AudienceSegment.PurchaseHistory.choices, "error": error,
         "purchase_categories": Product.objects.exclude(category="").order_by("category")

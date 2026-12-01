@@ -216,7 +216,7 @@ def consenting_retail_profiles():
             .filter(~Exists(organization), latest_consent=True))
 
 
-def audience_profiles(segment):
+def audience_profiles(segment, *, now=None):
     profiles = consenting_retail_profiles()
     if segment.language != "all":
         profiles = profiles.filter(language=segment.language)
@@ -231,7 +231,7 @@ def audience_profiles(segment):
             profiles = profiles.filter(Exists(delivered))
         else:
             profiles = profiles.filter(~Exists(delivered))
-    now = timezone.now()
+    now = now or timezone.now()
     if segment.registration_period_days is not None:
         profiles = profiles.filter(user__date_joined__range=(now - timedelta(days=segment.registration_period_days), now))
     if segment.inactivity_period_days is not None:

@@ -18,10 +18,30 @@
   <section class="work-item">
     <h2>Сегменты розничной аудитории</h2>
     {% for segment in segments %}
-    <details><summary>{{ segment.name }}</summary>
+    <details{% if selected_segment.pk == segment.pk %} open{% endif %}>
+      <summary>{{ segment.name }} · {% if segment.latest_calculation %}Покупателей: {{ segment.latest_count }}
+        · {{ segment.latest_calculation|date:"d.m.Y H:i" }}{% else %}Текущая версия ещё не рассчитана{% endif %}</summary>
       {% include "commerce/marketing_segment_form.html" %}
+      <form method="post" class="filters">
+        {% csrf_token %}
+        <input type="hidden" name="target" value="{{ segment.pk }}">
+        <input type="hidden" name="version" value="{{ segment.version }}">
+        <button name="action" value="refresh_segment">Пересчитать аудиторию</button>
+        <a href="?segment={{ segment.pk }}#audience-history">История численности</a>
+      </form>
     </details>
     {% endfor %}
+    {% if selected_segment %}
+    <section id="audience-history" aria-labelledby="audience-history-title">
+      <h3 id="audience-history-title">История численности · {{ selected_segment.name }}</h3>
+      <ol>
+      {% for snapshot in snapshots %}
+        <li>{{ snapshot.calculated_at|date:"d.m.Y H:i" }} · Версия {{ snapshot.segment_version }} · Покупателей: {{ snapshot.audience_count }}
+          · {% if snapshot.scheduled %}Ежедневный снимок{% else %}Ручной расчёт{% endif %}</li>
+      {% empty %}<li>Расчётов пока нет.</li>{% endfor %}
+      </ol>
+    </section>
+    {% endif %}
     <h3>Новый сегмент</h3>
     {% include "commerce/marketing_segment_form.html" with segment=None %}
   </section>
