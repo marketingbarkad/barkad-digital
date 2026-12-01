@@ -541,6 +541,5 @@ def order_details(user, order_id):
         .order_by("-created_at", "pk").values_list("pk", "line__sku")
     ]
     data["history"] = list(order.audit.order_by("happened_at", "pk").values("action", "current", "happened_at"))
-    if order.site_id is None:
-        data["tracking"] = order_tracking.view(order, data["delivery_status"], data["history"])
+    data["tracking"] = order_tracking.view(order, data["delivery_status"], data["history"])
     return data

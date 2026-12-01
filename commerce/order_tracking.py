@@ -72,18 +72,19 @@ def current_stage(status, delivery_status, last_event_stage):
 
 
 def view(order, delivery_status, history):
+    labels = STAGE_LABELS if order.site_id is None else STAGE_LABELS | {"collected": "Заказ передан экспедитору"}
     events = []
     last_stage = None
     for row in history:
         stage = EVENT_STAGES.get(row["action"])
         if stage is None or (stage == "ready" and row["current"] != "ready"):
             continue
-        events.append({"event": row["action"], "label": STAGE_LABELS[stage], "created_at": row["happened_at"]})
+        events.append({"event": row["action"], "label": labels[stage], "created_at": row["happened_at"]})
         last_stage = stage
     stage = current_stage(order.status, delivery_status, last_stage)
     return {
         "stage": stage,
-        "label": STAGE_LABELS[stage],
+        "label": labels[stage],
         "payment_label": PAYMENT_LABELS.get(order.payment_method),
         "delivery_window": delivery_window(order.pricing),
         "events": events,

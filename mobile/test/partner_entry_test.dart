@@ -72,6 +72,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('partner opens the partial delivery result from order history',
+      (tester) async {
+    final order = {
+      'id': 'pilot-b2b',
+      'site_id': 'north',
+      'status': 'exception',
+      'payment_status': 'unpaid',
+      'total_minor': 21000,
+      'address': 'Бишкек, учебная точка',
+      'lines': [
+        {'name': 'Манты', 'quantity': 2},
+      ],
+      'tracking': {
+        'stage': 'partial',
+        'label': 'Заказ принят частично',
+        'payment_label': 'Оплата при получении',
+        'events': [
+          {
+            'event': 'delivery_collect',
+            'label': 'Заказ передан экспедитору',
+            'created_at': '2026-11-27T08:00:00Z',
+          },
+        ],
+      },
+    };
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/orders':
+          return respond({
+            'items': [order]
+          });
+        case '/api/v1/orders/pilot-b2b':
+          return respond(order);
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Workspace(
+        api: api,
+        profile: const {
+          'role': 'partner',
+          'sites': [
+            {'id': 'north', 'company': 'Оптовик', 'name': 'Север'},
+          ],
+        },
+        logout: () async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Заказы'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('pilot-b2b'));
+    await tester.pumpAndSettle();
+    expect(find.text('Заказ принят частично'), findsOneWidget);
+    expect(find.text('Заказ передан экспедитору'), findsOneWidget);
+    expect(find.text('Оплата при получении'), findsOneWidget);
+  });
+
   testWidgets(
       'business entry can send an application without registering an account',
       (tester) async {
