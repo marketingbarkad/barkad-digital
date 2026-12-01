@@ -18,7 +18,7 @@ from . import (
     word_campaign,
 )
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
-from .models import ApiSession, ContentPage, ContentRevision, Picking, Product
+from .models import ApiSession, ContentPage, ContentRevision, Order, Picking, Product
 from .pricing import personal_offers
 
 
@@ -396,7 +396,8 @@ def delivery_windows(request, user, data):
 
 @api("POST")
 def checkout(request, user, data):
-    return sales.checkout(user, data, request.headers.get("Idempotency-Key", ""))
+    channel = Order.SourceChannel.MOBILE if request.headers.get("Authorization") else Order.SourceChannel.WEB
+    return sales.checkout(user, data, request.headers.get("Idempotency-Key", ""), source_channel=channel)
 
 
 @api("GET")

@@ -45,6 +45,7 @@ function action(article, label, path, data) {
 
 const managerLabels = { accepted: 'Принят', confirmed: 'Подтверждён', in_progress: 'В работе',
   fulfilled: 'Выполнен', exception: 'Исключение' };
+const sourceLabels = { web: 'Сайт', mobile: 'Приложение', unknown: 'Канал не указан' };
 const operationLabels = { pending: 'Ожидает сборки', working: 'В работе', ready: 'Готово',
   handed_off: 'Передано', discrepancy: 'Расхождение', assigned: 'Назначено', collected: 'Получено',
   quality_pending: 'На проверке качества',
@@ -73,7 +74,8 @@ async function refresh(offset = 0) {
     if (role === 'manager') {
       const stage = managerLabels[item.status] || item.status;
       const exchange = item.exchange_status === 'acknowledged' ? 'в 1С' : 'ожидает 1С';
-      const article = row(item.id, stage + ' · ' + exchange + ' · ' + som(item.total_minor));
+      const source = sourceLabels[item.source_channel] || sourceLabels.unknown;
+      const article = row(item.id, [stage, exchange, source, som(item.total_minor)].join(' · '));
       const detail = document.createElement('a');
       detail.href = '/office/orders/' + item.id + '/';
       detail.textContent = 'Карточка заказа';

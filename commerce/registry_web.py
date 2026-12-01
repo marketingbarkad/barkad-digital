@@ -20,7 +20,7 @@ from . import (
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
-from .models import DeliveryPlan, PublicSettings
+from .models import DeliveryPlan, Order, PublicSettings
 
 
 def status_metrics(query, rows, statuses):
@@ -271,6 +271,7 @@ def sales_order(request, order_id):
     }
     return render(request, "commerce/sales_order.html", {
         "record": record,
+        "source_channel": dict(Order.SourceChannel.choices).get(record["source_channel"], Order.SourceChannel.UNKNOWN.label),
         "order_status": retail_ui.ORDER_STATES.get(record["status"], "Статус уточняется"),
         "payment_status": payment_labels.get(record["payment_status"], "Статус уточняется"),
         "exchange_status": exchange_labels.get(record["exchange_status"], "Статус уточняется"),

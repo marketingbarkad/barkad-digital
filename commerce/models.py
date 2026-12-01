@@ -135,6 +135,12 @@ class SitePrice(models.Model):
 
 
 class Order(Identified):
+    class SourceChannel(models.TextChoices):
+        UNKNOWN = "unknown", "Не указан"
+        WEB = "web", "Сайт"
+        MOBILE = "mobile", "Приложение"
+
+    source_channel = models.CharField(max_length=8, choices=SourceChannel.choices, default=SourceChannel.UNKNOWN)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     site = models.ForeignKey(Site, null=True, blank=True, on_delete=models.PROTECT)
     contact = models.CharField(max_length=32)

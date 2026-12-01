@@ -215,6 +215,7 @@ def order_view(order):
     return {
         "id": str(order.pk), "site_id": str(order.site_id) if order.site_id else None,
         "status": order.status, "payment_status": order.payment_status, "exchange_status": order.exchange_status,
+        "source_channel": order.source_channel,
         "total_minor": order.total_minor, "currency": CURRENCY, "address": order.address, "pricing": order.pricing,
         "version": order.version, "created_at": order.created_at.isoformat(),
         "lines": list(order.lines.order_by("sku").values("sku", "name", "unit", "quantity", "unit_price_minor")),
@@ -307,7 +308,7 @@ def repeat_order(user, order_id):
 
 
 @transaction.atomic
-def checkout(user, data, key):
+def checkout(user, data, key, *, source_channel=Order.SourceChannel.UNKNOWN):
     from . import gopay
 
     require_user(user)
@@ -328,7 +329,7 @@ def checkout(user, data, key):
             raise Problem("idempotency_conflict", "Ключ уже использован для другого заказа.", 409)
         if replay.site_id:
             scoped_site(user, replay.site_id)
-        return replay.initial_result, 200
+        return {**replay.initial_result, "source_channel": replay.source_channel}, 200
     if not settings.BARKAD_DEMO and not settings.BARKAD_ENABLE_CHECKOUT:
         raise Problem("checkout_unavailable", "Оформление временно недоступно.", 503)
     method = normalized["payment_method"]
@@ -371,7 +372,7 @@ def checkout(user, data, key):
         user=user, site=site, contact=normalized["contact"], address=normalized["address"],
         comment=normalized["comment"], total_minor=payable, pricing=terms,
         delivery_window=window, payment_method=method, payment_status="paid" if method == "bonuses" else "unpaid",
-        idempotency_key=key, request_hash=fingerprint,
+        idempotency_key=key, request_hash=fingerprint, source_channel=source_channel,
     )
     OrderLine.objects.bulk_create([
         OrderLine(order=order, product=products[line["sku"]], **line) for line in lines
