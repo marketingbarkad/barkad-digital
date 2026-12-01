@@ -21,13 +21,22 @@ void main() {
           return respond({'role': 'courier', 'account_id': other ? 42 : 41});
         case '/api/v1/my/deliveries':
           if (offlineList) throw Exception('Сеть недоступна');
-          return respond({'items': other ? [] : [
-            {'id': 'stop', 'version': sent.isEmpty ? 4 : 5,
-             'status': sent.isEmpty ? 'collected' : 'in_transit',
-             'address': 'Учебный адрес', 'actions': sent.isEmpty ? ['depart'] : []}
-          ]});
+          return respond({
+            'items': other
+                ? []
+                : [
+                    {
+                      'id': 'stop',
+                      'version': sent.isEmpty ? 4 : 5,
+                      'status': sent.isEmpty ? 'collected' : 'in_transit',
+                      'address': 'Учебный адрес',
+                      'actions': sent.isEmpty ? ['depart'] : []
+                    }
+                  ]
+          });
         case '/api/v1/deliveries/stop/actions':
-          sent.add((key: request.headers['idempotency-key'], body: request.body));
+          sent.add(
+              (key: request.headers['idempotency-key'], body: request.body));
           if (sent.length == 1) throw Exception('Ответ потерян');
           expect(session, 'Bearer renewed');
           offlineList = false;

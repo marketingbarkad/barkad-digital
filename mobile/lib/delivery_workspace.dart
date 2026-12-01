@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'courier_report.dart';
+import 'delivery_action_storage.dart';
 import 'delivery_site.dart';
 import 'expediter_reports.dart';
 import 'inbox.dart';
@@ -13,12 +14,14 @@ class DeliveryList extends StatefulWidget {
   final BarkadApi api;
 
   final bool showCourierReport;
+  final int? accountId;
   final Future<void> Function() logout;
 
   const DeliveryList(
       {super.key,
       required this.api,
       required this.logout,
+      this.accountId,
       required this.showCourierReport});
 
   @override
@@ -40,7 +43,34 @@ class _DeliveryListState extends State<DeliveryList> {
   int tab = 0;
   _TaskFilter filter = _TaskFilter.all;
   bool busy = false;
-  ({String path, String key, Json body})? pending;
+  PendingDeliveryAction? pending;
+  late final storage = widget.accountId == null
+      ? null
+      : DeliveryActionStorage(
+          widget.api.base, widget.accountId!, widget.showCourierReport);
+  bool restoring = false;
+  Object? restoreError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (storage != null) restorePending();
+  }
+
+  Future<void> restorePending() async {
+    setState(() {
+      restoring = true;
+      restoreError = null;
+    });
+    try {
+      final saved = await storage!.read();
+      if (mounted) pending = saved;
+    } catch (error) {
+      if (mounted) restoreError = error;
+    } finally {
+      if (mounted) setState(() => restoring = false);
+    }
+  }
 
   Future<void> perform(Json item, String action) async {
     if (busy || pending != null) return;
@@ -75,12 +105,17 @@ class _DeliveryListState extends State<DeliveryList> {
         if (result == null || !mounted) return;
         evidence = result;
       }
-      pending = (
+      final request = (
         path: '/deliveries/${item['id']}/actions',
         key: newOperationKey(),
         body: {'version': item['version'], 'action': action, ...evidence},
       );
+      await storage?.write(request);
+      if (!mounted) return;
+      pending = request;
       await sendPending();
+    } catch (error) {
+      showFailure(error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -91,6 +126,8 @@ class _DeliveryListState extends State<DeliveryList> {
     setState(() => busy = true);
     try {
       await sendPending();
+    } catch (error) {
+      showFailure(error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -100,22 +137,29 @@ class _DeliveryListState extends State<DeliveryList> {
     final request = pending!;
     try {
       await widget.api.post(request.path, request.body, key: request.key);
-      pending = null;
-      if (mounted) refresh();
-    } catch (error) {
-      if (!mounted) return;
-      if (error is ApiFailure &&
-          error.status >= 400 &&
+    } on ApiFailure catch (error) {
+      if (error.status >= 400 &&
           error.status < 500 &&
-          error.status != 408 &&
-          error.status != 429) {
-        pending = null;
-        refresh();
+          !const {401, 408, 429}.contains(error.status)) {
+        await finishPending();
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(errorMessage(error))),
-      );
+      rethrow;
     }
+    await finishPending();
+  }
+
+  Future<void> finishPending() async {
+    await storage?.clear();
+    if (!mounted) return;
+    pending = null;
+    refresh();
+  }
+
+  void showFailure(Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(errorMessage(error))),
+    );
   }
 
   String? paymentLabel(Json item) {
@@ -287,7 +331,10 @@ class _DeliveryListState extends State<DeliveryList> {
           IconButton(
             tooltip: 'Уведомления',
             icon: const Icon(Icons.notifications_outlined),
-            onPressed: busy || pending != null
+            onPressed: busy ||
+                    restoring ||
+                    restoreError != null ||
+                    pending != null
                 ? null
                 : () async {
                     await Navigator.of(context).push<void>(MaterialPageRoute(
@@ -298,7 +345,7 @@ class _DeliveryListState extends State<DeliveryList> {
                   },
           ),
           IconButton(
-              onPressed: widget.logout,
+              onPressed: busy || restoring ? null : widget.logout,
               tooltip: 'Выйти',
               icon: const Icon(Icons.logout)),
         ],
@@ -313,69 +360,78 @@ class _DeliveryListState extends State<DeliveryList> {
               icon: Icon(Icons.route_outlined), label: 'Маршрут'),
         ],
       ),
-      body: FutureBuilder<Json>(
-        future: tasks,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return RetryPanel(error: snapshot.error!, onRetry: refresh);
-          }
-          final records = jsonItems(snapshot.data!);
-          return ListView(
-            key: PageStorageKey(tab),
-            padding: const EdgeInsets.all(12),
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                    tab == 0 ? 'Назначенные доставки' : 'Маршрутные точки',
-                    style: theme.textTheme.titleLarge),
-              ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: busy || pending != null ? null : refresh,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Обновить'),
-                  ),
-                  if (widget.showCourierReport)
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        CourierReport(api: widget.api)),
-                              ),
-                      child: const Text('Отчёт курьера'),
-                    ),
-                  if (!widget.showCourierReport && tab == 1)
-                    TextButton(
-                      onPressed: busy || pending != null
-                          ? null
-                          : () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        ExpediterReports(api: widget.api)),
-                              ),
-                      child: const Text('Отчёты по рейсам'),
-                    ),
-                ],
-              ),
-              if (pending != null)
-                FilledButton(
-                  onPressed: busy ? null : resend,
-                  child: const Text('Проверить результат отправки'),
+      body: Column(children: [
+        if (pending != null)
+          FilledButton(
+            onPressed: busy ? null : resend,
+            child: const Text('Проверить результат отправки'),
+          ),
+        Expanded(
+            child: FutureBuilder<Json>(
+          future: tasks,
+          builder: (context, snapshot) {
+            if (restoring) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (restoreError case final error?) {
+              return RetryPanel(error: error, onRetry: restorePending);
+            }
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return RetryPanel(error: snapshot.error!, onRetry: refresh);
+            }
+            final records = jsonItems(snapshot.data!);
+            return ListView(
+              key: PageStorageKey(tab),
+              padding: const EdgeInsets.all(12),
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                      tab == 0 ? 'Назначенные доставки' : 'Маршрутные точки',
+                      style: theme.textTheme.titleLarge),
                 ),
-              const SizedBox(height: 8),
-              ...(tab == 0 ? jobs(records) : routes(records)),
-            ],
-          );
-        },
-      ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: busy || pending != null ? null : refresh,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Обновить'),
+                    ),
+                    if (widget.showCourierReport)
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          CourierReport(api: widget.api)),
+                                ),
+                        child: const Text('Отчёт курьера'),
+                      ),
+                    if (!widget.showCourierReport && tab == 1)
+                      TextButton(
+                        onPressed: busy || pending != null
+                            ? null
+                            : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          ExpediterReports(api: widget.api)),
+                                ),
+                        child: const Text('Отчёты по рейсам'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ...(tab == 0 ? jobs(records) : routes(records)),
+              ],
+            );
+          },
+        )),
+      ]),
     );
   }
 }

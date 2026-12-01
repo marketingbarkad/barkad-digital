@@ -38,7 +38,11 @@ class Workspace extends StatelessWidget {
     }
     if (role == 'courier' || role == 'expediter') {
       return DeliveryList(
-          api: api, logout: logout, showCourierReport: role == 'courier');
+          key: ValueKey((role, profile['account_id'])),
+          api: api,
+          logout: logout,
+          accountId: profile['account_id'] as int?,
+          showCourierReport: role == 'courier');
     }
     final finance =
         (profile['finance_sites'] as List? ?? const []).cast<Json>();
