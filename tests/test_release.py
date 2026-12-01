@@ -251,6 +251,41 @@ class ReleaseTests(TestCase):
         self.assertEqual(order.payment_status, "unpaid")
         self.assertGreaterEqual(Audit.objects.filter(order=order).count(), 7)
 
+    def test_b2b_delivery_keeps_payment_and_accounting_balance_separate(self):
+        Membership.objects.filter(user=self.partner, site=self.site).update(finance_access=True)
+        order = Order.objects.create(
+            user=self.partner, site=self.site, address="Учебная торговая точка", contact="",
+            total_minor=21000, payment_method="cash_on_delivery", status="confirmed",
+            exchange_status="acknowledged", idempotency_key="at-10", request_hash="test",
+        )
+        delivery = Delivery.objects.create(order=order, assignee=self.expediter, status="in_transit")
+        balance = self.exchange(f"/finance/{self.site.pk}/balance", {
+            "version": 1, "as_of": timezone.now().isoformat(), "debt_minor": 21000, "overdue_minor": 0,
+        })
+        self.assertEqual(balance.status_code, 200, balance.content)
+        self.client.force_login(self.expediter)
+        delivered = self.post(f"/deliveries/{delivery.pk}/actions", {
+            "version": delivery.version, "action": "deliver", "reason": "Партнёр принял заказ",
+        })
+        self.assertEqual(delivered.status_code, 200, delivered.content)
+        self.client.force_login(self.partner)
+        finance = self.client.get(f"{API}/partner/sites/{self.site.pk}/finance")
+        self.assertEqual(finance.json()["balance"]["debt_minor"], 21000)
+        details = self.client.get(f"{API}/orders/{order.pk}").json()
+        self.assertEqual((details["status"], details["payment_status"]), ("fulfilled", "unpaid"))
+        self.assertEqual(details["tracking"]["stage"], "delivered")
+        self.assertEqual(details["tracking"].get("payment_status_label"), "Ожидает оплаты")
+        url = reverse("partner_order", args=(order.pk,))
+        page = self.client.get(url)
+        self.assertContains(page, "Заказ доставлен")
+        self.assertContains(page, "Статус оплаты")
+        self.assertContains(page, "Ожидает оплаты")
+        Order.objects.filter(pk=order.pk).update(payment_status="paid")
+        paid_page = self.client.get(url)
+        self.assertContains(paid_page, "Заказ доставлен")
+        self.assertContains(paid_page, "Оплачен")
+        self.assertNotContains(paid_page, "Ожидает оплаты")
+
     def test_b2b_pilot_retries_exchange_before_partial_delivery_and_preserves_accounting(self):
         def checked(response, status=200):
             self.assertEqual(response.status_code, status, response.content)

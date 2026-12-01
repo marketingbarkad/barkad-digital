@@ -72,8 +72,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('partner opens the partial delivery result from order history',
+  testWidgets(
+      'partner sees delivery and payment separately after refreshing an order',
       (tester) async {
+    var delivered = false;
+    var paid = false;
     final order = {
       'id': 'pilot-b2b',
       'site_id': 'north',
@@ -104,7 +107,17 @@ void main() {
             'items': [order]
           });
         case '/api/v1/orders/pilot-b2b':
-          return respond(order);
+          final tracking = order['tracking'] as Map<String, dynamic>;
+          return respond({
+            ...order,
+            'tracking': {
+              ...tracking,
+              if (delivered) 'stage': 'delivered',
+              if (delivered) 'label': 'Заказ доставлен',
+              if (delivered)
+                'payment_status_label': paid ? 'Оплачен' : 'Ожидает оплаты',
+            }
+          });
       }
       throw StateError('Unexpected request: ${request.url}');
     });
@@ -129,6 +142,18 @@ void main() {
     expect(find.text('Заказ принят частично'), findsOneWidget);
     expect(find.text('Заказ передан экспедитору'), findsOneWidget);
     expect(find.text('Оплата при получении'), findsOneWidget);
+    delivered = true;
+    await tester.tap(find.byTooltip('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Заказ доставлен'), findsOneWidget);
+    expect(find.text('Статус оплаты'), findsOneWidget);
+    expect(find.text('Ожидает оплаты'), findsOneWidget);
+    paid = true;
+    await tester.tap(find.byTooltip('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Заказ доставлен'), findsOneWidget);
+    expect(find.text('Оплачен'), findsOneWidget);
+    expect(find.text('Ожидает оплаты'), findsNothing);
   });
 
   testWidgets(
