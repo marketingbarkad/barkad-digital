@@ -1,9 +1,12 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
 
 from commerce.models import (
-    Audit, Company, Delivery, Membership, Order, Outbox, Product, Site, StaffProfile,
+    Audit, Company, Delivery, Membership, Order, Outbox, Product, Site, SitePrice, StaffProfile, WarehouseReturn,
 )
 
 
@@ -199,6 +202,132 @@ class ReleaseTests(TestCase):
         self.assertEqual(Delivery.objects.get(order=order).status, "delivered")
         self.assertEqual(order.payment_status, "unpaid")
         self.assertGreaterEqual(Audit.objects.filter(order=order).count(), 7)
+
+    def test_b2b_pilot_retries_exchange_before_partial_delivery_and_preserves_accounting(self):
+        def checked(response, status=200):
+            self.assertEqual(response.status_code, status, response.content)
+            return response.json()
+
+        Membership.objects.create(user=self.other, site=self.foreign_site, finance_access=True)
+        SitePrice.objects.create(site=self.site, product=self.product, amount_minor=10500, multiple=2)
+        self.client.force_login(self.partner)
+        quote = checked(self.quote(quantity=2, site=self.site))
+        checkout = {"quote": quote["quote"], "contact": "+996555001001",
+                    "address": "Бишкек, учебная торговая точка", "payment_method": "cash_on_delivery"}
+        order = checked(self.post("/orders", checkout, HTTP_IDEMPOTENCY_KEY="pilot-b2b"), 201)
+        self.assertEqual((order["site_id"], order["total_minor"]), (str(self.site.pk), 21000))
+        self.assertEqual((order["lines"][0]["unit_price_minor"], order["lines"][0]["quantity"]), (10500, 2))
+        order_id = order["id"]
+        self.assertEqual(checked(self.post("/orders", checkout, HTTP_IDEMPOTENCY_KEY="pilot-b2b"))["id"], order_id)
+
+        exchange_headers = {"HTTP_AUTHORIZATION": "Bearer test-exchange-token"}
+        feed = API + "/integration/1c/orders"
+        first = checked(self.client.get(feed, {"cursor": "", "limit": 1}, **exchange_headers))["items"][0]
+        self.assertEqual(first["payload"]["order_id"], order_id)
+        event_id = first["id"]
+        failed = checked(self.exchange(f"/orders/{event_id}/failure", {
+            "version": first["version"], "kind": "transport", "error_code": "TIMEOUT",
+        }))
+        self.assertEqual(failed["state"], "transport_error")
+        self.assertEqual(checked(self.client.get(feed, {"cursor": ""}, **exchange_headers))["items"], [])
+        self.client.force_login(self.manager)
+        order_path = f"/orders/{order_id}"
+        confirm = {"version": order["version"], "action": "confirm"}
+        self.assertEqual(self.post(order_path + "/actions", confirm).status_code, 409)
+        operator = get_user_model().objects.create_superuser("pilot-operator")
+        self.client.force_login(operator)
+        checked(self.post(f"/office/integration/orders/{event_id}/retry", {
+            "version": failed["version"], "reason": "Связь восстановлена",
+        }))
+        second = checked(self.client.get(feed, {"cursor": ""}, **exchange_headers))["items"][0]
+        self.assertEqual((second["id"], second["payload"]), (event_id, first["payload"]))
+        self.assertGreater(second["version"], first["version"])
+        for _ in range(2):
+            checked(self.exchange(f"/orders/{event_id}/ack", {"external_id": "PILOT-1C-B2B"}))
+        self.assertEqual(Order.objects.filter(site=self.site).count(), 1)
+        self.assertEqual(Outbox.objects.filter(order_id=order_id, state="acknowledged").count(), 1)
+        history = self.client.get(f"/office/integrations/orders/{event_id}/")
+        for label in ("Ошибка передачи", "Повтор запущен", "Подтверждён в 1С", "PILOT-1C-B2B"):
+            self.assertContains(history, label)
+
+        finance_feed = f"/finance/{self.site.pk}"
+        now = timezone.now()
+        checked(self.exchange(finance_feed + "/balance", {
+            "version": 1, "as_of": now.isoformat(), "debt_minor": 21000, "overdue_minor": 0,
+        }))
+        pdf = b"%PDF-1.4\n% B2B pilot waybill\n%%EOF\n"
+        document = checked(self.client.post(API + "/integration/1c" + finance_feed + "/documents", {
+            "external_id": "PILOT-WAYBILL", "order_id": order_id, "version": 1, "kind": "waybill",
+            "status": "available", "number": "НК-ПИЛОТ-1", "issued_on": timezone.localdate(now).isoformat(),
+            "file": SimpleUploadedFile("pilot.pdf", pdf, content_type="application/pdf"),
+        }, **exchange_headers))
+
+        self.client.force_login(self.manager)
+        checked(self.post(order_path + "/actions", confirm))
+        self.client.force_login(self.warehouse)
+        picking = f"/picking-tasks/{order_id}/actions"
+        lines = [{"sku": self.product.sku, "quantity": 2}]
+        started = checked(self.post(picking, {"version": 1, "action": "start"}))
+        ready = checked(self.post(picking, {"version": started["version"], "action": "submit", "actual_lines": lines,
+                                            "packaging": {"packaging_intact": True, "label_readable": True}}))
+        self.assertEqual(ready["status"], "ready")
+        self.client.force_login(self.logist)
+        plan = checked(self.post("/delivery-plans", {
+            "name": "Пилот B2B", "day": timezone.localdate(now).isoformat(), "shift": "Утро", "vehicle": "Тест-01",
+            "channel": "b2b", "capacity": 1, "assignee_id": self.expediter.pk, "order_ids": [order_id],
+        }), 201)
+        delivery = Delivery.objects.get(pk=plan["stops"][0]["id"])
+        delivery_path = f"/deliveries/{delivery.pk}"
+        self.client.force_login(self.expediter)
+        receive_full_handoff(self.client, self.warehouse, delivery)
+        departed = checked(self.post(delivery_path + "/actions", {"version": delivery.version, "action": "depart"}))
+        point_path = f"/delivery-plans/{plan['id']}/sites/{self.site.pk}"
+        stop = checked(self.client.get(API + point_path))["stops"][0]
+        checked(self.post(delivery_path + "/review", {"fingerprint": stop["review"]["fingerprint"]}))
+        partial = checked(self.post(delivery_path + "/actions", {
+            "version": departed["version"], "action": "partial", "reason": "Частичная приёмка",
+            "actual_lines": [{"sku": self.product.sku, "quantity": 1}],
+            "acceptance": {"recipient": "Айгуль Т.", "line_reasons": {self.product.sku: "Повреждена упаковка"}},
+        }, HTTP_IDEMPOTENCY_KEY="pilot-partial"))
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["acceptance"]["recipient"], "Айгуль Т.")
+        self.assertEqual(partial["acceptance"]["lines"], [
+            {"sku": self.product.sku, "shipped": 2, "accepted": 1, "return_due": 1, "reason": "Повреждена упаковка"},
+        ])
+        returned = WarehouseReturn.objects.get(delivery=delivery)
+        self.assertEqual(returned.expected_lines, {self.product.sku: 1})
+        self.client.force_login(self.warehouse)
+        receipt = checked(self.post(f"/warehouse-returns/{returned.pk}/receive", {
+            "version": returned.version, "actual_lines": [{"sku": self.product.sku, "quantity": 1}],
+        }))
+        self.assertEqual(receipt["acceptance"], partial["acceptance"])
+
+        self.client.force_login(self.partner)
+        visible_order = checked(self.client.get(API + order_path))
+        self.assertEqual((visible_order["status"], visible_order["payment_status"], visible_order["total_minor"]),
+                         ("exception", "unpaid", 21000))
+        self.assertEqual(visible_order["lines"], order["lines"])
+        tracking = visible_order["tracking"]
+        self.assertEqual((tracking["stage"], tracking["label"]), ("partial", "Заказ принят частично"))
+        self.assertEqual(tracking["events"][-1]["event"], "delivery_partial")
+        self.assertIn("Заказ передан экспедитору", [row["label"] for row in tracking["events"]])
+        customer_page = reverse("partner_order", args=(order_id,))
+        page = self.client.get(customer_page)
+        self.assertContains(page, "Заказ принят частично")
+        self.assertNotContains(page, "Айгуль Т.")
+        finance_url = f"{API}/partner/sites/{self.site.pk}/finance"
+        download = finance_url + f"/documents/{document['id']}/file"
+        self.assertEqual(self.client.get(download).status_code, 404)
+        Membership.objects.filter(user=self.partner, site=self.site).update(finance_access=True)
+        financials = checked(self.client.get(finance_url))
+        self.assertEqual(financials["balance"]["debt_minor"], 21000)
+        self.assertEqual(financials["documents"], [document])
+        self.assertEqual(self.client.get(download).content, pdf)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(customer_page).status_code, 404)
+        self.assertEqual(self.client.get(API + order_path).status_code, 404)
+        self.assertEqual(self.client.get(finance_url).status_code, 404)
+        self.assertEqual(self.client.get(download).status_code, 404)
 
     def test_checkout_rejects_unauthenticated_and_bad_json(self):
         self.assertEqual(self.post("/orders", {}).status_code, 401)
