@@ -15,7 +15,7 @@ from .models import ApiSession, StaffInvitation, StaffProfile
 
 User = get_user_model()
 PRIVILEGED_ROLES = {"director", "manager"}
-OFFICE_ROLES = {"director", "manager", "warehouse", "logist", "quality"}
+DJANGO_STAFF_ROLES = {"manager", "warehouse", "logist", "quality"}
 
 
 def require_management(actor):
@@ -76,7 +76,7 @@ def invite(actor, data):
     reason = text_field(data, "reason", 400)
     try:
         with transaction.atomic():
-            employee = User.objects.create_user(username, is_active=False, is_staff=role in OFFICE_ROLES)
+            employee = User.objects.create_user(username, is_active=False, is_staff=role in DJANGO_STAFF_ROLES)
     except IntegrityError:
         raise Problem("username_taken", "Логин уже используется.", 409) from None
     profile = StaffProfile.objects.create(user=employee, display_name=name, role=role, lifecycle="invited")
