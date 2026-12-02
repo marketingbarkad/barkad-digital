@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:barkad_digital/main.dart';
 import 'package:barkad_digital/market.dart';
+import 'package:barkad_digital/order_details.dart';
 import 'package:barkad_digital/workspace.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -98,6 +99,36 @@ void main() {
     await tester.tap(find.text('Войти'));
     await tester.pumpAndSettle();
     expect(verification['referral_code'], code);
+  });
+
+  testWidgets('order shows restored bonuses only after cancellation',
+      (tester) async {
+    var cancelled = false;
+    final api = fakeApi((request) async {
+      expect(request.url.path, '/api/v1/orders/bonus-order');
+      return respond({
+        'address': 'Учебный адрес',
+        'total_minor': 1200,
+        'payment_method': 'cash_on_delivery',
+        'lines': [],
+        'bonus_payment': {
+          'spent_minor': 700,
+          'restored_minor': cancelled ? 700 : 0
+        },
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: OrderDetailsScreen(api: api, id: 'bonus-order'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Списано бонусов: 7,00 сом'), findsOneWidget);
+    expect(find.text('Возвращено бонусов: 7,00 сом'), findsNothing);
+    cancelled = true;
+    await tester.tap(find.byTooltip('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Списано бонусов: 7,00 сом'), findsOneWidget);
+    expect(find.text('Возвращено бонусов: 7,00 сом'), findsOneWidget);
   });
 
   testWidgets('bonus amount is included in the checkout quote', (tester) async {

@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from commerce import retail_rewards
 from commerce.models import Delivery, Order, Outbox, Product, StaffProfile
 
 
@@ -123,8 +124,11 @@ class ReferralTests(TestCase):
     def test_bonus_checkout_is_atomic_and_cancelled_unexported_order_restores_balance(self):
         self.assertEqual(self.configure().status_code, 302)
         friend = self.registration("+996555011754", code=self.wallet()["code"])
-        self.delivered(friend, "earning", 15000)
-        self.wallet()
+        earned = self.delivered(friend, "earning", 15000)
+        earned.refresh_from_db()
+        retail_rewards.after_delivery(earned)
+        self.assertEqual(list(earned.bonus_entries.values_list("kind", "delta_minor")), [("reward", 5000)])
+        self.assertEqual(self.wallet()["balance_minor"], 5000)
         Product.objects.create(name="Демо", sku="T", external_id="test-p", unit="шт.", category="Тест",
                                available=10, retail_price_minor=5000)
         self.client.force_login(self.owner)
@@ -142,11 +146,31 @@ class ReferralTests(TestCase):
         self.assertEqual(self.post("/orders", checkout, key="bonus-one").status_code, 200)
         self.assertEqual(self.post("/orders", checkout, key="bonus-two").status_code, 409)
         self.assertEqual(self.wallet()["balance_minor"], 0)
+        order_url = reverse("buyer_order", args=(order_id,))
+        before = self.client.get(order_url)
+        self.assertContains(before, "Списано бонусов")
+        self.assertNotContains(before, "Возвращено бонусов")
+        details = self.client.get(f"/api/v1/orders/{order_id}").json()
+        self.assertEqual(details.get("bonus_payment"), {"spent_minor": 5000, "restored_minor": 0})
 
         request = self.post(f"/orders/{order_id}/cancel", {"version": 1, "reason": "Отмена"}, key="cancel-one")
         self.assertEqual(request.status_code, 202, request.content)
         self.client.force_login(self.manager)
-        decision = self.post(f"/cancellations/{request.json()['id']}/decision",
-                             {"version": 1, "action": "cancel_local", "reason": "До выдачи 1С"})
+        path = f"/cancellations/{request.json()['id']}/decision"
+        fields = {"version": 1, "action": "cancel_local", "reason": "До выдачи 1С"}
+        decision = self.post(path, fields)
         self.assertEqual(decision.status_code, 200, decision.content)
-        self.assertEqual(self.wallet()["balance_minor"], 5000)
+        self.assertEqual(self.post(path, fields).status_code, 409)
+        wallet = self.wallet()
+        self.assertEqual(wallet["balance_minor"], 5000)
+        self.assertEqual([(row["kind"], row["delta_minor"]) for row in wallet["entries"]],
+                         [("restore", 5000), ("spend", -5000), ("reward", 5000)])
+        details = self.client.get(f"/api/v1/orders/{order_id}").json()
+        self.assertEqual(details["bonus_payment"], {"spent_minor": 5000, "restored_minor": 5000})
+        page = self.client.get(order_url)
+        self.assertContains(page, "Списано бонусов")
+        self.assertContains(page, "Возвращено бонусов")
+        self.assertContains(page, "50,00 сом", count=2)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(order_url).status_code, 404)
+        self.assertEqual(self.client.get(f"/api/v1/orders/{order_id}").status_code, 404)
