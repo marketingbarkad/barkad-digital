@@ -174,10 +174,17 @@ def office(request):
         source_error = str(problem)
         overview = {"period": reporting.Period.read(request.GET).params(), "order_status": request.GET.get("status", "")}
     delivery_today = None
+    director_events = None
     if role == "director":
+        channel = overview["period"]["channel"]
         try:
             with reporting.report_source("deliveries"):
-                delivery_today = delivery_monitor.today(request.user, overview["period"]["channel"])
+                delivery_today = delivery_monitor.today(request.user, channel)
+        except Problem as problem:
+            if problem.code != "report_source_unavailable":
+                raise
+        try:
+            director_events = reporting.director_recent_events(request.user, channel)
         except Problem as problem:
             if problem.code != "report_source_unavailable":
                 raise
@@ -193,7 +200,7 @@ def office(request):
     return render(request, "commerce/office.html", {
         "states": states, "role": role, "assignees": assignees, "overview": overview,
         "export_query": overview.get("export_query", ""), "source_error": source_error,
-        "delivery_today": delivery_today,
+        "delivery_today": delivery_today, "director_events": director_events,
         "order_states": reporting.STATUS_LABELS if role in {"manager", "director"} else {},
     }, status=503 if source_error else 200)
 

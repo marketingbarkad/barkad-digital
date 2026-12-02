@@ -1,0 +1,18 @@
+{% load tz %}
+<section class="work-item" aria-labelledby="director-events">
+  <h2 id="director-events">Уведомления и события</h2>
+  {% if director_events is None %}
+  <p role="status">События временно недоступны.</p>
+  {% elif director_events %}
+  <ol class="director-event-list">
+    {% for event in director_events %}
+    <li>
+      <a href="{% url 'sales_order' event.order_id %}">{{ event.label }} <span class="operations-status">{{ event.channel }}</span><small>Заказ {{ event.order_id }}</small></a>
+      {% localtime off %}<time datetime="{{ event.happened_at|date:'c' }}">{{ event.happened_at|date:"d.m.Y H:i" }}</time>{% endlocaltime %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p>Пока нет событий по заказам.</p>
+  {% endif %}
+</section>

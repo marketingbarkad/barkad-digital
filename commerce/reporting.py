@@ -17,8 +17,9 @@ from .access import sales_companies, staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
 from .models import (
-    Claim, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
+    Audit, Claim, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
 )
+from .order_tracking import PAYMENT_STATUS_LABELS, STAGE_LABELS
 from .partners import visible_applications
 from .sales import office_orders
 
@@ -185,6 +186,32 @@ def dashboard(user, params, *, include_director_details=False):
     return result | {"source": source, "as_of": observed_at.isoformat(),
                      "as_of_bishkek": observed_at.astimezone(BISHKEK).strftime("%d.%m.%Y %H:%M"),
                      "metrics": metrics, "states": states}
+
+
+DIRECTOR_EVENT_LABELS = {
+    "accept": "Новый заказ",
+    "picking_discrepancy": "Расхождение при комплектации",
+    "delivery_fail": STAGE_LABELS["failed"],
+    "delivery_partial": STAGE_LABELS["partial"],
+    "delivery_retry": STAGE_LABELS["retry"],
+    "claim_open": "По заказу подана претензия",
+    "cancel_request": "Запрошена отмена заказа",
+    "gopay_test_paid": PAYMENT_STATUS_LABELS["test_paid"],
+}
+
+
+def director_recent_events(user, channel):
+    require_role(user, "director")
+    events = Audit.objects.filter(action__in=DIRECTOR_EVENT_LABELS, order__in=office_orders(user))
+    if channel != "all":
+        events = events.filter(order__site_id__isnull=channel == "b2c")
+    with report_source("order_audit"):
+        rows = list(events.order_by("-happened_at", "-pk").values_list(
+            "order_id", "order__site_id", "action", "happened_at",
+        )[:6])
+    return [{"order_id": order_id, "channel": "B2B" if site_id else "B2C",
+             "label": DIRECTOR_EVENT_LABELS[action], "happened_at": happened_at.astimezone(BISHKEK)}
+            for order_id, site_id, action, happened_at in rows]
 
 
 def export_orders(user, params):

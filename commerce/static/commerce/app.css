@@ -257,6 +257,11 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .office-metrics .office-metric-subtotal { color: var(--muted); font-size: .9rem; font-weight: 650; }
 .office-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-block-end: .8rem; }
 .office-section-heading h2 { margin: 0; }
+.director-event-list { margin: 0; padding: 0; list-style: none; }
+.director-event-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .7rem; }
+.director-event-list li + li { border-top: 1px solid var(--line); }
+.director-event-list small { display: block; overflow-wrap: anywhere; }
+.director-event-list time, .director-event-list small { color: var(--muted); font-size: .85rem; }
 .director-analytics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 1rem; }
 .director-analytics > .work-item { margin-block: .25rem; }
 .director-chart-key, .director-chart-dates { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
