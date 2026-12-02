@@ -189,6 +189,15 @@ class HomepageTests(TestCase):
         self.assertEqual(quote(browser, "AT14"), 2390)
 
 
+        self.assertEqual(self.client.post(office, {"id": page, "action": "withdraw", "version": 3,
+                                                   "reason": "Обновление материала"}).status_code, 302)
+        self.assertContains(self.client.get(office), f'value="{segment.pk}" selected')
+        response = self.client.post(f"/api/v1/content/{page}/publish", {"version": 4, "channels": ["web"]},
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["audience_segment_id"], str(segment.pk))
+        self.assertNotContains(guest.get("/", {"language": "ky"}), title)
+
     def test_publishers_can_reach_home_placements_from_system_settings(self):
         editor = get_user_model().objects.create_user("publisher-settings")
         editor.user_permissions.add(Permission.objects.get(codename="publish_contentpage"))
