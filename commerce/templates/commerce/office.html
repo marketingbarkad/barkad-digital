@@ -33,7 +33,7 @@
     <ul>
       {% for state, count in overview.states.items %}
       <li><span data-state="{{ state }}">{{ state }}</span> · {{ count }}
-        {% if overview.registry_url %}<a href="{% url 'sales_registry' %}?start={{ overview.period.start }}&amp;end={{ overview.period.end }}&amp;channel={{ overview.period.channel }}&amp;status={{ state|urlencode }}">Открыть в реестре</a>{% endif %}
+        {% if overview.registry_url or role == 'director' %}<a href="{% url 'sales_registry' %}?start={{ overview.period.start }}&amp;end={{ overview.period.end }}&amp;channel={{ overview.period.channel }}&amp;status={{ state|urlencode }}">Открыть в реестре</a>{% endif %}
       </li>
       {% empty %}<li>За период нет записей.</li>{% endfor %}
     </ul>
@@ -51,7 +51,13 @@
   {% if perms.commerce.operate_exchange %}<a href="{% url 'exchange_office' %}">Журнал обмена</a>{% endif %}
   {% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita or perms.commerce.manage_delivery_zones %}<a href="{% url 'settings_office' %}">Настройки системы</a>{% endif %}
   {% if perms.commerce.manage_marketing_plans %}<a href="{% url 'marketing_office' %}">Маркетинг</a>{% endif %}
-  {% if role == 'manager' %}
+  {% if role == 'director' %}
+  <a href="{% url 'sales_registry' %}?{{ export_query }}">Заказы за период</a>
+  <a href="{% url 'crm_office' %}">Клиенты и партнёры</a>
+  <a href="{% url 'picking_office' %}">Комплектация</a>
+  <a href="{% url 'finance_receivables' %}">Дебиторская задолженность</a>
+  <a href="{% url 'director_overview' section='integrations' %}">Состояние обмена с 1С</a>
+  {% elif role == 'manager' %}
   <a href="{% url 'partner_office' %}">Заявки партнёров</a> <a href="{% url 'support_office' %}">Претензии и отмены</a>
   <a href="{% url 'crm_office' %}">Клиенты и партнёры</a>
   {% elif role == 'warehouse' %}

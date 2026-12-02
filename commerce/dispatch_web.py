@@ -119,11 +119,13 @@ def picking(request):
         return redirect(reverse("picking_office") + ("?" + query if query else ""))
 
     def load_rows():
-        fulfillment.require_role(actor, "warehouse", "quality")
+        fulfillment.require_role(actor, "warehouse", "quality", "director")
         statuses = fulfillment.PICKING_LABELS
         if role == "quality":
             statuses = {"quality_pending": statuses["quality_pending"]}
             rows = Picking.objects.filter(status="quality_pending")
+        elif role == "director":
+            rows = Picking.objects.all()
         elif dispatcher:
             rows = Picking.objects.exclude(status="cancelled")
         else:
@@ -165,7 +167,8 @@ def picking(request):
         if dispatcher:
             employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
         return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
-                "employees": employees, "dispatcher": dispatcher, "priorities": Picking.Priority.choices,
+                "employees": employees, "dispatcher": dispatcher, "can_work": role == "warehouse",
+                "priorities": Picking.Priority.choices,
                 "packaging_checks": fulfillment.PACKAGING_CHECKS, "quality_checks": fulfillment.QUALITY_CHECKS}
 
     return register_page(request, template, load_rows, transient=("task",))

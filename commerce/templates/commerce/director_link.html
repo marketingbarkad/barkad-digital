@@ -1,0 +1,2 @@
+{% url 'director_overview' section=section as section_url %}
+<a href="{{ section_url }}"{% if request.path == section_url %} aria-current="page"{% endif %}>{{ label }}</a>

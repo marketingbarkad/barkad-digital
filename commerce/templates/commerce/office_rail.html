@@ -9,7 +9,7 @@
     {% if staff_role == 'manager' or staff_role == 'warehouse' or staff_role == 'logist' or staff_role == 'director' %}
       {% include 'commerce/office_link.html' with route='office' label='Главная панель' %}
     {% endif %}
-    {% if staff_role == 'manager' %}
+    {% if staff_role == 'manager' or staff_role == 'director' %}
     <div class="office-nav-group">
       <p>Продажи и клиенты</p>
       {% url 'sales_registry' as sales_registry_url %}
@@ -20,15 +20,24 @@
       <a href="{{ sales_registry_url }}?status=cancelled"{% if active == 'sales_registry' and status == 'cancelled' %} aria-current="page"{% endif %}>Отменённые заказы</a>
       {% endwith %}
       {% include 'commerce/office_link.html' with route='crm_office' label='Клиенты и партнёры' %}
+      {% if staff_role == 'manager' %}
       {% include 'commerce/office_link.html' with route='partner_office' label='Заявки партнёров' %}
       {% include 'commerce/office_link.html' with route='support_office' label='Претензии и отмены' %}
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if staff_role == 'director' %}
+    <div class="office-nav-group">
+      <p>Каталог и цены</p>
+      {% include 'commerce/director_link.html' with section='catalog' label='Каталог и продукция' %}
+      {% include 'commerce/director_link.html' with section='pricing' label='Цены и прайсы' %}
     </div>
     {% endif %}
     {% if staff_role == 'warehouse' or staff_role == 'quality' or staff_role == 'director' %}
     <div class="office-nav-group">
       <p>Склад и качество</p>
+      {% include 'commerce/office_link.html' with route='picking_office' label='Комплектация' %}
       {% if staff_role == 'warehouse' or staff_role == 'quality' %}
-        {% include 'commerce/office_link.html' with route='picking_office' label='Комплектация' %}
         {% include 'commerce/office_link.html' with route='return_office' label='Возвраты на склад' %}
       {% endif %}
       {% if staff_role == 'warehouse' %}
@@ -42,6 +51,7 @@
     {% if staff_role == 'logist' or staff_role == 'director' %}
     <div class="office-nav-group">
       <p>Логистика и доставка</p>
+      {% if staff_role == 'director' %}{% include 'commerce/director_link.html' with section='routes' label='Маршруты доставки' %}{% endif %}
       {% if staff_role == 'logist' %}
         {% include 'commerce/office_link.html' with route='delivery_plan_office' label='Маршруты' %}
         {% include 'commerce/office_link.html' with route='shipping_office' label='Готовые к отгрузке' %}
@@ -50,13 +60,20 @@
       {% include 'commerce/office_link.html' with route='delivery_control' label='Контроль доставок' %}
     </div>
     {% endif %}
-    {% if perms.commerce.view_accountsnapshot or perms.commerce.view_accountingdocument or perms.commerce.view_gopaypayment or perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}
+    {% if staff_role == 'director' or perms.commerce.view_accountsnapshot or perms.commerce.view_accountingdocument or perms.commerce.view_gopaypayment or perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}
     <div class="office-nav-group">
       <p>Финансы и документы</p>
-      {% if perms.commerce.view_accountsnapshot %}{% include 'commerce/office_link.html' with route='finance_receivables' label='Дебиторская задолженность' %}{% endif %}
-      {% if perms.commerce.view_accountingdocument %}{% include 'commerce/office_link.html' with route='finance_documents' child='finance_document' label='Финансовые документы' %}{% endif %}
+      {% if staff_role == 'director' or perms.commerce.view_accountsnapshot %}{% include 'commerce/office_link.html' with route='finance_receivables' label='Дебиторская задолженность' %}{% endif %}
+      {% if staff_role == 'director' or perms.commerce.view_accountingdocument %}{% include 'commerce/office_link.html' with route='finance_documents' child='finance_document' label='Финансовые документы' %}{% endif %}
       {% if perms.commerce.view_gopaypayment %}{% include 'commerce/office_link.html' with route='finance_verification' child='finance_payment_history' label='Проверка платежей' %}{% endif %}
       {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}{% include 'commerce/office_link.html' with route='refund_cases' label='Возвраты платежей' %}{% endif %}
+    </div>
+    {% endif %}
+    {% if staff_role == 'director' %}
+    <div class="office-nav-group">
+      <p>Маркетинг и контент</p>
+      {% include 'commerce/director_link.html' with section='marketing' label='Маркетинг и лояльность' %}
+      {% include 'commerce/director_link.html' with section='content' label='Контент сайта и приложения' %}
     </div>
     {% endif %}
     {% if perms.commerce.manage_marketing_plans or perms.commerce.manage_referrals or perms.commerce.manage_word_campaign or perms.commerce.confirm_word_purchase %}
@@ -85,6 +102,14 @@
       {% include 'commerce/office_link.html' with route='report_office' label='Отчёты по заказам' %}
       {% include 'commerce/office_link.html' with route='assortment_office' label='Ассортимент' %}
       {% include 'commerce/office_link.html' with route='b2b_purchases_office' label='Закупки B2B' %}
+    </div>
+    {% endif %}
+    {% if staff_role == 'director' %}
+    <div class="office-nav-group">
+      <p>Сотрудники и система</p>
+      {% include 'commerce/director_link.html' with section='staff' label='Сотрудники и доступы' %}
+      {% include 'commerce/director_link.html' with section='integrations' label='Интеграции' %}
+      {% include 'commerce/director_link.html' with section='settings' label='История настроек' %}
     </div>
     {% endif %}
     {% if perms.commerce.manage_staffprofile or perms.commerce.operate_exchange or perms.commerce.manage_publicsettings or perms.commerce.manage_nikita or perms.commerce.manage_delivery_zones or request.user.is_staff %}

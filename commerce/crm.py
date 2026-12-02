@@ -2,14 +2,18 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Q
 
+from .access import staff_role
 from .contracts import Problem, check_version, missing, natural, text_field
 from .fulfillment import require_role
 from .models import Company, Site
 
 
 def companies(actor):
-    require_role(actor, "manager")
-    return Company.objects.filter(Q(manager=actor) | Q(manager__isnull=True)).order_by("name", "pk")
+    require_role(actor, "manager", "director")
+    rows = Company.objects.order_by("name", "pk")
+    if staff_role(actor) == "director":
+        return rows
+    return rows.filter(Q(manager=actor) | Q(manager__isnull=True))
 
 
 def company_view(row):
@@ -42,6 +46,7 @@ def company_detail(actor, company_id):
 
 @transaction.atomic
 def note(actor, company_id, data):
+    require_role(actor, "manager")
     row = companies(actor).select_for_update().filter(pk=company_id).first()
     if row is None:
         raise missing()
@@ -51,6 +56,7 @@ def note(actor, company_id, data):
 
 @transaction.atomic
 def transfer(actor, company_id, data):
+    require_role(actor, "manager")
     row = companies(actor).select_for_update().filter(pk=company_id).first()
     if row is None:
         raise missing()
@@ -70,7 +76,7 @@ def transfer(actor, company_id, data):
 
 
 def customers(actor):
-    require_role(actor, "manager")
+    require_role(actor, "manager", "director")
     users = get_user_model()
     return users.objects.filter(staff_profile__isnull=True, is_staff=False).filter(
         Q(customer_profile__isnull=False) | Q(username__startswith="customer:") | Q(order__site__isnull=True, order__isnull=False)

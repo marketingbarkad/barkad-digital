@@ -2,12 +2,13 @@ from django.db.models import BigIntegerField, OuterRef, Subquery
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
+from .access import staff_role
 from .contracts import bad_input, forbidden, text_field
 from .models import AccountSnapshot, Site
 
 
 def sites(user, filters):
-    if not user.has_perm("commerce.view_accountsnapshot"):
+    if staff_role(user) != "director" and not user.has_perm("commerce.view_accountsnapshot"):
         raise forbidden()
 
     company = text_field(filters, "company", 180, required=False)

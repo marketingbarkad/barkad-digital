@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from commerce.models import Company, StaffProfile
+from commerce.models import Company, Order, Outbox, Picking, StaffProfile
 
 
 class DirectorOfficeTests(TestCase):
@@ -13,6 +13,11 @@ class DirectorOfficeTests(TestCase):
         self.manager = users.create_user('manager')
         StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
         self.company = Company.objects.create(name='Партнёр другого отдела', manager=self.manager)
+        buyer = users.create_user('buyer')
+        self.order = Order.objects.create(user=buyer, address='Учебный адрес', total_minor=18000,
+                                          idempotency_key='director-view')
+        Outbox.objects.create(order=self.order, payload={'internal': 'private-order-payload'})
+        Picking.objects.create(order=self.order)
 
     def test_login_and_navigation_cover_business_and_technical_oversight(self):
         response = self.client.post(reverse('office_login'), {
@@ -32,6 +37,17 @@ class DirectorOfficeTests(TestCase):
                 self.assertIn(f'href="{url}"', nav)
                 self.assertEqual(self.client.get(url).status_code, 200)
         self.assertNotIn('href="/admin/"', nav)
+        self.assertContains(response, 'Открыть в реестре')
+        detail = reverse('sales_order', args=[self.order.pk])
+        self.assertContains(self.client.get(reverse('sales_registry')), detail)
+        response = self.client.get(detail)
+        self.assertContains(response, 'Учебный адрес')
+        self.assertFalse(response.context['record']['can_correct'])
+        self.assertEqual(self.client.post(detail, {'version': self.order.version}).status_code, 403)
+        picking = self.client.get(reverse('picking_office'), {'task': self.order.pk})
+        self.assertContains(picking, str(self.order.pk))
+        self.assertNotContains(picking, 'Начать сборку')
+        self.assertNotContains(picking, 'Назначить сборку')
 
     def test_company_is_visible_and_operational_changes_are_denied(self):
         self.client.force_login(self.director)
@@ -47,8 +63,32 @@ class DirectorOfficeTests(TestCase):
     def test_oversight_is_read_only_and_limited_to_active_directors(self):
         url = '/office/oversight/integrations/'
         self.client.force_login(self.director)
-        self.assertEqual(self.client.get(url).status_code, 200)
+        result = self.client.get(url)
+        self.assertContains(result, str(self.order.pk))
+        self.assertContains(result, 'Ожидает отправки')
+        self.assertNotContains(result, 'private-order-payload')
         self.assertEqual(self.client.post(url, {'action': 'retry'}).status_code, 405)
         self.assertEqual(self.client.get('/office/oversight/unknown/').status_code, 404)
         self.client.force_login(self.manager)
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_invite_and_activate_separate_director_account_from_back_office(self):
+        admin = get_user_model().objects.create_superuser('technical-admin')
+        self.client.force_login(admin)
+        response = self.client.post(reverse('staff_office'), {
+            'action': 'invite', 'username': 'demo-director', 'role': 'director',
+            'name': 'Учебный руководитель', 'reason': 'Приёмка Back Office',
+        })
+        self.assertEqual(response.status_code, 200)
+        code = response.context['invitation']['activation_code']
+        password = 'isolated-invitation-Password42'
+        self.client.logout()
+        activation = self.client.post(reverse('staff_activation'), {'code': code, 'password': password})
+        self.assertEqual(activation.status_code, 200)
+        account = get_user_model().objects.get(username='demo-director')
+        self.assertTrue(account.is_active)
+        self.assertFalse(account.is_superuser)
+        self.assertEqual(account.staff_profile.role, StaffProfile.Role.DIRECTOR)
+        self.assertRedirects(self.client.post(reverse('office_login'), {
+            'username': account.username, 'password': password,
+        }), reverse('office'))

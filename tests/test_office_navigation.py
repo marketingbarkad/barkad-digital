@@ -35,7 +35,7 @@ class OfficeNavigationTests(TestCase):
     def test_existing_operations_are_discoverable_by_role(self):
         for role, landing, visible, hidden in (
             ("manager", "office", ("crm_office", "report_office", "assortment_office"), ("return_office", "delivery_plan_office")),
-            ("director", "office", ("report_office", "stock_office"), ("crm_office", "picking_office")),
+            ("director", "office", ("report_office", "stock_office", "crm_office", "picking_office"), ("staff_office", "settings_office")),
             ("warehouse", "office", ("return_office", "picking_office", "stock_office"), ("report_office", "finance_documents")),
             ("quality", "picking_office", ("return_office",), ("shipping_office", "stock_office")),
             ("logist", "office", ("delivery_plan_office", "delivery_control", "shipping_office"), ("return_office", "report_office")),

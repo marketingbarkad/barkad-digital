@@ -21,6 +21,7 @@
     <h3>Внутренние заметки</h3>
     <ul>{% for note in selected.notes %}<li>{{ note.author }} · {{ note.text }}</li>
     {% empty %}<li>Записей пока нет.</li>{% endfor %}</ul>
+    {% if can_edit %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="company" value="{{ selected.id }}">
       <label>Заметка <textarea name="text" rows="3" maxlength="1000" required></textarea></label>
@@ -35,6 +36,7 @@
       <label>Основание <input name="reason" maxlength="400" required></label>
       <button name="action" value="transfer">Назначить менеджера</button>
     </form>
+    {% endif %}
     <ol>{% for row in selected.transfers %}<li>{{ row.from|default:"Без ответственного" }} → {{ row.to }} · {{ row.reason }}</li>{% endfor %}</ol>
   </section>
   {% endif %}

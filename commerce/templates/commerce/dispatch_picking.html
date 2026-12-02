@@ -80,7 +80,8 @@
         <label>Заключение <input name="reason" maxlength="400" required></label>
         <button name="action" value="inspect">Сохранить</button>
       </form>
-      {% elif row.status == 'pending' or row.status == 'working' or row.status == 'discrepancy' %}
+      {% elif can_work %}
+      {% if row.status == 'pending' or row.status == 'working' or row.status == 'discrepancy' %}
       <form method="post">
         {% csrf_token %}<input type="hidden" name="id" value="{{ row.order_id }}"><input type="hidden" name="version" value="{{ row.version }}">
         {% if row.status == 'pending' %}
@@ -119,6 +120,7 @@
           <button name="action" value="reopen">Открыть пересборку</button>
         {% endif %}
       </form>
+      {% endif %}
       {% endif %}
     </section>
     {% endwith %}{% endif %}

@@ -1,10 +1,11 @@
 from . import partner_finance
+from .access import staff_role
 from .contracts import bad_input, forbidden, missing, text_field
 from .models import AccountingDocumentRevision
 
 
 def require_document_access(user):
-    if not user.has_perm("commerce.view_accountingdocument"):
+    if staff_role(user) != "director" and not user.has_perm("commerce.view_accountingdocument"):
         raise forbidden()
 
 

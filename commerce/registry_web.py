@@ -22,7 +22,6 @@ from .api import listing, paging
 from .contracts import Problem, bad_input, identity
 from .fulfillment import require_role
 from .models import Claim, DeliveryPlan, Order, PublicSettings, WarehouseReturn
-from .sales import visible_orders
 
 
 def status_metrics(query, rows, statuses):
@@ -86,7 +85,7 @@ def finance_document(request, document_id):
     def load_rows():
         current, history = office_documents.history(request.user, document_id)
         return listing(request, history, partner_finance.document_metadata) | {
-            "document": current, "can_open_order": staff_role(request.user) == "manager",
+            "document": current, "can_open_order": staff_role(request.user) in {"manager", "director"},
         }
 
     return register_page(request, "commerce/finance_document.html", load_rows)
@@ -247,13 +246,13 @@ def order_return_results(user, order_id):
 @require_http_methods(["GET"])
 def sales_registry(request):
     def load_rows():
-        require_role(request.user, "manager")
+        require_role(request.user, "manager", "director")
         period = reporting.Period.read(request.GET)
         status = reporting.order_status(request.GET)
         query = request.GET.get("q", "").strip()
         if len(query) > 100:
             raise bad_input("q")
-        orders = reporting.registry_filter(visible_orders(request.user), period.params() | {"status": status})
+        orders = reporting.registry_filter(Order.objects.all(), period.params() | {"status": status})
         if query:
             orders = orders.filter(Q(pk__icontains=query) | Q(site__company__name__icontains=query))
         orders = orders.select_related("site__company").order_by("-created_at", "-pk")
@@ -273,6 +272,7 @@ def sales_registry(request):
 def sales_order(request, order_id):
     try:
         if request.method == "POST":
+            require_role(request.user, "manager")
             data = request.POST.dict()
             data.pop("csrfmiddlewaretoken", None)
             try:
@@ -467,7 +467,7 @@ def clients(request):
             customers = customers.filter(Q(customer_profile__name__icontains=query) | Q(username__icontains=query))
         companies = list(rows[:60])
         individuals = [crm.customer_view(row) for row in customers[:60]]
-        if selected:
+        if selected and staff_role(request.user) == "manager":
             managers = get_user_model().objects.filter(
                 is_active=True, staff_profile__role="manager",
             ).order_by("username")
@@ -475,7 +475,7 @@ def clients(request):
         error, status = str(problem), problem.status
     return render(request, "commerce/crm.html", {
         "error": error, "selected": selected, "companies": companies, "individuals": individuals,
-        "query": query, "managers": managers,
+        "query": query, "managers": managers, "can_edit": staff_role(request.user) == "manager",
     }, status=status)
 
 

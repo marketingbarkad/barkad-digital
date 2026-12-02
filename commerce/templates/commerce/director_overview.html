@@ -1,0 +1,25 @@
+{% extends "commerce/base.html" %}
+{% block title %}{{ title }} · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>{{ title }}</h1>
+  <section class="work-item" aria-label="{{ title }}">
+    {% if rows %}
+    <div class="table-wrap" role="region" aria-label="{{ title }}" tabindex="0">
+      <table>
+        <thead><tr>{% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% else %}<p>Пока здесь нет записей.</p>{% endif %}
+    {% if page.paginator.num_pages > 1 %}
+    <nav aria-label="Страницы списка">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+      <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Далее</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

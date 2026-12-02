@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import transaction
 
 from . import delivery_zones, pricing, sales
+from .access import staff_role
 from .contracts import bad_input, check_version, missing, text_field
 from .fulfillment import conflict, require_role
 from .models import Claim, Order, OrderLine, Outbox
@@ -25,9 +26,9 @@ def may_change_lines(order):
             and (not order.site_id or (order.site.active and order.site.company.active)))
 
 
-def view(order, event):
+def view(order, event, *, can_edit=True):
     history = order.corrections.select_related("actor").order_by("-version")[:60]
-    allowed = may_correct(order, event)
+    allowed = can_edit and may_correct(order, event)
     return {
         **order_view(order),
         "comment": order.comment,
@@ -38,12 +39,12 @@ def view(order, event):
 
 
 def details(user, order_id):
-    require_role(user, "manager")
+    require_role(user, "manager", "director")
     order = Order.objects.filter(pk=order_id).first()
     if order is None:
         raise missing()
     event = Outbox.objects.filter(order=order).first()
-    return view(order, event)
+    return view(order, event, can_edit=staff_role(user) == "manager")
 
 
 @transaction.atomic
