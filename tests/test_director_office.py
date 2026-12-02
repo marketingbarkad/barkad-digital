@@ -6,7 +6,7 @@ from django.db import OperationalError, connection
 from django.test import TestCase
 from django.urls import reverse
 
-from commerce.models import Company, Delivery, DeliveryPlan, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
+from commerce.models import Audit, Company, Delivery, DeliveryPlan, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
 
 
 class DirectorOfficeTests(TestCase):
@@ -310,3 +310,68 @@ class DirectorDeliveryTodayTests(TestCase):
             page = self.client.get(reverse('office'))
         self.assertContains(page, 'Последние заказы')
         self.assertContains(page, 'Данные о доставках временно недоступны.')
+
+
+class DirectorEventsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.director = users.create_user('events-director')
+        StaffProfile.objects.create(user=cls.director, role='director')
+        cls.manager = users.create_user('events-manager')
+        StaffProfile.objects.create(user=cls.manager, role='manager')
+        buyer = users.create_user('events-buyer')
+        site = Site.objects.create(company=Company.objects.create(name='Events partner'), name='Shop')
+        cls.retail = Order.objects.create(user=buyer, idempotency_key='event-retail', total_minor=15000)
+        cls.wholesale = Order.objects.create(user=buyer, idempotency_key='event-wholesale',
+                                             total_minor=35000, site=site)
+
+    def event(self, order, action, minute):
+        row = Audit.objects.create(order=order, action=action, current='recorded', reason='private-audit-payload')
+        Audit.objects.filter(pk=row.pk).update(happened_at=datetime(2026, 12, 1, 18, minute, tzinfo=timezone.utc))
+
+    def test_events_use_audit_time_show_both_channels_and_open_the_order(self):
+        self.event(self.wholesale, 'accept', 1)
+        self.event(self.retail, 'delivery_fail', 5)
+        self.event(self.retail, 'gopay_test_paid', 5)
+        self.event(self.retail, 'order_fail', 6)
+        self.client.force_login(self.director)
+        page = self.client.get(reverse('office'), {'start': '2026-11-01', 'end': '2026-11-02', 'status': 'cancelled'})
+        self.assertContains(page, 'Уведомления и события')
+        self.assertContains(page, '02.12.2026 00:05')
+        self.assertNotContains(page, 'private-audit-payload')
+        events = page.context['director_events']
+        self.assertEqual([event['label'] for event in events], [
+            'Тестовая оплата подтверждена', 'Не удалось доставить заказ', 'Новый заказ',
+        ])
+        self.assertEqual([event['channel'] for event in events], ['B2C', 'B2C', 'B2B'])
+        order_url = reverse('sales_order', args=[self.wholesale.pk])
+        self.assertContains(page, f'href="{order_url}"')
+        self.assertEqual(self.client.get(order_url).status_code, 200)
+
+    def test_channel_applies_before_limit_and_panel_is_director_only(self):
+        self.event(self.wholesale, 'accept', 1)
+        for minute in range(2, 11):
+            self.event(self.retail, 'delivery_retry', minute)
+        self.client.force_login(self.director)
+        url = reverse('office')
+        self.assertEqual(len(self.client.get(url).context['director_events']), 6)
+        filtered = self.client.get(url, {'channel': 'b2b'})
+        self.assertEqual([event['order_id'] for event in filtered.context['director_events']], [self.wholesale.pk])
+        Audit.objects.filter(order=self.wholesale).delete()
+        self.assertContains(self.client.get(url, {'channel': 'b2b'}), 'Пока нет событий по заказам.')
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(url), 'Уведомления и события')
+
+    def test_audit_read_failure_leaves_other_panels_available(self):
+        def fail_audit_read(execute, sql, params, many, context):
+            if sql.startswith('SELECT') and 'FROM "commerce_audit"' in sql:
+                raise OperationalError('Audit source unavailable')
+            return execute(sql, params, many, context)
+
+        self.client.force_login(self.director)
+        with self.assertLogs('commerce.reporting', level='ERROR'), connection.execute_wrapper(fail_audit_read):
+            page = self.client.get(reverse('office'))
+        self.assertContains(page, 'События временно недоступны.')
+        self.assertContains(page, 'Последние заказы')
+        self.assertContains(page, 'Доставка сегодня')
