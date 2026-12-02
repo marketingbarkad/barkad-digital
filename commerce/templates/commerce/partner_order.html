@@ -19,6 +19,17 @@
     <p>{% retail 'Запрос на отмену' %} · {% if details.cancellation_status == 'pending_review' %}{% retail 'На рассмотрении' %}{% elif details.cancellation_status == 'external_pending' %}{% retail 'Ожидает учётной сверки' %}{% elif details.cancellation_status == 'cancelled' %}{% retail 'Отмена подтверждена' %}{% else %}{% retail 'Отклонён' %}{% endif %}</p>
     {% endif %}
   </section>
+  {% if retail and details.bonus_payment %}
+  <section class="work-item" aria-labelledby="order-bonus-payment">
+    <h2 id="order-bonus-payment">{% retail 'Оплата бонусами' %}</h2>
+    <dl>
+      <dt>{% retail 'Списано бонусов' %}</dt><dd>{{ details.bonus_payment.spent_minor|som }}</dd>
+      {% if details.bonus_payment.restored_minor %}
+      <dt>{% retail 'Возвращено бонусов' %}</dt><dd>{{ details.bonus_payment.restored_minor|som }}</dd>
+      {% endif %}
+    </dl>
+  </section>
+  {% endif %}
   {% if details.payment_method == 'gopay' %}
   <section class="work-item">
     <h2>{% retail 'GoPay · тестовая оплата' %}</h2>

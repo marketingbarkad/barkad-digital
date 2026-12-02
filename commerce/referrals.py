@@ -145,6 +145,14 @@ def wallet_for_spend(user, site, requested, total_minor, *, lock=False):
     return wallet
 
 
+def order_payment(order):
+    amounts = dict(order.bonus_entries.filter(wallet__user_id=order.user_id, kind__in=("spend", "restore"))
+                   .values_list("kind", "delta_minor"))
+    if "spend" not in amounts:
+        return None
+    return {"spent_minor": -amounts["spend"], "restored_minor": amounts.get("restore", 0)}
+
+
 def restore(order):
     spent = BonusLedgerEntry.objects.filter(order=order, kind="spend").first()
     if spent is None or order.bonus_entries.filter(kind="restore").exists():

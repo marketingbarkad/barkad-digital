@@ -47,6 +47,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             }
             final order = snapshot.data!;
             final tracking = order['tracking'] as Json?;
+            final bonusPayment = order['bonus_payment'] as Json?;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -54,6 +55,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 Text(order['address'] as String),
                 Text(context.tr(
                     'Сумма: {0}', [formatSom(order['total_minor'] as int)])),
+                if (bonusPayment != null) ...[
+                  Text(context.tr('Списано бонусов: {0}',
+                      [formatSom(bonusPayment['spent_minor'] as int)])),
+                  if ((bonusPayment['restored_minor'] as int) > 0)
+                    Text(context.tr('Возвращено бонусов: {0}',
+                        [formatSom(bonusPayment['restored_minor'] as int)])),
+                ],
                 if (tracking != null) ...trackingWidgets(context, tracking),
                 for (final line in (order['lines'] as List).cast<Json>())
                   ListTile(
