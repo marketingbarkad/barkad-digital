@@ -12,7 +12,16 @@
   <p role="alert">{{ source_error }}</p>
   {% else %}
   {% if overview.source == 'digital_orders' %}
-    {% include "commerce/order_kpi.html" %}
+    {% include "commerce/order_kpi.html" with director_dashboard=role %}
+    {% if role == 'director' %}
+    <section class="work-item" aria-labelledby="director-recent-orders">
+      <div class="office-section-heading">
+        <h2 id="director-recent-orders">Последние заказы</h2>
+        <a href="{% url 'sales_registry' %}?{{ export_query }}">Открыть реестр заказов</a>
+      </div>
+      {% include "commerce/sales_order_table.html" with items=overview.recent_orders table_label="Последние заказы по выбранным фильтрам" %}
+    </section>
+    {% endif %}
   {% else %}
   <section aria-label="Показатели">
     <dl class="office-metrics">
@@ -31,9 +40,9 @@
       <a href="{% url 'report_office' %}?{{ export_query }}">Отчёты по заказам</a></div>
     {% endif %}
     <ul>
-      {% for state, count in overview.states.items %}
-      <li><span data-state="{{ state }}">{{ state }}</span> · {{ count }}
-        {% if overview.registry_url or role == 'director' %}<a href="{% url 'sales_registry' %}?start={{ overview.period.start }}&amp;end={{ overview.period.end }}&amp;channel={{ overview.period.channel }}&amp;status={{ state|urlencode }}">Открыть в реестре</a>{% endif %}
+      {% for state in states %}
+      <li><span data-state="{{ state.code }}">{{ state.label }}</span> · {{ state.count }}
+        {% if overview.registry_url or role == 'director' %}<a href="{% url 'sales_registry' %}?start={{ overview.period.start }}&amp;end={{ overview.period.end }}&amp;channel={{ overview.period.channel }}&amp;status={{ state.code|urlencode }}">Открыть в реестре</a>{% endif %}
       </li>
       {% empty %}<li>За период нет записей.</li>{% endfor %}
     </ul>
@@ -89,4 +98,4 @@
   <p id="office-status" role="status" aria-live="polite"></p>
 </main>
 {% endblock %}
-{% block scripts %}{% if not source_error %}<script type="module" src="{% static 'commerce/office.js' %}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if not source_error and role != 'director' %}<script type="module" src="{% static 'commerce/office.js' %}"></script>{% endif %}{% endblock %}

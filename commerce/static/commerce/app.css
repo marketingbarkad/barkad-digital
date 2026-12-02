@@ -254,6 +254,9 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .office-metrics dt { color: var(--muted); font-weight: 640; }
 .office-metrics dd { color: var(--red-strong); font-size: clamp(1.65rem, 3vw, 2.15rem); font-weight: 770; font-variant-numeric: tabular-nums; margin: 0; }
 .office-metrics small { font-size: .9rem; }
+.office-metrics .office-metric-subtotal { color: var(--muted); font-size: .9rem; font-weight: 650; }
+.office-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-block-end: .8rem; }
+.office-section-heading h2 { margin: 0; }
 .office-export { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem; }
 @media (max-width: 52rem) {
   .office-surface { display: block; }

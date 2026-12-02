@@ -167,7 +167,7 @@ def office(request):
         return redirect(landing)
     source_error = ""
     try:
-        overview = reporting.dashboard(request.user, request.GET)
+        overview = reporting.dashboard(request.user, request.GET, include_recent=True)
     except Problem as problem:
         if problem.code != "report_source_unavailable":
             return HttpResponseBadRequest(str(problem))
@@ -178,8 +178,12 @@ def office(request):
         assignees = get_user_model().objects.filter(
             is_active=True, staff_profile__role__in=["courier", "expediter"],
         ).order_by("username")
+    states = [
+        {"code": code, "label": reporting.STATUS_LABELS.get(code, code), "count": count}
+        for code, count in overview.get("states", {}).items()
+    ]
     return render(request, "commerce/office.html", {
-        "role": role, "assignees": assignees, "overview": overview,
+        "states": states, "role": role, "assignees": assignees, "overview": overview,
         "export_query": overview.get("export_query", ""), "source_error": source_error,
         "order_states": reporting.STATUS_LABELS if role in {"manager", "director"} else {},
     }, status=503 if source_error else 200)

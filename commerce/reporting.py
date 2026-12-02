@@ -8,7 +8,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.db import InterfaceError, OperationalError
-from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
+from django.db.models import BigIntegerField, Case, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import Cast, Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
@@ -108,7 +108,7 @@ def report_source(source):
                       source=source) from None
 
 
-def dashboard(user, params):
+def dashboard(user, params, *, include_recent=False):
     require_role(user, *REPORT_ROLES)
     role = staff_role(user)
     period = Period.read(params)
@@ -120,12 +120,26 @@ def dashboard(user, params):
             filters["status"] = status
         rows = registry_filter(office_orders(user), filters)
         source = "digital_orders"
+        breakdown = rows.order_by().values("status")
+        if role == "director":
+            breakdown = breakdown.annotate(channel=Case(
+                When(site__isnull=True, then=Value("b2c")), default=Value("b2b"),
+            )).values("status", "channel")
         with report_source(source):
-            grouped = list(rows.order_by().values("status").annotate(
-                orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0),
-            ))
-        states = {row["status"]: row["orders"] for row in grouped}
+            grouped = list(breakdown.annotate(orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0)))
+            if include_recent and role == "director":
+                recent = rows.select_related("site__company").order_by("-created_at", "-pk")[:5]
+                result["recent_orders"] = [{"order": row, "status": STATUS_LABELS.get(row.status, row.status)}
+                                           for row in recent]
+        states = {}
+        for row in grouped:
+            states[row["status"]] = states.get(row["status"], 0) + row["orders"]
         metrics = {key: sum(row[key] for row in grouped) for key in ORDER_KPI}
+        if role == "director":
+            result["channels"] = {
+                channel: {key: sum(row[key] for row in grouped if row["channel"] == channel) for key in ORDER_KPI}
+                for channel in ("b2c", "b2b") if period.channel in ("all", channel)
+            }
         result.update(kpi=ORDER_KPI, order_status=status, accounting_revenue_minor=None, export_query=urlencode(filters))
         if role == "manager":
             result["registry_url"] = "/api/v1/orders?" + result["export_query"]

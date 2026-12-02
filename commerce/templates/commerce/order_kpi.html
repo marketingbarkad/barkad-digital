@@ -1,8 +1,17 @@
-{% load l10n %}
+{% load l10n retail_text %}
 <section aria-label="Показатели по заказам">
   <dl class="office-metrics">
     <div><dt>{{ overview.kpi.orders.label }}</dt><dd>{{ overview.metrics.orders }}</dd></div>
-    <div><dt>{{ overview.kpi.ordered_total_minor.label }}</dt><dd data-minor="{{ overview.metrics.ordered_total_minor|unlocalize }}">{{ overview.metrics.ordered_total_minor }} <small>{{ overview.kpi.ordered_total_minor.unit }}</small></dd></div>
+    <div><dt>{{ overview.kpi.ordered_total_minor.label }}</dt><dd data-minor="{{ overview.metrics.ordered_total_minor|unlocalize }}">{% if director_dashboard == 'director' %}{{ overview.metrics.ordered_total_minor|som }}{% else %}{{ overview.metrics.ordered_total_minor }} <small>{{ overview.kpi.ordered_total_minor.unit }}</small>{% endif %}</dd></div>
+    {% if director_dashboard == 'director' and overview.period.channel == 'all' %}
+      {% for channel, totals in overview.channels.items %}
+      <div data-channel="{{ channel }}">
+        <dt>Заказы {{ channel|upper }}</dt>
+        <dd>{{ totals.orders }}</dd>
+        <dd class="office-metric-subtotal">{{ totals.ordered_total_minor|som }}</dd>
+      </div>
+      {% endfor %}
+    {% endif %}
   </dl>
   <p>Учётная выручка недоступна.</p>
   <details class="work-item">
