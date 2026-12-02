@@ -1,0 +1,62 @@
+{% load retail_text %}
+<div class="director-analytics">
+  <section class="work-item" aria-labelledby="director-order-trend">
+    <div class="office-section-heading"><h2 id="director-order-trend">Динамика заказов по дням</h2></div>
+    {% if overview.daily_peak_minor %}
+    <div class="director-chart-key" aria-hidden="true">
+      {% for channel in overview.channels %}<span data-series="{{ channel }}">{{ channel|upper }}</span>{% endfor %}
+    </div>
+    <div aria-hidden="true">
+      <p class="director-chart-scale">До {{ overview.daily_peak_minor|som }}</p>
+      <div class="director-chart"{% if overview.daily_orders|length > 31 %} data-dense{% endif %}>
+        {% for point in overview.daily_orders %}
+        <div class="director-chart-day">
+          {% if 'b2c' in overview.channels %}<span data-series="b2c" style="--bar-height:{{ point.b2c.height_percent }}%"></span>{% endif %}
+          {% if 'b2b' in overview.channels %}<span data-series="b2b" style="--bar-height:{{ point.b2b.height_percent }}%"></span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="director-chart-dates">
+        <span>{{ overview.daily_orders.0.day|date:'d.m.Y' }}</span>
+        {% if overview.daily_orders|length > 1 %}<span>{{ overview.daily_orders.last.day|date:'d.m.Y' }}</span>{% endif %}
+      </div>
+    </div>
+    {% else %}<p>Сумма заказов за выбранный период — 0 сом.</p>{% endif %}
+    <details class="director-chart-values">
+      <summary>Точные значения по дням</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Количество и сумма заказов по дням">
+        <table>
+          <thead><tr>
+            <th scope="col">Дата</th>
+            {% for channel in overview.channels %}<th scope="col">Заказы {{ channel|upper }}</th><th scope="col">Сумма {{ channel|upper }}</th>{% endfor %}
+          </tr></thead>
+          <tbody>{% for point in overview.daily_orders %}
+            <tr>
+              <th scope="row"><time datetime="{{ point.day|date:'Y-m-d' }}">{{ point.day|date:'d.m.Y' }}</time></th>
+              {% if 'b2c' in overview.channels %}<td>{{ point.b2c.orders }}</td><td>{{ point.b2c.ordered_total_minor|som }}</td>{% endif %}
+              {% if 'b2b' in overview.channels %}<td>{{ point.b2b.orders }}</td><td>{{ point.b2b.ordered_total_minor|som }}</td>{% endif %}
+            </tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+  <section class="work-item" aria-labelledby="director-top-products">
+    <div class="office-section-heading">
+      <h2 id="director-top-products">Топ товаров за период</h2>
+      <a href="{% url 'assortment_office' %}?{{ overview.assortment_query }}">Отчёт по ассортименту</a>
+    </div>
+    {% if overview.top_products %}
+    <p>По стоимости позиций до скидок и доставки.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Товары по стоимости позиций">
+      <table>
+        <thead><tr><th scope="col">Товар</th><th scope="col">Количество</th><th scope="col">Стоимость</th></tr></thead>
+        <tbody>{% for item in overview.top_products %}
+          <tr><th scope="row">{{ item.name }}<br><small>{{ item.sku }}</small></th>
+            <td>{{ item.quantity }} {{ item.unit }}</td><td>{{ item.line_value_minor|som }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    {% else %}<p>За выбранный период позиций нет.</p>{% endif %}
+  </section>
+</div>

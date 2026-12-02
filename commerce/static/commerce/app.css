@@ -257,6 +257,21 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .office-metrics .office-metric-subtotal { color: var(--muted); font-size: .9rem; font-weight: 650; }
 .office-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-block-end: .8rem; }
 .office-section-heading h2 { margin: 0; }
+.director-analytics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 1rem; }
+.director-analytics > .work-item { margin-block: .25rem; }
+.director-chart-key, .director-chart-dates { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.director-chart-dates { justify-content: space-between; color: var(--muted); font-size: .875rem; }
+.director-chart-scale { color: var(--muted); font-size: .875rem; margin-block: .55rem .25rem; }
+.director-chart-key span::before { content: ''; display: inline-block; width: .75em; height: .75em; margin-inline-end: .35em; background: var(--red-strong); border-radius: 2px; }
+.director-chart-key [data-series="b2b"]::before, .director-chart [data-series="b2b"] { background: #ad516a; }
+.director-chart { height: 9rem; display: flex; gap: 1px; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%); }
+.director-chart-day { display: flex; flex: 1; min-width: 0; align-items: end; justify-content: center; gap: 1px; }
+.director-chart[data-dense], .director-chart[data-dense] .director-chart-day { gap: 0; }
+.director-chart-day span { flex: 1; max-width: 1.5rem; height: var(--bar-height); background: var(--red-strong); }
+.director-chart-values { margin-block-start: .8rem; }
+.director-chart-values summary { cursor: pointer; color: var(--red-strong); }
+.director-analytics table :is(th, td) { padding: .5rem; }
+.director-analytics table td:last-child { white-space: nowrap; }
 .office-export { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem; }
 @media (max-width: 52rem) {
   .office-surface { display: block; }

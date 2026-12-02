@@ -14,6 +14,7 @@
   {% if overview.source == 'digital_orders' %}
     {% include "commerce/order_kpi.html" with director_dashboard=role %}
     {% if role == 'director' %}
+    {% include "commerce/director_order_analytics.html" %}
     <section class="work-item" aria-labelledby="director-recent-orders">
       <div class="office-section-heading">
         <h2 id="director-recent-orders">Последние заказы</h2>

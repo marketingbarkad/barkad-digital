@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import InterfaceError, OperationalError
 from django.db.models import BigIntegerField, Case, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value, When
-from django.db.models.functions import Cast, Coalesce
+from django.db.models.functions import Cast, Coalesce, TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
 
@@ -108,7 +108,31 @@ def report_source(source):
                       source=source) from None
 
 
-def dashboard(user, params, *, include_recent=False):
+def daily_order_series(rows, period):
+    retail = Q(site__isnull=True)
+    grouped = rows.order_by().annotate(day=TruncDate("created_at", tzinfo=BISHKEK)).values("day").annotate(
+        b2c_orders=Count("pk", filter=retail), b2b_orders=Count("pk", filter=~retail),
+        b2c_minor=Sum("total_minor", filter=retail, default=0),
+        b2b_minor=Sum("total_minor", filter=~retail, default=0),
+    )
+    by_day = {row["day"]: row for row in grouped}
+    peak = max((max(row["b2c_minor"], row["b2b_minor"]) for row in by_day.values()), default=0)
+    series = []
+    for offset in range((period.end - period.start).days + 1):
+        day = period.start + timedelta(days=offset)
+        totals = by_day.get(day, {})
+        point = {"day": day}
+        for channel in ("b2c", "b2b"):
+            amount = totals.get(f"{channel}_minor", 0)
+            point[channel] = {
+                "orders": totals.get(f"{channel}_orders", 0), "ordered_total_minor": amount,
+                "height_percent": (100 * amount + peak - 1) // peak if peak else 0,
+            }
+        series.append(point)
+    return series, peak
+
+
+def dashboard(user, params, *, include_director_details=False):
     require_role(user, *REPORT_ROLES)
     role = staff_role(user)
     period = Period.read(params)
@@ -127,10 +151,14 @@ def dashboard(user, params, *, include_recent=False):
             )).values("status", "channel")
         with report_source(source):
             grouped = list(breakdown.annotate(orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0)))
-            if include_recent and role == "director":
+            if include_director_details and role == "director":
                 recent = rows.select_related("site__company").order_by("-created_at", "-pk")[:5]
                 result["recent_orders"] = [{"order": row, "status": STATUS_LABELS.get(row.status, row.status)}
                                            for row in recent]
+                result["daily_orders"], result["daily_peak_minor"] = daily_order_series(rows, period)
+                lines = OrderLine.objects.filter(order__in=rows)
+                result["top_products"] = list(rank_order_lines(lines, "value")[:5])
+                result["assortment_query"] = urlencode(filters | {"status": status or "all", "ranking": "value"})
         states = {}
         for row in grouped:
             states[row["status"]] = states.get(row["status"], 0) + row["orders"]
@@ -377,13 +405,16 @@ def assortment(user, params):
         rows = rows.filter(order__status=status)
     if category:
         rows = rows.filter(product__category__iexact=category)
+    return {"source": "digital_order_lines", "time_zone": str(BISHKEK), "period": period.params(),
+            "status": status, "ranking": ranking, "category": category, "currency": "KGS"}, rank_order_lines(rows, ranking)
+
+
+def rank_order_lines(rows, ranking):
     sort = {"quantity": "-quantity", "value": "-line_value_minor", "orders": "-orders"}[ranking]
     line_value = Cast("unit_price_minor", BigIntegerField()) * F("quantity")
-    rows = rows.values("sku", "name", "unit", category=F("product__category")).annotate(
+    return rows.values("sku", "name", "unit", category=F("product__category")).annotate(
         orders=Count("order_id", distinct=True), line_value_minor=Sum(line_value), quantity=Sum("quantity"),
     ).order_by(sort, "sku", "name", "unit", "category")
-    return {"source": "digital_order_lines", "time_zone": str(BISHKEK), "period": period.params(),
-            "status": status, "ranking": ranking, "category": category, "currency": "KGS"}, rows
 
 
 def csv_text(value):

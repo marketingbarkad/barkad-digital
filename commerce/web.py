@@ -167,7 +167,7 @@ def office(request):
         return redirect(landing)
     source_error = ""
     try:
-        overview = reporting.dashboard(request.user, request.GET, include_recent=True)
+        overview = reporting.dashboard(request.user, request.GET, include_director_details=True)
     except Problem as problem:
         if problem.code != "report_source_unavailable":
             return HttpResponseBadRequest(str(problem))
