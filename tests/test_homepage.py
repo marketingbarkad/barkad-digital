@@ -1,11 +1,13 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.test import TestCase
+from django.test import Client, TestCase
+from django.utils import timezone as clock
 
-from commerce.models import ContentImage, Product
+from commerce.access import new_session
+from commerce.models import AudienceSegment, ContentImage, CustomerProfile, MarketingConsent, Product, PromoCode
 
 
 class HomepageTests(TestCase):
@@ -110,6 +112,81 @@ class HomepageTests(TestCase):
         kyrgyz = self.client.get("/", {"language": "ky"})
         self.assertContains(kyrgyz, "Манты жумалыгы")
         self.assertContains(kyrgyz, 'name="language" value="ky"')
+
+
+    def test_targeted_banner_respects_audience_language_channel_and_leaves_discounts_to_pricing(self):
+        users = get_user_model().objects
+        buyer = users.create_user("customer:+996555010029")
+        other = users.create_user("customer:+996555010030")
+        for user, language in [(buyer, "ky"), (other, "ru")]:
+            profile = CustomerProfile.objects.create(user=user, language=language, marketing_opt_in=True)
+            MarketingConsent.objects.create(profile=profile, allowed=True)
+        segment = AudienceSegment.objects.create(name="Кыргызча сунуштар", language="ky")
+        browser, guest, outsider = Client(), Client(), Client()
+        browser.force_login(buyer)
+        outsider.force_login(other)
+        mobile = Client(HTTP_AUTHORIZATION=f"Bearer {new_session(buyer)['token']}")
+        now = clock.now()
+        PromoCode.objects.create(code="AT14", name="Скидка 10%", rate_bps=1000, active=True,
+                                starts_at=now - timedelta(hours=1), ends_at=now + timedelta(hours=1))
+
+        def quote(client, code=""):
+            body = {"lines": [{"sku": "FIRST", "quantity": 1}]}
+            if code:
+                body["promo_code"] = code
+            response = client.post("/api/v1/cart/quote", body, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content)
+            return response.json()["discount_minor"]
+
+        self.assertEqual(quote(browser, "AT14"), 2390)
+        self.assertEqual(quote(mobile), 0)
+        title = "Кыргызча атайын сунуш"
+        page = self.banner("kyrgyz-offer", "ky", title)
+        self.assertEqual(self.client.post(self.url, {
+            "kind": "banner", "language": "ky", "rank": "1", "channels": ["web", "mobile"],
+            "enabled": "on", "banner": page, "button_label": "Каталог", "target": "catalog",
+        }).status_code, 302)
+        self.assertNotContains(browser.get("/"), title)
+        office = f"/office/content/?page={page}"
+        self.assertContains(self.client.get(office), segment.name)
+        publication = {"id": page, "action": "publish", "channels": ["web", "mobile"],
+                       "version": 1, "audience_segment_id": str(segment.pk)}
+        self.assertEqual(self.client.post(office, publication).status_code, 302)
+        self.assertContains(self.client.get(office), segment.name, count=2)
+
+        def home(client, *, channel="mobile", language="ky"):
+            response = client.get(self.api, {"channel": channel, "language": language})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            return response.json()["blocks"]
+
+        self.assertContains(browser.get("/"), title)
+        self.assertNotContains(guest.get("/", {"language": "ky"}), title)
+        self.assertNotContains(outsider.get("/"), title)
+        self.assertEqual([block["title"] for block in home(mobile)], [title])
+        self.assertEqual(home(mobile, language="ru"), [])
+        self.assertEqual(home(guest), [])
+        self.assertEqual(home(outsider), [])
+        self.assertNotContains(guest.get("/api/v1/content/public", {"channel": "mobile", "language": "ky"}), title)
+        self.assertNotContains(guest.get("/sitemap.xml"), "kyrgyz-offer")
+        image = home(mobile)[0]["image"]
+        self.assertTrue(image["requires_auth"])
+        self.assertEqual(mobile.get(image["url"], {"channel": "mobile"}).status_code, 200)
+        self.assertEqual(guest.get(image["url"], {"channel": "mobile"}).status_code, 404)
+        self.assertEqual(browser.get(image["url"]).status_code, 200)
+        self.assertEqual(outsider.get(image["url"]).status_code, 404)
+        self.assertEqual(quote(browser), 0)
+        self.assertEqual(quote(mobile, "AT14"), 2390)
+        self.assertEqual(quote(outsider, "AT14"), 2390)
+
+        self.assertEqual(self.client.post(office, publication | {"channels": ["web"], "version": 2}).status_code, 302)
+        self.assertContains(browser.get("/"), title)
+        self.assertEqual(home(mobile), [])
+        self.assertEqual(mobile.get(image["url"], {"channel": "mobile"}).status_code, 404)
+        MarketingConsent.objects.create(profile=buyer.customer_profile, allowed=False)
+        self.assertNotContains(browser.get("/"), title)
+        self.assertEqual(browser.get(image["url"]).status_code, 404)
+        self.assertEqual(quote(browser, "AT14"), 2390)
 
 
     def test_publishers_can_reach_home_placements_from_system_settings(self):
