@@ -1,8 +1,10 @@
+from datetime import datetime, timezone
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from commerce.models import Company, Order, Outbox, Picking, StaffProfile
+from commerce.models import Company, Order, Outbox, Picking, Site, StaffProfile
 
 
 class DirectorOfficeTests(TestCase):
@@ -94,3 +96,63 @@ class DirectorOfficeTests(TestCase):
             'username': account.username, 'password': password,
         }), reverse('office'))
         self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
+
+
+class DirectorDashboardTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.director = users.create_user('director-dashboard')
+        StaffProfile.objects.create(user=cls.director, role='director')
+        cls.buyer = users.create_user('director-dashboard-buyer')
+        site = Site.objects.create(company=Company.objects.create(name='Dashboard partner'), name='Shop')
+        cls.orders = []
+        for index in range(8):
+            order = Order.objects.create(
+                user=cls.buyer, site=site if index % 2 else None, total_minor=10000 + index * 100,
+                status='cancelled' if index == 7 else 'fulfilled', idempotency_key=f'dashboard-{index}',
+            )
+            created = datetime(2026, 11, 18, 17 + (index > 0), index, tzinfo=timezone.utc)
+            Order.objects.filter(pk=order.pk).update(created_at=created)
+            cls.orders.append(order)
+        cls.period = {'start': '2026-11-19', 'end': '2026-11-19', 'channel': 'all'}
+
+    def test_channel_cards_and_latest_orders_match_the_filtered_registry(self):
+        self.client.force_login(self.director)
+        registry_url = reverse('sales_registry')
+        page = self.client.get(reverse('office'), self.period)
+        self.assertContains(page, 'id="director-recent-orders"')
+        self.assertContains(page, 'data-channel="b2c"')
+        self.assertContains(page, 'data-channel="b2b"')
+        self.assertContains(page, f'{registry_url}?start=2026-11-19&amp;end=2026-11-19&amp;channel=all')
+        overview = page.context['overview']
+        self.assertEqual(overview['channels'], {
+            'b2c': {'orders': 3, 'ordered_total_minor': 31200},
+            'b2b': {'orders': 4, 'ordered_total_minor': 41600},
+        })
+        self.assertEqual(overview['states'], {'fulfilled': 6, 'cancelled': 1})
+        registry = self.client.get(registry_url, self.period)
+        registry_ids = [item['order'].pk for item in registry.context['items']]
+        self.assertEqual(registry_ids, [order.pk for order in reversed(self.orders[1:])])
+        self.assertEqual([row['order'].pk for row in overview['recent_orders']], registry_ids[:5])
+        for order_id in registry_ids[:5]:
+            self.assertContains(page, reverse('sales_order', args=[order_id]))
+        for order in self.orders[:3]:
+            self.assertNotContains(page, reverse('sales_order', args=[order.pk]))
+
+    def test_channel_status_and_empty_period_apply_to_cards_and_rows(self):
+        self.client.force_login(self.director)
+        filters = self.period | {'channel': 'b2b', 'status': 'fulfilled'}
+        page = self.client.get(reverse('office'), filters)
+        overview = page.context['overview']
+        self.assertEqual(overview['metrics'], {'orders': 3, 'ordered_total_minor': 30900})
+        self.assertEqual([row['order'].pk for row in overview['recent_orders']],
+                         [self.orders[index].pk for index in (5, 3, 1)])
+        registry_url = reverse('sales_registry')
+        self.assertContains(page, f'{registry_url}?start=2026-11-19&amp;end=2026-11-19&amp;channel=b2b&amp;status=fulfilled')
+        self.assertNotContains(page, reverse('sales_order', args=[self.orders[7].pk]))
+        self.assertNotContains(page, 'data-channel="b2c"')
+        empty = self.client.get(reverse('office'), self.period | {'start': '2026-11-20', 'end': '2026-11-20'})
+        self.assertEqual(empty.context['overview']['metrics'], {'orders': 0, 'ordered_total_minor': 0})
+        self.assertEqual(empty.context['overview']['recent_orders'], [])
+        self.assertContains(empty, 'id="director-recent-orders"')
