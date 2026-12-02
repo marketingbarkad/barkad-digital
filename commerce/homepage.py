@@ -22,7 +22,7 @@ TARGETS = {
 CHANNELS = (("web", "Сайт"), ("mobile", "Flutter"))
 
 
-def public_feed(channel, language, *, include_blocks=True):
+def public_feed(channel, language, *, user=None, include_blocks=True):
     categories = list(Product.objects.filter(active=True).exclude(category="")
                       .order_by("category").values_list("category", flat=True).distinct())
     blocks = []
@@ -31,9 +31,11 @@ def public_feed(channel, language, *, include_blocks=True):
     if not include_blocks:
         return data
     rows = list(catalog_browse.active_home_blocks(channel, language).order_by("rank", "pk"))
-    banners = {revision.page_id: revision for revision in content.public_queryset(channel, language).filter(
+    published = content.visible_banners(
+        channel, user, page__language=language,
         page_id__in=[row.banner_id for row in rows if row.kind == HomeBlock.Kind.BANNER],
-    )}
+    )
+    banners = {revision.page_id: revision for revision in published}
     products = Product.objects.filter(active=True).select_related("image").defer("image__body").in_bulk(
         {product_id for row in rows if row.kind == HomeBlock.Kind.COLLECTION for product_id in row.product_ids},
     )
@@ -47,8 +49,10 @@ def public_feed(channel, language, *, include_blocks=True):
             if not banner:
                 continue
             href = "#catalog" if row.target == "catalog" else reverse(TARGETS["rewards"][1])
-            block = {"title": banner.title, "body": Truncator(banner.body).chars(280),
-                     "image": media.describe(banner.image) if banner.image_id else None,
+            image = media.describe(banner.image) if banner.image_id else None
+            if image and banner.audience_segment_id:
+                image["requires_auth"] = True
+            block = {"title": banner.title, "body": Truncator(banner.body).chars(280), "image": image,
                      "target": row.target, "button_label": row.button_label, "href": href}
         else:
             included = [views[pk] for pk in row.product_ids if pk in views]

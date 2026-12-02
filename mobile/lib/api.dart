@@ -70,6 +70,15 @@ class BarkadApi {
     _decode(await _send(request));
   }
 
+  Future<Uint8List?> bannerArtwork(String mediaPath) async {
+    final uri =
+        base.replace(path: mediaPath, queryParameters: {'channel': 'mobile'});
+    final result = await _send(http.Request('GET', uri), accept: 'image/png');
+    if (result.statusCode != 200 ||
+        result.headers['content-type'] != 'image/png') return null;
+    return result.bodyBytes;
+  }
+
   Future<Uint8List> claimPhotoBytes(String claimId, String photoId) async {
     final request =
         http.Request('GET', _uri('/claims/$claimId/photos/$photoId/file'));

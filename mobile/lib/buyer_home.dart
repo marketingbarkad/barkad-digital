@@ -1,5 +1,7 @@
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -19,6 +21,16 @@ Widget? catalogImage(BarkadApi api, Object? image,
     final candidate = variants is Map ? variants[size] : null;
     final expected = size == 'detail' ? path : '$path$size/';
     final source = candidate == expected ? expected : path;
+    if (image['requires_auth'] == true) {
+      return _AudienceArtwork(
+        key: ValueKey(source),
+        api: api,
+        path: source,
+        alt: alt,
+        height: height,
+        fit: fit,
+      );
+    }
     return Image.network(
       api.base.resolve(source).toString(),
       height: height,
@@ -29,6 +41,44 @@ Widget? catalogImage(BarkadApi api, Object? image,
     );
   }
   return null;
+}
+
+class _AudienceArtwork extends StatefulWidget {
+  const _AudienceArtwork(
+      {super.key,
+      required this.api,
+      required this.path,
+      required this.alt,
+      required this.height,
+      required this.fit});
+
+  final BarkadApi api;
+  final String path;
+  final String alt;
+  final double height;
+  final BoxFit fit;
+
+  @override
+  State<_AudienceArtwork> createState() => _AudienceArtworkState();
+}
+
+class _AudienceArtworkState extends State<_AudienceArtwork> {
+  late final Future<Uint8List?> artwork = widget.api.bannerArtwork(widget.path);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+        future: artwork,
+        builder: (context, snapshot) {
+          final bytes = snapshot.data;
+          if (bytes == null) return const SizedBox.shrink();
+          return Image.memory(bytes,
+              height: widget.height,
+              width: double.infinity,
+              fit: widget.fit,
+              semanticLabel: widget.alt,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink());
+        },
+      );
 }
 
 class CatalogProductCard extends StatelessWidget {

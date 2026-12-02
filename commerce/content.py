@@ -6,9 +6,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from . import seo
+from . import marketing, seo
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, text_field
-from .models import ContentImage, ContentPage, ContentRevision, ContentRoute, Product
+from .models import AudienceSegment, ContentImage, ContentPage, ContentRevision, ContentRoute, Product
 
 
 CHANNELS = {"web", "mobile"}
@@ -153,6 +153,12 @@ def rename(user, page_id, data):
     return draft_view(page)
 
 
+def latest_audience_id(page):
+    return page.revisions.filter(action="publish").order_by("-version").values_list(
+        "audience_segment_id", flat=True,
+    ).first()
+
+
 @transaction.atomic
 def publish(user, page_id, data, *, withdraw=False):
     require_permission(user, "publish")
@@ -161,6 +167,7 @@ def publish(user, page_id, data, *, withdraw=False):
         raise missing()
     check_version(page, data)
     now = timezone.now()
+    audience = None
     if withdraw:
         action = "withdraw"
         channels = []
@@ -180,6 +187,19 @@ def publish(user, page_id, data, *, withdraw=False):
         if starts_at < now:
             starts_at = now
         reason = text_field(data, "reason", 400, required=False)
+        audience_id = data.get("audience_segment_id")
+        if "audience_segment_id" not in data and page.kind == ContentPage.Kind.BANNER:
+            audience_id = latest_audience_id(page)
+        if audience_id not in (None, ""):
+            if page.kind != ContentPage.Kind.BANNER:
+                raise bad_input("audience_segment_id")
+            try:
+                segment_id = identity(audience_id)
+            except Problem:
+                raise bad_input("audience_segment_id") from None
+            audience = AudienceSegment.objects.select_for_update().filter(pk=segment_id).first()
+            if audience is None:
+                raise bad_input("audience_segment_id")
     page.version += 1
     page.save(update_fields=("version", "updated_at"))
     snapshot = {key: getattr(page, key) for key in
@@ -187,7 +207,8 @@ def publish(user, page_id, data, *, withdraw=False):
                  "seo_fields", "translation_of_id")}
     release = ContentRevision.objects.create(
         page=page, actor=user, version=page.version, action=action, reason=reason,
-        starts_at=starts_at, ends_at=ends_at, website="web" in channels, mobile="mobile" in channels, **snapshot,
+        starts_at=starts_at, ends_at=ends_at, website="web" in channels, mobile="mobile" in channels,
+        audience_segment=audience, **snapshot,
     )
     return revision_view(release)
 
@@ -195,11 +216,12 @@ def publish(user, page_id, data, *, withdraw=False):
 def revision_view(row):
     return {"id": str(row.pk), "version": row.version, "action": row.action, "actor": row.actor.username,
             "reason": row.reason, "starts_at": row.starts_at.isoformat(),
+            "audience_segment_id": str(row.audience_segment_id) if row.audience_segment_id else None,
             "ends_at": row.ends_at.isoformat() if row.ends_at else None,
             "channels": [channel for channel, selected in (("web", row.website), ("mobile", row.mobile)) if selected]}
 
 
-def public_queryset(channel, language=None, *, indexable=False):
+def public_queryset(channel, language=None, *, indexable=False, include_targeted=False):
     now = timezone.now()
     eligible = ContentRevision.objects.filter(page_id=OuterRef("page_id"), starts_at__lte=now).order_by("-version")
     queryset = ContentRevision.objects.filter(
@@ -211,7 +233,20 @@ def public_queryset(channel, language=None, *, indexable=False):
         queryset = queryset.filter(page__language=language)
     if indexable:
         queryset = queryset.filter(indexable=True)
+    if not include_targeted:
+        queryset = queryset.filter(audience_segment__isnull=True)
     return queryset.order_by("page__slug", "page__language", "pk")
+
+
+def visible_banners(channel, user, **filters):
+    banners = public_queryset(channel, include_targeted=True).filter(page__kind=ContentPage.Kind.BANNER, **filters)
+    audience = Q(audience_segment__isnull=True)
+    if user and user.is_authenticated and user.is_active and not user.is_staff:
+        segment_ids = banners.exclude(audience_segment__isnull=True).order_by().values("audience_segment_id")
+        eligible = [segment.pk for segment in AudienceSegment.objects.filter(pk__in=segment_ids)
+                    if marketing.audience_profiles(segment).filter(user=user).exists()]
+        audience |= Q(audience_segment_id__in=eligible)
+    return banners.filter(audience)
 
 
 def public_view(row):

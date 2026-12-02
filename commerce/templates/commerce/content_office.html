@@ -70,6 +70,13 @@
         <h2>Публикация</h2>
         <label class="check"><input type="checkbox" name="channels" value="web"> Сайт</label>
         <label class="check"><input type="checkbox" name="channels" value="mobile"> Приложение</label>
+        {% if selected.kind == "banner" %}
+        <label>Аудитория <select name="audience_segment_id">
+          <option value="">Все посетители</option>
+          {% for segment in audience_segments %}<option value="{{ segment.pk }}"{% if latest_audience_id == segment.pk %} selected{% endif %}>{{ segment.name }}</option>{% endfor %}
+        </select></label>
+        <small>Баннер с выбранной аудиторией показывается на главной вошедшим покупателям сегмента с согласием на маркетинг.</small>
+        {% endif %}
         <label>Начало <input name="starts_at" placeholder="2026-11-19T14:00:00+06:00"></label>
         <label>Окончание <input name="ends_at" placeholder="2026-11-19T18:00:00+06:00"></label>
         <small>Пустое начало означает немедленную публикацию. Для расписания укажите смещение часового пояса.</small>
@@ -91,7 +98,7 @@
       <section class="work-item">
         <h2>История публикаций</h2>
         <ol>
-          {% for row in history %}<li>{{ row.created_at|date:"d.m.Y H:i" }} · {{ row.actor.username }} · версия {{ row.version }} · {% if row.action == 'publish' %}публикация{% else %}снятие{% endif %} {{ row.reason }}</li>
+          {% for row in history %}<li>{{ row.created_at|date:"d.m.Y H:i" }} · {{ row.actor.username }} · версия {{ row.version }} · {% if row.action == 'publish' %}публикация{% else %}снятие{% endif %} {{ row.reason }}{% if row.audience_segment %} · аудитория: {{ row.audience_segment.name }}{% endif %}</li>
           {% empty %}<li>Публикаций пока нет.</li>{% endfor %}
         </ol>
       </section>

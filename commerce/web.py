@@ -12,9 +12,9 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
 from . import account, catalog_browse, catalog_seo, catalog_translations, content, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, seo, shared_cart, word_campaign
-from .access import buyer_browser, staff_role
+from .access import buyer_browser, staff_role, token_user
 from .contracts import Problem, bad_input
-from .models import ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, MediaTag, Product
+from .models import AudienceSegment, ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, MediaTag, Product
 from .pricing import personal_offers
 from .sales import buy_again, catalog, product_detail, recommendations, repeat_order
 
@@ -74,7 +74,7 @@ def storefront(request, category_landing=None):
     language = category_landing.language if category_landing else retail_ui.browser_language(request, buyer=buyer)
     result = catalog(request.user, query=query, category=category, language=language, offset=offset,
                      section=section, sort=sort, in_stock=in_stock)
-    options = homepage.public_feed("web", language, include_blocks=not browse)
+    options = homepage.public_feed("web", language, user=request.user, include_blocks=not browse)
     blocks = options["blocks"]
     featured = blocks[0] if blocks and blocks[0]["type"] == "banner" else None
     navigation = content.public_queryset("web", language).filter(page__kind="page")
@@ -417,8 +417,10 @@ def content_asset_upload(request):
 
 
 def content_image(request, image_id, size=None):
+    channel = "mobile" if request.GET.get("channel") == "mobile" else "web"
+    user = token_user(request) if channel == "mobile" else request.user
     try:
-        return media.image_response(image_id, size=size)
+        return media.image_response(image_id, size=size, user=user, channel=channel)
     except Problem as error:
         raise Http404 from error
 
@@ -529,12 +531,16 @@ def content_office(request):
     translation_sources = pages.filter(language=ContentPage.Language.RUSSIAN)
     if selected:
         translation_sources = translation_sources.filter(kind=selected.kind)
+    can_target_banner = can_publish and selected and selected.kind == ContentPage.Kind.BANNER
     return render(request, "commerce/content_office.html", {
         "selected": selected, "draft": draft, "pages": pages[:200], "can_edit": can_edit,
         "can_publish": can_publish, "errors": errors, "languages": ContentPage.Language.choices,
         "kinds": ContentPage.Kind.choices,
         "translation_sources": translation_sources.only("title", "kind", "language", "slug"),
-        "history": selected.revisions.select_related("actor").order_by("-version")[:12] if selected else [],
+        "audience_segments": AudienceSegment.objects.order_by("name", "pk") if can_target_banner else [],
+        "latest_audience_id": content.latest_audience_id(selected) if can_target_banner else None,
+        "history": selected.revisions.select_related("actor", "audience_segment").order_by("-version")[:12]
+        if selected else [],
         "assets": assets[:100] if can_edit else [],
         "library": media.library_rows(library, asset_usage) if can_edit else [],
         "asset_folders": list(MediaFolder.objects.all()) if can_edit else [], "asset_folder": asset_folder,

@@ -655,7 +655,7 @@ def settings_history(request, user, data):
 def public_homepage(request, user, data):
     channel = content.query_code(request.GET, "channel", content.CHANNELS, "web")
     language = content.query_code(request.GET, "language", ContentPage.Language.values, "ru")
-    result = homepage.public_feed(channel, language)
+    result = homepage.public_feed(channel, language, user=user)
     result["recommendations"] = sales.recommendations(user, language)
     result["personal_offers"] = personal_offers(user, language)
     if referrals.retail(user):

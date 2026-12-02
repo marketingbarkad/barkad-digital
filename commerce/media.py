@@ -11,7 +11,7 @@ from django.http import HttpResponse
 from django.urls import reverse
 from django.utils.http import content_disposition_header
 
-from .content import public_queryset, require_permission
+from .content import public_queryset, require_permission, visible_banners
 from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
 from .models import ContentImage, ContentImageFile, ContentPage, ContentRevision, MediaFolder, MediaTag, Product
 
@@ -235,13 +235,14 @@ def file_response(body, content_type):
     return response
 
 
-def image_response(image_id, *, preview_user=None, size=None):
+def image_response(image_id, *, preview_user=None, size=None, user=None, channel="web"):
     if size is not None and size not in RENDITION_SIZES:
         raise missing()
     if preview_user is not None:
         require_permission(preview_user, "change")
     elif not (Product.objects.filter(image_id=image_id, active=True).exists()
-              or any(public_queryset(channel).filter(image_id=image_id).exists() for channel in ("web", "mobile"))):
+              or any(public_queryset(surface).filter(image_id=image_id).exists() for surface in ("web", "mobile"))
+              or (user and user.is_authenticated and visible_banners(channel, user, image_id=image_id).exists())):
         raise missing()
     if size is not None:
         body = ContentImageFile.objects.filter(image_id=image_id, kind=size).values_list("body", flat=True).first()

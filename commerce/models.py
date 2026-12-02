@@ -705,6 +705,9 @@ class ContentRevision(Identified):
     created_at = models.DateTimeField(auto_now_add=True)
     image = models.ForeignKey("ContentImage", null=True, blank=True, on_delete=models.PROTECT)
 
+    audience_segment = models.ForeignKey("AudienceSegment", null=True, blank=True, on_delete=models.PROTECT,
+                                         related_name="banner_publications")
+
     class Meta:
         constraints = [models.UniqueConstraint(fields=["page", "version"], name="unique_publication_version")]
 
