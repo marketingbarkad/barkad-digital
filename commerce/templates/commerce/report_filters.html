@@ -1,0 +1,13 @@
+<label>С <input name="start" type="date" value="{{ period.start }}" required></label>
+<label>По <input name="end" type="date" value="{{ period.end }}" required></label>
+<label>Канал <select name="channel">
+  <option value="all"{% if period.channel == 'all' %} selected{% endif %}>Все</option>
+  <option value="b2c"{% if period.channel == 'b2c' %} selected{% endif %}>Розница</option>
+  <option value="b2b"{% if period.channel == 'b2b' %} selected{% endif %}>Опт</option>
+</select></label>
+{% if order_states %}
+<label>Статус <select name="status">
+  <option value="">Все</option>
+  {% for code, label in order_states.items %}<option value="{{ code }}"{% if code == order_status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select></label>
+{% endif %}

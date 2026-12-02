@@ -294,19 +294,23 @@ def sales_order(request, order_id):
 @login_required
 @require_http_methods(["GET", "POST"])
 def reports(request):
-    specs, period = [], {}
-    error, status = "", 200
+    specs, period, overview = [], {}, None
+    order_status, error, status = "", "", 200
     try:
         rows = reporting.saved_reports(request.user)
         if request.method == "POST":
             reporting.save_report(request.user, request.POST)
             return redirect("report_office")
         period = reporting.Period.read(request.GET).params()
+        order_status = reporting.order_status(request.GET)
         specs = [reporting.preset_view(row) for row in rows[:100]]
+        overview = reporting.dashboard(request.user, request.GET)
     except Problem as problem:
         error, status = str(problem), problem.status
-    return render(request, "commerce/reports.html", {"error": error, "specs": specs, "period": period,
-                  "states": sorted(reporting.WORKFLOW_STATES)}, status=status)
+    return render(request, "commerce/reports.html", {
+        "error": error, "specs": specs, "period": period, "overview": overview,
+        "order_status": order_status, "order_states": reporting.STATUS_LABELS,
+    }, status=status)
 
 
 @never_cache

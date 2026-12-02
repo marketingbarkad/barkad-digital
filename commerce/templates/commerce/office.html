@@ -5,35 +5,30 @@
 <main class="bound office" id="office" data-role="{{ role }}">
   <h1>Главная панель</h1>
   <form method="get" class="filters" aria-label="Период и канал">
-    <label>С <input name="start" type="date" value="{{ overview.period.start }}" required></label>
-    <label>По <input name="end" type="date" value="{{ overview.period.end }}" required></label>
-    <label>Канал
-      <select name="channel">
-        <option value="all" {% if overview.period.channel == 'all' %}selected{% endif %}>Все</option>
-        <option value="b2c" {% if overview.period.channel == 'b2c' %}selected{% endif %}>Розница</option>
-        <option value="b2b" {% if overview.period.channel == 'b2b' %}selected{% endif %}>Опт</option>
-      </select>
-    </label>
+    {% include "commerce/report_filters.html" with period=overview.period order_status=overview.order_status %}
     <button>Применить</button>
   </form>
+  {% if source_error %}
+  <p role="alert">{{ source_error }}</p>
+  {% else %}
+  {% if overview.source == 'digital_orders' %}
+    {% include "commerce/order_kpi.html" %}
+  {% else %}
   <section aria-label="Показатели">
     <dl class="office-metrics">
-    {% if overview.source == 'digital_orders' %}
-      <div><dt>Заказов за период</dt><dd>{{ overview.metrics.orders }}</dd></div>
-      <div><dt>Сумма заказов</dt><dd data-minor="{{ overview.metrics.ordered_total_minor }}">{{ overview.metrics.ordered_total_minor }} <small>тыйын</small></dd></div>
-    {% elif overview.source == 'picking_tasks' %}
-      <div><dt>Заданий по заказам периода</dt><dd>{{ overview.metrics.picking_tasks }}</dd></div>
-    {% else %}
-      <div><dt>Доставок по заказам периода</dt><dd>{{ overview.metrics.deliveries }}</dd></div>
-    {% endif %}
+      {% if overview.source == 'picking_tasks' %}
+        <div><dt>Заданий по заказам периода</dt><dd>{{ overview.metrics.picking_tasks }}</dd></div>
+      {% else %}
+        <div><dt>Доставок по заказам периода</dt><dd>{{ overview.metrics.deliveries }}</dd></div>
+      {% endif %}
     </dl>
   </section>
+  {% endif %}
   <section class="work-item" aria-labelledby="office-states">
     <h2 id="office-states">Статусы за период</h2>
     {% if overview.source == 'digital_orders' %}
-    <p>Учётная выручка недоступна.</p>
     <div class="office-export"><a href="/api/v1/office/orders.csv?{{ export_query }}">Скачать CSV</a>
-      <a href="{% url 'report_office' %}?{{ export_query }}">Сохранённые отчёты</a></div>
+      <a href="{% url 'report_office' %}?{{ export_query }}">Отчёты по заказам</a></div>
     {% endif %}
     <ul>
       {% for state, count in overview.states.items %}
@@ -44,6 +39,7 @@
     </ul>
     <small>Период определяется по дате создания заказа, время Бишкека.</small>
   </section>
+  {% endif %}
   <nav class="office-shortcuts" aria-label="Рабочие разделы">
   {% if role == 'warehouse' or role == 'director' %}<a href="{% url 'stock_office' %}">Мониторинг остатков</a>{% endif %}
   {% if role == 'logist' or role == 'warehouse' %}<a href="{% url 'shipping_office' %}">Готовые к отгрузке</a>{% endif %}
@@ -63,7 +59,7 @@
   {% elif role == 'logist' %}<a href="{% url 'delivery_plan_office' %}">Многоточечные маршруты</a>{% endif %}
   </nav>
   <div id="office-filter" data-query="{{ export_query }}"></div>
-  {% if role != 'director' %}
+  {% if not source_error and role != 'director' %}
   <h2>{% if role == 'warehouse' %}Сборка{% elif role == 'logist' %}Назначение доставки{% else %}Заказы{% endif %}</h2>
   {% if role == 'logist' %}
   <form id="assignment" class="checkout">
@@ -88,4 +84,4 @@
   <p><a href="{% url 'admin:index' %}">Справочники и журнал обмена</a></p>
 </main>
 {% endblock %}
-{% block scripts %}<script type="module" src="{% static 'commerce/office.js' %}"></script>{% endblock %}
+{% block scripts %}{% if not source_error %}<script type="module" src="{% static 'commerce/office.js' %}"></script>{% endif %}{% endblock %}

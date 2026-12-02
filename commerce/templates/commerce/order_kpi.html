@@ -1,0 +1,18 @@
+{% load l10n %}
+<section aria-label="Показатели по заказам">
+  <dl class="office-metrics">
+    <div><dt>{{ overview.kpi.orders.label }}</dt><dd>{{ overview.metrics.orders }}</dd></div>
+    <div><dt>{{ overview.kpi.ordered_total_minor.label }}</dt><dd data-minor="{{ overview.metrics.ordered_total_minor|unlocalize }}">{{ overview.metrics.ordered_total_minor }} <small>{{ overview.kpi.ordered_total_minor.unit }}</small></dd></div>
+  </dl>
+  <p>Учётная выручка недоступна.</p>
+  <details class="work-item">
+    <summary>Паспорт показателей</summary>
+    <p>Источник — цифровые заказы Barkad Digital. Период определяется по дате создания заказа, время Бишкека.</p>
+    <p>Расчёт выполнен <time datetime="{{ overview.as_of }}">{{ overview.as_of_bishkek }}</time>.</p>
+    <dl>
+      {% for item in overview.kpi.values %}
+      <dt>{{ item.label }}</dt><dd>{{ item.formula }} Единица измерения — {{ item.unit }}.</dd>
+      {% endfor %}
+    </dl>
+  </details>
+</section>

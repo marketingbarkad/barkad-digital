@@ -171,7 +171,7 @@ class ReportTests(TestCase):
                 raise OperationalError("test source offline")
             return execute(sql, params, many, context)
 
-        with connection.execute_wrapper(fail_order_read):
+        with self.assertLogs("commerce.reporting", level="ERROR"), connection.execute_wrapper(fail_order_read):
             for url in (API + "/office/dashboard", API + "/office/orders.csv"):
                 with self.subTest(url=url):
                     result = self.client.get(url, self.filters)

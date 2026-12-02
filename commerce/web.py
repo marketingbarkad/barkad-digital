@@ -189,10 +189,14 @@ def office(request):
         if request.user.has_perm("commerce.change_contentpage") or request.user.has_perm("commerce.publish_contentpage"):
             return redirect("content_office")
         return HttpResponseForbidden("Рабочее место доступно только уполномоченным сотрудникам.")
+    source_error = ""
     try:
         overview = reporting.dashboard(request.user, request.GET)
     except Problem as problem:
-        return HttpResponseBadRequest(str(problem))
+        if problem.code != "report_source_unavailable":
+            return HttpResponseBadRequest(str(problem))
+        source_error = str(problem)
+        overview = {"period": reporting.Period.read(request.GET).params(), "order_status": request.GET.get("status", "")}
     assignees = []
     if role == "logist":
         assignees = get_user_model().objects.filter(
@@ -200,8 +204,9 @@ def office(request):
         ).order_by("username")
     return render(request, "commerce/office.html", {
         "role": role, "assignees": assignees, "overview": overview,
-        "export_query": overview.get("export_query", ""),
-    })
+        "export_query": overview.get("export_query", ""), "source_error": source_error,
+        "order_states": reporting.STATUS_LABELS if role in {"manager", "director"} else {},
+    }, status=503 if source_error else 200)
 
 
 @never_cache

@@ -6,6 +6,14 @@
   <h1>Отчёты по заказам</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
+  <form method="get" class="filters" aria-label="Фильтры отчёта">
+    {% include "commerce/report_filters.html" %}
+    <button>Применить</button>
+  </form>
+  {% if overview %}
+    {% include "commerce/order_kpi.html" %}
+    <p><a href="/api/v1/office/orders.csv?{{ overview.export_query }}">Скачать CSV</a></p>
+  {% endif %}
   <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
   <p><a href="{% url 'b2b_purchases_office' %}">Закупки B2B по компаниям</a></p>
   <p><a href="{% url 'b2b_partner_activity_office' %}">Регистрация и активность B2B-партнёров</a></p>
@@ -14,14 +22,7 @@
     <h2>Сохранить фильтр</h2>
     <label>Название <input name="name" maxlength="120" required></label>
     <div class="filters">
-      <label>С <input name="start" type="date" value="{{ period.start }}" required></label>
-      <label>По <input name="end" type="date" value="{{ period.end }}" required></label>
-      <label>Канал <select name="channel"><option value="all">Все</option>
-        <option value="b2c" {% if period.channel == 'b2c' %}selected{% endif %}>Розница</option>
-        <option value="b2b" {% if period.channel == 'b2b' %}selected{% endif %}>Опт</option>
-      </select></label>
-      <label>Статус <select name="status"><option value="">Все</option>
-      {% for label in states %}<option value="{{ label }}">{{ label }}</option>{% endfor %}</select></label>
+      {% include "commerce/report_filters.html" %}
     </div>
     <button>Сохранить</button>
   </form>

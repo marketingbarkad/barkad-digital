@@ -1,10 +1,13 @@
 import csv
+import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from django.db import InterfaceError, OperationalError
 from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Cast, Coalesce
 from django.http import HttpResponse
@@ -18,7 +21,14 @@ from .models import (
 )
 
 
+logger = logging.getLogger(__name__)
 BISHKEK = ZoneInfo("Asia/Bishkek")
+ORDER_KPI = {
+    "orders": {"label": "Заказов за период", "unit": "заказы",
+               "formula": "Количество заказов по выбранным фильтрам."},
+    "ordered_total_minor": {"label": "Сумма заказов", "unit": "тыйын",
+                            "formula": "Сумма итоговых значений цифровых заказов по выбранным фильтрам."},
+}
 REPORT_ROLES = {"manager", "warehouse", "logist", "director"}
 STATUS_LABELS = {
     "accepted": "Принят", "confirmed": "Подтверждён", "in_progress": "В работе",
@@ -73,50 +83,72 @@ class Period:
         return {"start": self.start.isoformat(), "end": self.end.isoformat(), "channel": self.channel}
 
 
+def order_status(params):
+    status = params.get("status") or ""
+    if status and status not in WORKFLOW_STATES:
+        raise bad_input("status")
+    return status
+
+
 def registry_filter(queryset, params):
     queryset = Period.read(params, default_today=False).filter(queryset)
-    status = params.get("status")
-    if status:
-        if status not in WORKFLOW_STATES:
-            raise bad_input("status")
-        queryset = queryset.filter(status=status)
-    return queryset
+    status = order_status(params)
+    return queryset.filter(status=status) if status else queryset
+
+
+@contextmanager
+def report_source(source):
+    try:
+        yield
+    except (OperationalError, InterfaceError):
+        logger.exception("Could not read report source %s", source)
+        raise Problem("report_source_unavailable", "Источник данных отчёта временно недоступен.", 503,
+                      source=source) from None
 
 
 def dashboard(user, params):
     require_role(user, *REPORT_ROLES)
     role = staff_role(user)
     period = Period.read(params)
+    filters = period.params()
+    result = {"period": filters.copy(), "time_zone": str(BISHKEK)}
     if role in {"manager", "director"}:
-        rows = period.filter(Order.objects.all())
-        metrics = rows.aggregate(orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0))
+        status = order_status(params)
+        if status:
+            filters["status"] = status
+        rows = registry_filter(Order.objects.all(), filters)
         source = "digital_orders"
-    elif role == "warehouse":
-        rows = period.filter(visible_picking(user), "order__")
-        metrics = {"picking_tasks": rows.count()}
-        source = "picking_tasks"
-    else:
-        rows = period.filter(Delivery.objects.all(), "order__")
-        metrics = {"deliveries": rows.count()}
-        source = "deliveries"
-    result = {
-        "source": source, "period": period.params(), "time_zone": str(BISHKEK),
-        "as_of": timezone.now().isoformat(), "metrics": metrics,
-        "states": dict(rows.order_by().values_list("status").annotate(total=Count("pk"))),
-    }
-    if source == "digital_orders":
-        result["accounting_revenue_minor"] = None
-        result["export_query"] = urlencode(period.params())
+        with report_source(source):
+            grouped = list(rows.order_by().values("status").annotate(
+                orders=Count("pk"), ordered_total_minor=Sum("total_minor", default=0),
+            ))
+        states = {row["status"]: row["orders"] for row in grouped}
+        metrics = {key: sum(row[key] for row in grouped) for key in ORDER_KPI}
+        result.update(kpi=ORDER_KPI, order_status=status, accounting_revenue_minor=None, export_query=urlencode(filters))
         if role == "manager":
             result["registry_url"] = "/api/v1/orders?" + result["export_query"]
-    return result
+    else:
+        if role == "warehouse":
+            rows = period.filter(visible_picking(user), "order__")
+            source = "picking_tasks"
+        else:
+            rows = period.filter(Delivery.objects.all(), "order__")
+            source = "deliveries"
+        with report_source(source):
+            states = dict(rows.order_by().values_list("status").annotate(total=Count("pk")))
+        metrics = {source: sum(states.values())}
+    observed_at = timezone.now()
+    return result | {"source": source, "as_of": observed_at.isoformat(),
+                     "as_of_bishkek": observed_at.astimezone(BISHKEK).strftime("%d.%m.%Y %H:%M"),
+                     "metrics": metrics, "states": states}
 
 
 def export_orders(user, params):
     require_role(user, "manager", "director")
     rows = registry_filter(Order.objects.all(), Period.read(params).params() | {"status": params.get("status")})
-    dataset = list(rows.order_by("created_at", "pk").values_list(
-        "pk", "created_at", "site_id", "status", "total_minor")[:10001])
+    with report_source("digital_orders"):
+        dataset = list(rows.order_by("created_at", "pk").values_list(
+            "pk", "created_at", "site_id", "status", "total_minor")[:10001])
     if len(dataset) > 10000:
         raise Problem("export_too_large", "Сузьте период выгрузки.", 422)
     response = HttpResponse(content_type="text/csv; charset=utf-8")
