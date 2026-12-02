@@ -1,0 +1,4 @@
+<a href="{{ destination }}#main-content">Главная</a>
+<a href="{{ destination }}#partner-catalog">Оптовый каталог</a>
+<a href="{{ destination }}#partner-cart">Корзина</a>
+<a href="{{ destination }}#partner-orders"{% if request.resolver_match.url_name == 'partner_order' %} aria-current="location"{% endif %}>Заказы</a>

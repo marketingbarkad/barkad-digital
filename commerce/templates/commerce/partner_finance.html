@@ -13,11 +13,9 @@
     <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
   </header>
   {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'partner_finance' %}">Вернуться к финансам</a></p>{% else %}
-  <nav class="partner-workspace-nav" aria-label="Разделы финансов">
-    {% if can_order %}<a href="{% url 'partner_cabinet' %}">К закупкам</a>{% endif %}
-    <a href="#finance-balance">Взаиморасчёты</a>
-    <a href="#finance-documents">Документы</a>
-  </nav>
+  <div class="partner-portal-layout">
+    {% include "commerce/partner_navigation.html" %}
+    <div class="partner-portal-content">
   <form method="get" class="work-item filters partner-finance-site">
     <label>Торговая точка <select name="site">
       {% for link in memberships %}<option value="{{ link.site_id }}" {% if link.site_id|stringformat:'s' == site_id %}selected{% endif %}>{{ link.site }}</option>{% endfor %}
@@ -66,6 +64,8 @@
     </nav>
     {% endif %}
   </section>
+    </div>
+  </div>
   {% endif %}
 </main>
 {% endblock %}

@@ -5,6 +5,11 @@
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office" id="main-content" tabindex="-1">
+  {% if partner_nav %}
+  <div class="partner-portal-layout">
+    {% include "commerce/partner_navigation.html" %}
+    <div class="partner-portal-content">
+  {% endif %}
   <p><a href="{{ cabinet_url }}">{% retail 'Вернуться в кабинет' %}</a></p>
   <h1>{% retail 'Заказ' %}</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
@@ -96,6 +101,10 @@
       </li>
     {% empty %}<li>{% retail 'Претензий пока нет.' %}</li>{% endfor %}</ul>
   </section>
+  {% endif %}
+  {% if partner_nav %}
+    </div>
+  </div>
   {% endif %}
 </main>
 {% endblock %}

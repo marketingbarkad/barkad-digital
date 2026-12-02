@@ -203,7 +203,14 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-welcome p { margin-block: .45rem; }
 .partner-welcome button { background: white; color: var(--red-strong); }
 .partner-welcome :focus-visible { outline-color: white; }
-.partner-workspace-nav { flex-wrap: wrap; gap: .45rem .7rem; margin-bottom: 1.3rem; }
+.partner-portal-layout { display: grid; grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.partner-portal-content { min-inline-size: 0; }
+.partner-workspace-nav { display: grid; gap: .35rem; background: var(--surface); padding: .65rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.partner-workspace-nav a[aria-current] { background: var(--red-strong); color: #fff; }
+@media (max-width: 62rem) {
+  .partner-portal-layout { grid-template-columns: 1fr; }
+  .partner-workspace-nav { display: flex; flex-wrap: wrap; }
+}
 .partner-workspace-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .35rem .8rem; border-radius: .65rem; background: var(--cream); font-weight: 650; text-underline-offset: .2em; }
 .partner-store-layout { gap: clamp(1rem, 2.8vw, 1.75rem); }
 .partner-catalog-tools { margin-bottom: 1rem; }

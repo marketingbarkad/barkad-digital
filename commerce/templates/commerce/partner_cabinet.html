@@ -15,13 +15,9 @@
   </header>
   {% if error %}<p role="alert">{{ error }}</p><a href="{% url 'partner_cabinet' %}">Открыть кабинет</a>{% endif %}
   {% if site %}
-  <nav class="partner-workspace-nav" aria-label="Разделы кабинета">
-    <a href="#partner-catalog">Оптовый каталог</a>
-    <a href="#partner-cart">Корзина</a>
-    <a href="#partner-orders">Заказы</a>
-    {% if has_finance %}<a href="{% url 'partner_finance' %}">Финансы и документы</a>{% endif %}
-    <a href="#partner-claims">Претензии</a>
-  </nav>
+  <div class="partner-portal-layout">
+    {% include "commerce/partner_navigation.html" %}
+    <div class="partner-portal-content">
   <div class="store-layout partner-store-layout">
     <section id="partner-catalog" aria-labelledby="partner-catalog-title">
       <div class="work-item partner-catalog-tools">
@@ -100,6 +96,8 @@
     <ol>{% for row in claims %}<li>{{ row.line.name }} · {{ row.quantity }} · {{ row.reason }} · {{ row.get_status_display|default:row.status }}</li>
     {% empty %}<li>Претензий пока нет.</li>{% endfor %}</ol>
   </section>
+    </div>
+  </div>
   {% endif %}
 </main>
 {% endblock %}

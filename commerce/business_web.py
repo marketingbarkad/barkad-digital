@@ -1,4 +1,5 @@
 import uuid
+from urllib.parse import urlencode
 
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
@@ -78,6 +79,19 @@ def sign_out(request):
     return redirect("partner_login")
 
 
+def partner_navigation(user, selected_site):
+    links = {}
+    for key, route, memberships in (
+        ("cabinet", "partner_cabinet", sites_for(user).order_by("site__company__name", "site__name", "site_id")),
+        ("finance", "partner_finance", financial_sites(user)),
+    ):
+        site_ids = [str(site_id) for site_id in memberships.values_list("site_id", flat=True)]
+        if site_ids:
+            site = str(selected_site) if str(selected_site) in site_ids else site_ids[0]
+            links[key] = reverse(route) + "?" + urlencode({"site": site})
+    return links
+
+
 @never_cache
 @login_required(login_url="partner_login")
 @ensure_csrf_cookie
@@ -96,7 +110,7 @@ def cabinet(request):
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
     return render(request, "commerce/partner_cabinet.html", {
         "site": site, "memberships": memberships, "products": product_feed["items"],
-        "has_finance": financial_sites(request.user).exists(),
+        "partner_nav": partner_navigation(request.user, site.pk),
         "orders": rows[:30], "claims": claims_feed[:30], "q": query,
     })
 
@@ -126,7 +140,7 @@ def finance_page(request):
         query["offset"] = context["next_offset"]
         context["next_query"] = query.urlencode()
     return render(request, "commerce/partner_finance.html", {**context, "memberships": memberships,
-                  "can_order": sites_for(request.user).exists(), "document_kind": kind})
+                  "partner_nav": partner_navigation(request.user, selected), "document_kind": kind})
 
 
 @never_cache
@@ -202,6 +216,7 @@ def customer_order(request, order_id, *, partner):
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
         "payment": payment, "can_pay": can_pay, "payment_available": payment_available, "retail": not partner,
         "language": language, "retail_ui": not partner, "max_claim_photos": claim_photos.MAX_PHOTOS,
+        "partner_nav": partner_navigation(request.user, details["site_id"]) if partner and details else {},
     }, status=status)
 
 

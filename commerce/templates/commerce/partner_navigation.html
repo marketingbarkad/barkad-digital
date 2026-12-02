@@ -1,0 +1,11 @@
+<nav class="partner-workspace-nav" aria-label="Разделы кабинета">
+  {% if partner_nav.cabinet %}
+  {% if request.resolver_match.url_name == 'partner_cabinet' %}
+    {% include "commerce/partner_purchase_links.html" with destination="" %}
+  {% else %}
+    {% include "commerce/partner_purchase_links.html" with destination=partner_nav.cabinet %}
+  {% endif %}
+  {% endif %}
+  {% if partner_nav.finance %}<a href="{{ partner_nav.finance }}"{% if request.resolver_match.url_name == 'partner_finance' %} aria-current="page"{% endif %}>Финансы и документы</a>{% endif %}
+  {% if partner_nav.cabinet %}<a href="{% if request.resolver_match.url_name != 'partner_cabinet' %}{{ partner_nav.cabinet }}{% endif %}#partner-claims">Претензии</a>{% endif %}
+</nav>

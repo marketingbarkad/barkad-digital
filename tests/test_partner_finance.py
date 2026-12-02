@@ -168,8 +168,9 @@ class PartnerFinanceTests(TestCase):
             with self.subTest(path=path):
                 response = self.client.get(path)
                 self.assertContains(response, 'aria-label="Разделы кабинета"')
-                self.assertContains(response, f'href="{cabinet}#partner-catalog"')
-                self.assertContains(response, f'href="{cabinet}#partner-orders"')
+                destination = "" if path == cabinet else cabinet
+                self.assertContains(response, f'href="{destination}#partner-catalog"')
+                self.assertContains(response, f'href="{destination}#partner-orders"')
                 self.assertContains(response, f'href="{finance}"')
 
     def test_partner_navigation_links_only_to_a_site_with_finance_access(self):
