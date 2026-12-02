@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from . import account, catalog_browse, catalog_seo, catalog_translations, content, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, seo, shared_cart, word_campaign
 from .access import buyer_browser, staff_role, token_user
 from .contracts import Problem, bad_input
+from .office_access import destination
 from .models import AudienceSegment, ContentImage, ContentPage, ContentRoute, Favorite, MediaFolder, MediaTag, Product
 from .pricing import personal_offers
 from .sales import buy_again, catalog, product_detail, recommendations, repeat_order
@@ -159,36 +160,11 @@ def catalog_category(request, language, slug):
 @ensure_csrf_cookie
 def office(request):
     role = staff_role(request.user)
-    if role == "quality":
-        return redirect("picking_office")
-    if role not in reporting.REPORT_ROLES:
-        if request.user.has_perm("commerce.manage_staffprofile"):
-            return redirect("staff_office")
-        if request.user.has_perm("commerce.operate_exchange"):
-            return redirect("exchange_office")
-        if any(request.user.has_perm(permission) for permission in (
-            "commerce.manage_publicsettings", "commerce.manage_nikita", "commerce.manage_delivery_zones",
-        )):
-            return redirect("settings_office")
-        if request.user.has_perm("commerce.view_accountsnapshot"):
-            return redirect("finance_receivables")
-        if request.user.has_perm("commerce.view_accountingdocument"):
-            return redirect("finance_documents")
-        if request.user.has_perm("commerce.view_gopaypayment"):
-            return redirect("finance_verification")
-        if request.user.has_perm("commerce.manage_marketing_plans"):
-            return redirect("marketing_office")
-        if request.user.has_perm("commerce.manage_referrals") or request.user.has_perm("commerce.confirm_word_purchase"):
-            return redirect("referral_office")
-        if request.user.has_perm("commerce.manage_word_campaign"):
-            return redirect("word_campaign_office")
-        if any(request.user.has_perm(permission) for permission in (
-            "commerce.add_refundcase", "commerce.review_refundcase", "commerce.view_refundcase", "commerce.execute_refundcase",
-        )):
-            return redirect("refund_cases")
-        if request.user.has_perm("commerce.change_contentpage") or request.user.has_perm("commerce.publish_contentpage"):
-            return redirect("content_office")
+    landing = destination(request.user)
+    if landing is None:
         return HttpResponseForbidden("Рабочее место доступно только уполномоченным сотрудникам.")
+    if landing != "office":
+        return redirect(landing)
     source_error = ""
     try:
         overview = reporting.dashboard(request.user, request.GET)

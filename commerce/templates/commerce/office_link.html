@@ -1,0 +1,2 @@
+{% url route as section_url %}
+<a href="{{ section_url }}"{% if active == route or child and active == child %} aria-current="page"{% endif %}>{{ label }}</a>

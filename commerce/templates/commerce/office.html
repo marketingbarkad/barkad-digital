@@ -81,7 +81,6 @@
   {% endif %}
   {% endif %}
   <p id="office-status" role="status" aria-live="polite"></p>
-  <p><a href="{% url 'admin:index' %}">Справочники и журнал обмена</a></p>
 </main>
 {% endblock %}
 {% block scripts %}{% if not source_error %}<script type="module" src="{% static 'commerce/office.js' %}"></script>{% endif %}{% endblock %}

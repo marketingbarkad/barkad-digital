@@ -228,7 +228,11 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .office-surface { display: grid; grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr); min-height: 100vh; }
 .office-rail { background: var(--rail); color: #fff; padding: 1.4rem .85rem; }
 .office-brand { display: grid; justify-items: start; gap: .45rem; color: inherit; text-decoration: none; font-weight: 700; padding: .15rem .55rem 1rem; }
-.office-rail nav { display: grid; gap: .25rem; align-items: stretch; }
+.office-rail nav { display: grid; gap: .65rem; align-items: stretch; }
+.office-nav-group { min-inline-size: 0; padding-block-start: .55rem; border-top: 1px solid #ffffff38; }
+.office-nav-group p { margin: 0 .6rem .16rem; color: #ffe3ea; font-size: .83rem; font-weight: 700; }
+.office-sign-out { margin-block-start: .8rem; }
+.office-sign-out button { color: #fff; background: transparent; border: 1px solid #ffffff80; box-shadow: none; }
 .office-rail nav a { display: flex; align-items: center; min-height: 2.5rem; padding: .42rem .6rem; border-radius: .55rem; color: #fff; text-decoration: none; }
 .office-rail nav a:hover { background: #ffffff20; }
 .office-rail nav a[aria-current] { background: #fff1f4; color: var(--red-strong); font-weight: 750; }
@@ -248,7 +252,7 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
   .office-surface { display: block; }
   .office-rail { padding: .75rem max(1rem, 4vw); }
   .office-brand { display: flex; align-items: center; gap: .75rem; padding: 0 0 .6rem; }
-  .office-rail nav { display: flex; flex-wrap: wrap; }
+  .office-rail nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
   .office-rail .office-store-link { margin-top: 0; }
   .office-body .office { padding-block: 1.4rem; }
 }

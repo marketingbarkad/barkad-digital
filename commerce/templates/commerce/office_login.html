@@ -1,0 +1,26 @@
+{% extends "commerce/base.html" %}
+{% block title %}Вход для сотрудников · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
+{% block content %}
+<main class="bound office" id="main-content" tabindex="-1">
+  <div class="partner-signin">
+    <div class="partner-intro">
+      <h1>Back Office BARKAD</h1>
+      <p>Рабочее место сотрудников BARKAD.</p>
+      <a href="{% url 'partner_apply' %}">К разделу «Для бизнеса»</a>
+    </div>
+    <form method="post" class="checkout login-card" aria-labelledby="staff-login-title">
+      <h2 id="staff-login-title">Вход для сотрудников</h2>
+      {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+      <label for="staff-username">Логин</label>
+      <input id="staff-username" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" maxlength="150" required>
+      <label for="staff-password">Пароль</label>
+      <input id="staff-password" type="password" name="password" autocomplete="current-password" maxlength="300" required>
+      <button>Войти</button>
+    </form>
+  </div>
+</main>
+{% endblock %}

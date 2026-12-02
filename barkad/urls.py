@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, business_web, buyer_web, dispatch_web, operations_web, registry_web, shipping_web, staff_web, web
+from commerce import api, business_web, buyer_web, dispatch_web, office_auth, operations_web, registry_web, shipping_web, staff_web, web
 from commerce import catalog_translation_web, delivery_zone_web, freedompay_web, homepage, integration_settings, marketing_web, navigation, product_review_web, referral_web, word_campaign_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
@@ -11,6 +11,8 @@ admin.site.index_template = "commerce/admin_index.html"
 urlpatterns = [
     path("", web.storefront, name="storefront"),
     path("office/", web.office, name="office"),
+    path("office/sign-in/", office_auth.sign_in, name="office_login"),
+    path("office/sign-out/", office_auth.sign_out, name="office_logout"),
     path("office/marketing/", marketing_web.office, name="marketing_office"),
     path("office/marketing/results/", marketing_web.results, name="marketing_results"),
     path("office/marketing/word/", word_campaign_web.office, name="word_campaign_office"),

@@ -8,9 +8,9 @@
   {% block metadata %}{% endblock %}
   <link rel="stylesheet" href="{% static 'commerce/app.css' %}">
 </head>
-<body class="{% if request.path_info|slice:':8' == '/office/' %}office-surface{% elif request.path_info|slice:':10' == '/business/' %}partner-surface{% else %}store-surface{% endif %}">
+<body class="{% if request.path_info|slice:':8' == '/office/' and request.resolver_match.url_name != 'office_login' %}office-surface{% elif request.path_info|slice:':10' == '/business/' %}partner-surface{% else %}store-surface{% endif %}">
 {% block skip_link %}{% endblock %}
-{% if request.path_info|slice:':8' == '/office/' %}
+{% if request.path_info|slice:':8' == '/office/' and request.resolver_match.url_name != 'office_login' %}
   {% include "commerce/office_rail.html" %}
   <div class="office-body">
 {% else %}
@@ -58,8 +58,10 @@
   {% retail 'Ссылки в подвале' as footer_label %}
   {% include "commerce/navigation_links.html" with items=website_menu.footer label=footer_label %}
 </footer>
-{% if request.path_info|slice:':8' == '/office/' %}</div>{% endif %}
+{% if request.path_info|slice:':8' == '/office/' and request.resolver_match.url_name != 'office_login' %}</div>{% endif %}
+{% if request.path_info|slice:':8' != '/office/' or request.resolver_match.url_name == 'office_login' %}
 <script type="module" src="{% static 'commerce/site-menu.js' %}"></script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

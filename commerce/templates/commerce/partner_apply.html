@@ -5,6 +5,7 @@
 <main class="bound office" id="main-content" tabindex="-1">
   <h1>Для бизнеса</h1>
   <p><a href="{% url 'partner_login' %}">Войти в кабинет партнёра</a></p>
+  <p><a href="{% url 'office_login' %}">Вход для сотрудников BARKAD</a></p>
   {% if receipt %}
     <section class="work-item" role="status">
       <h2>Заявка принята</h2><p>Номер {{ receipt.id }}. Менеджер проверит данные для подключения.</p>
