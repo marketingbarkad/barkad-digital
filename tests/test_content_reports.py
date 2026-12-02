@@ -1,9 +1,13 @@
+import csv
+import io
 from datetime import datetime, timedelta, timezone as tz
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
+from django.db import OperationalError, connection
 from django.test import TestCase
 
 from commerce.models import Company, Delivery, Order, Picking, Site, StaffProfile
@@ -128,6 +132,58 @@ class ReportTests(TestCase):
         self.assertContains(export, str(self.internal.pk))
         self.assertNotContains(export, "Личные данные")
         self.assertContains(self.client.get("/office/", self.filters), "Главная панель")
+
+    def test_status_filter_and_kpi_definitions_match_dashboard_report_and_csv(self):
+        self.client.force_login(self.manager)
+        self.order("D", "cancelled", 21000, datetime(2026, 11, 19, 6, 0, tzinfo=tz.utc))
+        filters = self.filters | {"status": "confirmed"}
+        dashboard = self.client.get(API + "/office/dashboard", filters).json()
+        self.assertEqual(dashboard["metrics"], {"orders": 1, "ordered_total_minor": 12700})
+        self.assertEqual(dashboard["states"], {"confirmed": 1})
+        self.assertEqual(dashboard["export_query"], urlencode(filters))
+        self.assertIsNone(dashboard["accounting_revenue_minor"])
+        self.assertEqual(dashboard["kpi"]["orders"]["formula"], "Количество заказов по выбранным фильтрам.")
+        self.assertEqual(dashboard["kpi"]["ordered_total_minor"]["unit"], "тыйын")
+        self.assertTrue(dashboard["as_of"])
+        for url in ("/office/", "/office/reports/"):
+            with self.subTest(url=url):
+                page = self.client.get(url, filters)
+                self.assertContains(page, 'data-minor="12700"')
+                self.assertContains(page, 'value="confirmed" selected')
+                self.assertContains(page, "Паспорт показателей")
+                self.assertContains(page, dashboard["kpi"]["orders"]["formula"])
+                self.assertContains(page, "Учётная выручка недоступна.")
+        orders = self.client.get(dashboard["registry_url"]).json()["items"]
+        self.assertEqual([order["id"] for order in orders], [str(self.internal.pk)])
+        export = self.client.get(API + "/office/orders.csv?" + dashboard["export_query"])
+        rows = list(csv.DictReader(io.StringIO(export.content.decode("utf-8-sig"))))
+        self.assertEqual(len(rows), dashboard["metrics"]["orders"])
+        self.assertEqual(sum(int(row["ordered_minor"]) for row in rows), dashboard["metrics"]["ordered_total_minor"])
+
+    def test_failed_order_source_reports_503_and_valid_empty_period_reports_zero(self):
+        self.client.force_login(self.manager)
+        empty = self.filters | {"start": "2026-11-17", "end": "2026-11-17"}
+        result = self.client.get(API + "/office/dashboard", empty)
+        self.assertEqual(result.json()["metrics"], {"orders": 0, "ordered_total_minor": 0})
+
+        def fail_order_read(execute, sql, params, many, context):
+            if sql.startswith("SELECT") and 'FROM "commerce_order"' in sql:
+                raise OperationalError("test source offline")
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(fail_order_read):
+            for url in (API + "/office/dashboard", API + "/office/orders.csv"):
+                with self.subTest(url=url):
+                    result = self.client.get(url, self.filters)
+                    self.assertEqual(result.status_code, 503)
+                    self.assertEqual(result.json()["code"], "report_source_unavailable")
+                    self.assertNotIn("metrics", result.json())
+            for url in ("/office/", "/office/reports/"):
+                with self.subTest(url=url):
+                    page = self.client.get(url, self.filters)
+                    self.assertContains(page, "Источник данных отчёта временно недоступен.", status_code=503)
+                    self.assertNotContains(page, "data-minor=", status_code=503)
+                    self.assertNotContains(page, "За период нет записей.", status_code=503)
 
     def test_operations_roles_cannot_fetch_sales_or_export(self):
         for user, states in [(self.warehouse, {"ready":1}), (self.logist, {"assigned":1})]:
