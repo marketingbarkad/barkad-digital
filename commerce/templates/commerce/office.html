@@ -33,7 +33,7 @@
     <ul>
       {% for state, count in overview.states.items %}
       <li><span data-state="{{ state }}">{{ state }}</span> · {{ count }}
-        {% if overview.registry_url %}<a href="#work-items" data-filter="{{ state }}">Открыть в реестре</a>{% endif %}
+        {% if overview.registry_url %}<a href="{% url 'sales_registry' %}?start={{ overview.period.start }}&amp;end={{ overview.period.end }}&amp;channel={{ overview.period.channel }}&amp;status={{ state|urlencode }}">Открыть в реестре</a>{% endif %}
       </li>
       {% empty %}<li>За период нет записей.</li>{% endfor %}
     </ul>

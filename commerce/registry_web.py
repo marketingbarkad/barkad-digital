@@ -20,7 +20,9 @@ from . import (
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
+from .fulfillment import require_role
 from .models import Claim, DeliveryPlan, Order, PublicSettings, WarehouseReturn
+from .sales import visible_orders
 
 
 def status_metrics(query, rows, statuses):
@@ -238,6 +240,31 @@ def order_return_results(user, order_id):
         ],
         "financial_results": [refunds.view(row) for row in financial],
     }
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def sales_registry(request):
+    def load_rows():
+        require_role(request.user, "manager")
+        period = reporting.Period.read(request.GET)
+        status = reporting.order_status(request.GET)
+        query = request.GET.get("q", "").strip()
+        if len(query) > 100:
+            raise bad_input("q")
+        orders = reporting.registry_filter(visible_orders(request.user), period.params() | {"status": status})
+        if query:
+            orders = orders.filter(Q(pk__icontains=query) | Q(site__company__name__icontains=query))
+        orders = orders.select_related("site__company").order_by("-created_at", "-pk")
+        with reporting.report_source("digital_orders"):
+            page = listing(request, orders, lambda order: {
+                "order": order, "status": reporting.STATUS_LABELS.get(order.status, order.status),
+            })
+        return page | {"period": period.params(), "q": query, "order_status": status,
+                       "order_states": reporting.STATUS_LABELS}
+
+    return register_page(request, "commerce/sales_registry.html", load_rows)
 
 
 @never_cache

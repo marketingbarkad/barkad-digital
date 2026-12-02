@@ -17,6 +17,7 @@ urlpatterns = [
     path("office/marketing/results/", marketing_web.results, name="marketing_results"),
     path("office/marketing/word/", word_campaign_web.office, name="word_campaign_office"),
     path("office/marketing/referrals/", referral_web.office, name="referral_office"),
+    path("office/orders/", registry_web.sales_registry, name="sales_registry"),
     path("office/orders/<uuid:order_id>/", registry_web.sales_order, name="sales_order"),
     path("office/content/", web.content_office, name="content_office"),
     path("office/content/navigation/", navigation.office, name="website_navigation"),

@@ -1,0 +1,43 @@
+{% extends "commerce/base.html" %}
+{% load retail_text %}
+{% block title %}Реестр заказов · Barkad Digital{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
+{% block content %}
+<main class="bound office" id="main-content" tabindex="-1">
+  <h1>Реестр заказов</h1>
+  {% if error %}
+  <p role="alert">{{ error }}</p>
+  <p><a href="{% url 'sales_registry' %}">Открыть реестр заново</a></p>
+  {% else %}
+  <form method="get" class="filters" aria-label="Фильтры заказов">
+    {% include "commerce/report_filters.html" %}
+    <label>Номер заказа или компания <input name="q" type="search" value="{{ q }}" maxlength="100"></label>
+    <button>Показать</button>
+    <a href="{% url 'sales_registry' %}">Сбросить фильтры</a>
+  </form>
+  <div class="work-item table-wrap" tabindex="0" role="region" aria-label="Заказы по выбранным фильтрам">
+    <table>
+      <thead><tr><th scope="col">Заказ</th><th scope="col">Дата</th><th scope="col">Канал</th><th scope="col">Компания и точка</th><th scope="col">Статус</th><th scope="col">Сумма</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        <tr>
+          <th scope="row"><a href="{% url 'sales_order' item.order.pk %}">{{ item.order.pk }}</a></th>
+          <td><time datetime="{{ item.order.created_at|date:'c' }}">{{ item.order.created_at|date:'d.m.Y H:i' }}</time></td>
+          <td>{% if item.order.site %}B2B{% else %}B2C{% endif %}</td>
+          <td>{% if item.order.site %}{{ item.order.site.company.name }} · {{ item.order.site.name }}{% else %}—{% endif %}</td>
+          <td><span class="retail-state" data-state="{{ item.order.status }}">{{ item.status }}</span></td>
+          <td>{{ item.order.total_minor|som }}</td>
+        </tr>
+      {% empty %}<tr><td colspan="6">Заказы по выбранным фильтрам не найдены.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if prev_query or next_query %}
+  <nav class="office-export" aria-label="Страницы реестра">
+    {% if prev_query %}<a href="?{{ prev_query }}">Предыдущая страница</a>{% endif %}
+    {% if next_query %}<a href="?{{ next_query }}">Следующая страница</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

@@ -7,7 +7,6 @@ const next = document.querySelector('#next-page');
 const filters = new URLSearchParams(document.querySelector('#office-filter')?.dataset.query || '');
 let nextOffset;
 let busy = false;
-let stateFilter = '';
 
 async function act(run) {
   if (busy) return;
@@ -54,18 +53,10 @@ for (const amount of document.querySelectorAll('[data-minor]')) amount.textConte
 for (const label of document.querySelectorAll('[data-state]')) {
   label.textContent = managerLabels[label.dataset.state] || operationLabels[label.dataset.state] || label.dataset.state;
 }
-for (const link of document.querySelectorAll('[data-filter]')) {
-  link.addEventListener('click', () => {
-    stateFilter = link.dataset.filter;
-    act(refresh);
-  });
-}
-
 async function refresh(offset = 0) {
   const path = role === 'manager' ? '/orders' : '/picking-tasks';
   const params = role === 'manager' ? new URLSearchParams(filters) : new URLSearchParams();
   params.set('offset', offset);
-  if (stateFilter) params.set('status', stateFilter);
   const data = await request(path + '?' + params);
   if (offset === 0) items.replaceChildren();
   nextOffset = data.next_offset;

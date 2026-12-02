@@ -11,7 +11,14 @@
     {% endif %}
     {% if staff_role == 'manager' %}
     <div class="office-nav-group">
-      <p>Клиенты и заказы</p>
+      <p>Продажи и клиенты</p>
+      {% url 'sales_registry' as sales_registry_url %}
+      {% with channel=request.GET.channel status=request.GET.status %}
+      <a href="{{ sales_registry_url }}"{% if active == 'sales_order' or active == 'sales_registry' and status != 'cancelled' and channel != 'b2c' and channel != 'b2b' %} aria-current="page"{% endif %}>Все заказы</a>
+      <a href="{{ sales_registry_url }}?channel=b2c"{% if active == 'sales_registry' and status != 'cancelled' and channel == 'b2c' %} aria-current="page"{% endif %}>Заказы B2C</a>
+      <a href="{{ sales_registry_url }}?channel=b2b"{% if active == 'sales_registry' and status != 'cancelled' and channel == 'b2b' %} aria-current="page"{% endif %}>Заказы B2B</a>
+      <a href="{{ sales_registry_url }}?status=cancelled"{% if active == 'sales_registry' and status == 'cancelled' %} aria-current="page"{% endif %}>Отменённые заказы</a>
+      {% endwith %}
       {% include 'commerce/office_link.html' with route='crm_office' label='Клиенты и партнёры' %}
       {% include 'commerce/office_link.html' with route='partner_office' label='Заявки партнёров' %}
       {% include 'commerce/office_link.html' with route='support_office' label='Претензии и отмены' %}
