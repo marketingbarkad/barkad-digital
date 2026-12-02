@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from commerce.models import Company, Membership, Order, OrderLine, Product, Site, SitePrice, StaffProfile
+from commerce.models import Company, Membership, Order, OrderLine, PartnerApplication, Product, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -123,3 +123,73 @@ class PartnersTests(TestCase):
         self.assertEqual(data["items"][1]["changes"], ["product_unavailable"])
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(OrderLine.objects.get(order=self.order, sku="S-1").unit_price_minor, 12500)
+
+
+class PartnerApplicationScopeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.first = users.create_user("partner-manager-first")
+        cls.second = users.create_user("partner-manager-second")
+        cls.director = users.create_user("partner-director")
+        for actor, role in ((cls.first, "manager"), (cls.second, "manager"), (cls.director, "director")):
+            StaffProfile.objects.create(user=actor, role=role)
+        cls.company = Company.objects.create(name="Transferred company", manager=cls.second)
+        site = Site.objects.create(company=cls.company, name="Transferred site")
+        cls.queued = PartnerApplication.objects.create(company_name="Queued applicant", idempotency_key="queued")
+        cls.pending = PartnerApplication.objects.create(company_name="Assigned applicant", idempotency_key="assigned",
+                                                        status="reviewing", reviewer=cls.first, version=2)
+        cls.approved = PartnerApplication.objects.create(company_name="Approved applicant", idempotency_key="approved",
+                                                         status="approved", reviewer=cls.first, site=site, version=3)
+
+    def test_office_api_and_report_show_the_same_queue(self):
+        url = "/office/partners/"
+        api = API + "/partner-applications"
+        all_rows = (self.queued, self.pending, self.approved)
+        for actor, visible in ((self.first, all_rows[:2]), (self.second, (self.queued, self.approved)),
+                               (self.director, all_rows)):
+            with self.subTest(actor=actor.username):
+                self.client.force_login(actor)
+                office = self.client.get(url)
+                response = self.client.get(api)
+                self.assertEqual(response.status_code, 200)
+                self.assertCountEqual([item["id"] for item in response.json()["items"]],
+                                      [str(row.pk) for row in visible])
+                for row in all_rows:
+                    expected = 200 if row in visible else 404
+                    with self.subTest(application=row.company_name):
+                        if expected == 200:
+                            self.assertContains(office, row.company_name)
+                        else:
+                            self.assertNotContains(office, row.company_name)
+                        self.assertEqual(self.client.get(url, {"id": row.pk}).status_code, expected)
+                        self.assertEqual(self.client.get(f"{api}/{row.pk}").status_code, expected)
+                report = self.client.get("/office/reports/b2b/partners/")
+                self.assertEqual(report.context["metrics"]["submitted_applications"], len(visible))
+
+    def test_first_review_claims_queue_and_director_has_read_only_access(self):
+        url = "/office/partners/"
+        api = f"{API}/partner-applications/{self.queued.pk}"
+        self.client.force_login(self.first)
+        start = self.client.post(f"{api}/review", {"action": "start", "version": 1, "reason": "Checking"},
+                                 content_type="application/json")
+        self.assertEqual(start.status_code, 200)
+        self.assertEqual(start.json()["reviewer"], self.first.username)
+        reject = {"action": "reject", "version": 2, "reason": "Review finished"}
+        self.client.force_login(self.second)
+        self.assertEqual(self.client.get(api).status_code, 404)
+        self.assertEqual(self.client.post(f"{api}/review", reject, content_type="application/json").status_code, 404)
+        self.assertEqual(self.client.post(url, {"id": self.queued.pk, **reject}).status_code, 404)
+        self.client.force_login(self.director)
+        detail = self.client.get(url, {"id": self.queued.pk})
+        self.assertContains(detail, self.first.username)
+        self.assertContains(detail, 'href="/office/partners/" aria-current="page"')
+        self.assertNotContains(detail, 'name="action"')
+        self.assertEqual(self.client.post(f"{api}/review", reject, content_type="application/json").status_code, 403)
+        self.assertEqual(self.client.post(url, {"id": self.queued.pk, **reject}).status_code, 403)
+        self.queued.refresh_from_db()
+        self.assertEqual(self.queued.reviewer, self.first)
+        self.assertEqual(self.queued.version, 2)
+        self.assertEqual(self.queued.decisions.count(), 1)
+        self.client.force_login(self.first)
+        self.assertEqual(self.client.post(f"{api}/review", reject, content_type="application/json").status_code, 200)
