@@ -9,7 +9,7 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 
-from .access import staff_role
+from .access import sales_companies, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, missing, operation_key, phone_number, text_field
 from .fulfillment import require_role
 from .models import Company, Membership, PartnerApplication, Site
@@ -74,11 +74,23 @@ def submit(data, key, ip):
     return {"id": str(row.pk), "status": Status.NEW}, 201 if created else 200
 
 
+def visible_applications(user):
+    require_role(user, "manager", "director")
+    rows = PartnerApplication.objects.all()
+    if staff_role(user) == "director":
+        return rows
+    sites = Site.objects.filter(company__in=sales_companies(user))
+    unlinked = Q(site__isnull=True) & (Q(reviewer=user) | Q(reviewer__isnull=True))
+    return rows.filter(unlinked | Q(site_id__in=sites.values("pk")))
+
+
 def applications(user):
-    require_role(user, "manager")
-    duplicates = PartnerApplication.objects.filter(Q(tax_id=OuterRef("tax_id")) | Q(phone=OuterRef("phone"))).exclude(pk=OuterRef("pk"))
+    duplicates = PartnerApplication.objects.filter(
+        Q(tax_id=OuterRef("tax_id")) | Q(phone=OuterRef("phone")),
+    ).exclude(pk=OuterRef("pk"))
     companies = Company.objects.filter(tax_id=OuterRef("tax_id"))
-    return PartnerApplication.objects.annotate(duplicate=Exists(duplicates) | Exists(companies)).select_related("reviewer").order_by("-created_at", "pk")
+    return (visible_applications(user).annotate(duplicate=Exists(duplicates) | Exists(companies))
+            .select_related("reviewer").order_by("-created_at", "pk"))
 
 
 def application_view(row):
@@ -129,7 +141,7 @@ def approve(row, user, data):
 @transaction.atomic
 def review(user, application_id, data):
     require_role(user, "manager")
-    row = PartnerApplication.objects.select_for_update().filter(pk=application_id).first()
+    row = visible_applications(user).select_for_update().filter(pk=application_id).first()
     if row is None:
         raise missing()
     check_version(row, data)

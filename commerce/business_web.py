@@ -230,6 +230,8 @@ def office(request):
     rows = []
     history = []
     try:
+        if request.method == "POST":
+            fulfillment.require_role(request.user, "manager")
         queryset = partners.applications(request.user)
         application_id = request.POST.get("id") if request.method == "POST" else request.GET.get("id")
         if application_id:
@@ -248,8 +250,10 @@ def office(request):
         rows = list(queryset[:100])
     except Problem as problem:
         error, status = str(problem), problem.status
-    allowed = [(code, states[1]) for code, states in partners.TRANSITIONS.items()
-               if selected and selected["status"] in states[0]]
+    allowed = []
+    if selected and staff_role(request.user) == "manager":
+        allowed = [(code, states[1]) for code, states in partners.TRANSITIONS.items()
+                   if selected["status"] in states[0]]
     labels = dict(PartnerApplication.Status.choices)
     if selected:
         selected["status_label"] = labels[selected["status"]]

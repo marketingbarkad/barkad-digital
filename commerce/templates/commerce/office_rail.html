@@ -20,8 +20,8 @@
       <a href="{{ sales_registry_url }}?status=cancelled"{% if active == 'sales_registry' and status == 'cancelled' %} aria-current="page"{% endif %}>Отменённые заказы</a>
       {% endwith %}
       {% include 'commerce/office_link.html' with route='crm_office' label='Клиенты и партнёры' %}
-      {% if staff_role == 'manager' %}
       {% include 'commerce/office_link.html' with route='partner_office' label='Заявки партнёров' %}
+      {% if staff_role == 'manager' %}
       {% include 'commerce/office_link.html' with route='support_office' label='Претензии и отмены' %}
       {% endif %}
     </div>

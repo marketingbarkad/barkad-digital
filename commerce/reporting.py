@@ -19,6 +19,7 @@ from .fulfillment import require_role, visible_picking
 from .models import (
     Claim, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
 )
+from .partners import visible_applications
 from .sales import office_orders
 
 
@@ -308,8 +309,7 @@ def b2b_partner_activity(user, params):
         approved_companies=Count("pk", filter=Q(first_approved_at__isnull=False)),
         new_partners=Count("pk", filter=Q(first_approved_at__gte=start_at)),
     )
-    metrics["submitted_applications"] = PartnerApplication.objects.filter(
-        Q(site__isnull=True) | Q(site__company__in=visible_companies),
+    metrics["submitted_applications"] = visible_applications(user).filter(
         created_at__gte=start_at, created_at__lt=end_at,
     ).count()
     metrics["active_sites"] = Site.objects.filter(company__in=visible_companies, active=True, company__active=True).count()
