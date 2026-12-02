@@ -6,6 +6,7 @@ from django.db import OperationalError, connection
 from django.test import TestCase
 from django.urls import reverse
 
+from commerce.contracts import Problem
 from commerce.models import Audit, Company, Delivery, DeliveryPlan, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
 
 
@@ -52,6 +53,44 @@ class DirectorOfficeTests(TestCase):
         self.assertContains(picking, str(self.order.pk))
         self.assertNotContains(picking, 'Начать сборку')
         self.assertNotContains(picking, 'Назначить сборку')
+
+    def test_director_quick_actions_link_to_six_working_pages_and_keep_supported_filters(self):
+        self.client.force_login(self.director)
+        filters = {'start': '2026-11-01', 'end': '2026-11-03', 'channel': 'b2b', 'status': 'confirmed'}
+        page = self.client.get(reverse('office'), filters)
+        self.assertIn('Быстрые действия', page.content.decode())
+        block = page.content.decode().split('aria-labelledby="director-quick-actions"', 1)[1].split('</section>', 1)[0]
+        self.assertEqual(block.count('<a '), 6)
+        query = 'start=2026-11-01&end=2026-11-03&channel=b2b&status=confirmed'
+        for route, label in (
+            ('sales_registry', 'Заказы'), ('crm_office', 'Клиенты и партнёры'),
+            ('stock_office', 'Остатки'), ('delivery_control', 'Доставка'),
+            ('finance_receivables', 'Дебиторская задолженность'), ('report_office', 'Отчёты'),
+        ):
+            with self.subTest(route=route):
+                url = reverse(route)
+                filtered = route in ('sales_registry', 'report_office')
+                link = f'{url}?{query}' if filtered else url
+                self.assertIn(f'href="{link.replace("&", "&amp;")}">{label}</a>', block)
+                destination = self.client.get(link)
+                self.assertEqual(destination.status_code, 200)
+                if filtered:
+                    self.assertEqual(destination.context['period'], {key: filters[key] for key in ('start', 'end', 'channel')})
+                    self.assertEqual(destination.context['order_status'], filters['status'])
+        self.client.force_login(self.manager)
+        manager_page = self.client.get(reverse('office'), filters)
+        self.assertNotContains(manager_page, 'Быстрые действия')
+        self.assertContains(manager_page, 'Заявки партнёров')
+
+    def test_director_quick_actions_keep_filters_when_order_metrics_unavailable(self):
+        self.client.force_login(self.director)
+        filters = {'start': '2026-11-01', 'end': '2026-11-03', 'channel': 'b2c', 'status': 'cancelled'}
+        with patch('commerce.reporting.dashboard', side_effect=Problem('report_source_unavailable', 'Тестовый сбой', 503)):
+            page = self.client.get(reverse('office'), filters)
+        self.assertEqual(page.status_code, 503)
+        self.assertIn('Быстрые действия', page.content.decode())
+        query = 'start=2026-11-01&amp;end=2026-11-03&amp;channel=b2c&amp;status=cancelled'
+        self.assertContains(page, f'href="{reverse("report_office")}?{query}">Отчёты</a>', status_code=503)
 
     def test_company_is_visible_and_operational_changes_are_denied(self):
         self.client.force_login(self.director)
