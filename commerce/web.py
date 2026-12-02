@@ -172,7 +172,10 @@ def office(request):
         if problem.code != "report_source_unavailable":
             return HttpResponseBadRequest(str(problem))
         source_error = str(problem)
-        overview = {"period": reporting.Period.read(request.GET).params(), "order_status": request.GET.get("status", "")}
+        period = reporting.Period.read(request.GET).params()
+        status = reporting.order_status(request.GET)
+        filters = period | {"status": status} if status else period
+        overview = {"period": period, "order_status": status, "export_query": urlencode(filters)}
     delivery_today = None
     director_events = None
     if role == "director":

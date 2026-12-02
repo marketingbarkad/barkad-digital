@@ -257,6 +257,30 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .office-metrics .office-metric-subtotal { color: var(--muted); font-size: .9rem; font-weight: 650; }
 .office-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-block-end: .8rem; }
 .office-section-heading h2 { margin: 0; }
+.director-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.director-quick-actions a {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-height: 3.5rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--cream);
+  color: var(--red-strong);
+  font-weight: 650;
+  line-height: 1.35;
+  text-decoration: none;
+  text-underline-offset: .2em;
+}
+.director-quick-actions a:is(:hover, :focus-visible) { border-color: var(--red); text-decoration: underline; }
 .director-event-list { margin: 0; padding: 0; list-style: none; }
 .director-event-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .7rem; }
 .director-event-list li + li { border-top: 1px solid var(--line); }

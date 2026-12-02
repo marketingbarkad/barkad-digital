@@ -8,6 +8,7 @@
     {% include "commerce/report_filters.html" with period=overview.period order_status=overview.order_status %}
     <button>Применить</button>
   </form>
+  {% if role == 'director' %}{% include "commerce/director_quick_actions.html" %}{% endif %}
   {% if source_error %}
   <p role="alert">{{ source_error }}</p>
   {% else %}
@@ -55,9 +56,9 @@
     {% include "commerce/director_events.html" %}
   {% endif %}
   <nav class="office-shortcuts" aria-label="Рабочие разделы">
-  {% if role == 'warehouse' or role == 'director' %}<a href="{% url 'stock_office' %}">Мониторинг остатков</a>{% endif %}
+  {% if role == 'warehouse' %}<a href="{% url 'stock_office' %}">Мониторинг остатков</a>{% endif %}
   {% if role == 'logist' or role == 'warehouse' %}<a href="{% url 'shipping_office' %}">Готовые к отгрузке</a>{% endif %}
-  {% if role == 'logist' or role == 'director' %}<a href="{% url 'delivery_control' %}">Контроль доставок</a>{% endif %}
+  {% if role == 'logist' %}<a href="{% url 'delivery_control' %}">Контроль доставок</a>{% endif %}
   {% if perms.commerce.view_gopaypayment %}<a href="{% url 'finance_verification' %}">Тестовые платежи GoPay</a>{% endif %}
   {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}<a href="{% url 'refund_cases' %}">Согласование возвратов</a>{% endif %}
   {% if perms.commerce.change_contentpage or perms.commerce.publish_contentpage %}<a href="{% url 'content_office' %}">Контент и сайт</a>{% endif %}
@@ -66,10 +67,7 @@
   {% if perms.commerce.manage_publicsettings or perms.commerce.manage_nikita or perms.commerce.manage_delivery_zones %}<a href="{% url 'settings_office' %}">Настройки системы</a>{% endif %}
   {% if perms.commerce.manage_marketing_plans %}<a href="{% url 'marketing_office' %}">Маркетинг</a>{% endif %}
   {% if role == 'director' %}
-  <a href="{% url 'sales_registry' %}?{{ export_query }}">Заказы за период</a>
-  <a href="{% url 'crm_office' %}">Клиенты и партнёры</a>
   <a href="{% url 'picking_office' %}">Комплектация</a>
-  <a href="{% url 'finance_receivables' %}">Дебиторская задолженность</a>
   <a href="{% url 'director_overview' section='integrations' %}">Состояние обмена с 1С</a>
   {% elif role == 'manager' %}
   <a href="{% url 'partner_office' %}">Заявки партнёров</a> <a href="{% url 'support_office' %}">Претензии и отмены</a>

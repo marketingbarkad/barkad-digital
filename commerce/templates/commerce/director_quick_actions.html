@@ -1,0 +1,11 @@
+<section class="work-item" aria-labelledby="director-quick-actions">
+  <h2 id="director-quick-actions">Быстрые действия</h2>
+  <ul class="director-quick-actions">
+    <li><a href="{% url 'sales_registry' %}?{{ export_query }}">Заказы</a></li>
+    <li><a href="{% url 'crm_office' %}">Клиенты и партнёры</a></li>
+    <li><a href="{% url 'stock_office' %}">Остатки</a></li>
+    <li><a href="{% url 'delivery_control' %}">Доставка</a></li>
+    <li><a href="{% url 'finance_receivables' %}">Дебиторская задолженность</a></li>
+    <li><a href="{% url 'report_office' %}?{{ export_query }}">Отчёты</a></li>
+  </ul>
+</section>
