@@ -153,3 +153,31 @@ class PartnerFinanceTests(TestCase):
         self.assertEqual(self.client.get(API + self.url).status_code, 200)
         self.assertEqual(self.client.post(API + "/cart/quote", {"lines": [{"sku": "SKU", "quantity": 1}]},
                                           content_type="application/json").status_code, 400)
+
+    def test_partner_navigation_preserves_selected_site_across_catalog_finance_and_order(self):
+        self.grant()
+        Membership.objects.create(user=self.finance, site=self.other_site, finance_access=True)
+        self.client.force_login(self.finance)
+        site = self.other_site.pk
+        cabinet = f"/business/account/?site={site}"
+        finance = f"/business/account/finance/?site={site}"
+        order = Order.objects.create(user=self.finance, site_id=site, address="Бишкек", contact="",
+                                     total_minor=600, payment_method="cash_on_delivery",
+                                     idempotency_key="second-site", request_hash="hash")
+        for path in (cabinet, finance, f"/business/account/orders/{order.pk}/"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertContains(response, 'aria-label="Разделы кабинета"')
+                self.assertContains(response, f'href="{cabinet}#partner-catalog"')
+                self.assertContains(response, f'href="{cabinet}#partner-orders"')
+                self.assertContains(response, f'href="{finance}"')
+
+    def test_partner_navigation_links_only_to_a_site_with_finance_access(self):
+        self.grant()
+        Membership.objects.create(user=self.finance, site=self.other_site, finance_access=False)
+        self.client.force_login(self.finance)
+        response = self.client.get(f"/business/account/?site={self.other_site.pk}")
+        self.assertContains(response, f'href="/business/account/finance/?site={self.site.pk}"')
+        self.assertNotContains(response, f'href="/business/account/finance/?site={self.other_site.pk}"')
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(f"/business/account/?site={self.site.pk}"), "Финансы и документы")
