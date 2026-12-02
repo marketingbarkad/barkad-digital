@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from commerce.models import Company, Order, Outbox, Picking, Site, StaffProfile
+from commerce.models import Company, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
 
 
 class DirectorOfficeTests(TestCase):
@@ -156,3 +156,56 @@ class DirectorDashboardTests(TestCase):
         self.assertEqual(empty.context['overview']['metrics'], {'orders': 0, 'ordered_total_minor': 0})
         self.assertEqual(empty.context['overview']['recent_orders'], [])
         self.assertContains(empty, 'id="director-recent-orders"')
+
+    def test_daily_dynamics_fill_bishkek_dates_and_reconcile_with_order_totals(self):
+        self.client.force_login(self.director)
+        filters = self.period | {'start': '2026-11-18', 'end': '2026-11-20', 'status': 'fulfilled'}
+        dashboard = self.client.get(reverse('office'), filters)
+        overview = dashboard.context['overview']
+        daily = overview['daily_orders']
+        self.assertEqual([row['day'].isoformat() for row in daily], ['2026-11-18', '2026-11-19', '2026-11-20'])
+        self.assertEqual([(row['b2c']['orders'], row['b2b']['orders']) for row in daily], [(1, 0), (3, 3), (0, 0)])
+        self.assertEqual([(row['b2c']['ordered_total_minor'], row['b2b']['ordered_total_minor']) for row in daily],
+                         [(10000, 0), (31200, 30900), (0, 0)])
+        self.assertEqual(sum(row[channel]['ordered_total_minor'] for row in daily for channel in ('b2c', 'b2b')),
+                         overview['metrics']['ordered_total_minor'])
+        self.assertContains(dashboard, 'Динамика заказов по дням')
+        self.assertContains(dashboard, 'Точные значения по дням')
+        self.assertContains(dashboard, '20.11.2026')
+        b2b = self.client.get(reverse('office'), filters | {'channel': 'b2b'})
+        self.assertEqual([row['b2c']['orders'] for row in b2b.context['overview']['daily_orders']], [0, 0, 0])
+        self.assertNotContains(b2b, 'data-series="b2c"')
+        self.assertContains(b2b, 'data-series="b2b"')
+
+    def test_top_products_use_order_snapshots_and_match_assortment_report(self):
+        products = {
+            sku: Product.objects.create(external_id=sku, sku=sku, name=f'New title {sku}', retail_price_minor=99999)
+            for sku in ('DASH-A', 'DASH-B', 'DASH-OLD', 'DASH-CANCEL')
+        }
+        for index, sku, quantity, unit_price in (
+            (2, 'DASH-A', 4, 1000), (3, 'DASH-B', 2, 2500), (5, 'DASH-B', 3, 1500),
+            (0, 'DASH-OLD', 10, 8000), (7, 'DASH-CANCEL', 10, 9000),
+        ):
+            OrderLine.objects.create(order=self.orders[index], product=products[sku], sku=sku,
+                                     name=f'Order title {sku}', unit='pack', quantity=quantity,
+                                     unit_price_minor=unit_price)
+        self.client.force_login(self.director)
+        filters = self.period | {'status': 'fulfilled'}
+        page = self.client.get(reverse('office'), filters)
+        top = page.context['overview']['top_products']
+        self.assertEqual([(row['sku'], row['quantity'], row['line_value_minor'], row['orders']) for row in top],
+                         [('DASH-B', 5, 9500, 2), ('DASH-A', 4, 4000, 1)])
+        self.assertContains(page, 'Order title DASH-B')
+        self.assertNotContains(page, 'New title DASH-B')
+        report_url = reverse('assortment_office')
+        self.assertContains(page, f'{report_url}?start=2026-11-19&amp;end=2026-11-19&amp;channel=all&amp;status=fulfilled&amp;ranking=value')
+        report = self.client.get(report_url, filters | {'ranking': 'value'})
+        self.assertEqual([(row['sku'], row['line_value_minor']) for row in report.context['items']],
+                         [(row['sku'], row['line_value_minor']) for row in top])
+        all_statuses = self.client.get(reverse('office'), self.period | {'channel': 'b2b'})
+        self.assertEqual([row['sku'] for row in all_statuses.context['overview']['top_products']],
+                         ['DASH-CANCEL', 'DASH-B'])
+        self.assertContains(all_statuses, 'channel=b2b&amp;status=all&amp;ranking=value')
+        empty = self.client.get(reverse('office'), self.period | {'start': '2026-11-20', 'end': '2026-11-20'})
+        self.assertEqual(empty.context['overview']['top_products'], [])
+        self.assertContains(empty, 'За выбранный период позиций нет.')
