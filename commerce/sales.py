@@ -8,10 +8,10 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
-from .access import has_partner_access, sites_for, staff_role
+from .access import has_partner_access, sales_companies, sites_for, staff_role
 from . import catalog_browse, catalog_translations, media, pricing, referrals, shared_cart
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural, operation_key, phone_number, text_field
-from .models import Audit, Favorite, Order, OrderLine, Outbox, Product, PromoRedemption, SitePrice, StockUpdate
+from .models import Audit, Favorite, Order, OrderLine, Outbox, Product, PromoRedemption, Site, SitePrice, StockUpdate
 
 
 QUOTE_SALT = "barkad.quote.v1"
@@ -222,10 +222,18 @@ def order_view(order):
     }
 
 
+def office_orders(user):
+    require_user(user)
+    if staff_role(user) == "director":
+        return Order.objects.all()
+    sites = Site.objects.filter(company__in=sales_companies(user))
+    return Order.objects.filter(Q(site__isnull=True) | Q(site_id__in=sites.values("pk")))
+
+
 def visible_orders(user):
     require_user(user)
     if staff_role(user) == "manager":
-        return Order.objects.all()
+        return office_orders(user)
     if staff_role(user):
         raise forbidden()
     if has_partner_access(user):

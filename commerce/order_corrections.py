@@ -5,7 +5,7 @@ from . import delivery_zones, pricing, sales
 from .access import staff_role
 from .contracts import bad_input, check_version, missing, text_field
 from .fulfillment import conflict, require_role
-from .models import Claim, Order, OrderLine, Outbox
+from .models import Claim, OrderLine, Outbox
 from .sales import audit, order_view
 
 
@@ -40,7 +40,7 @@ def view(order, event, *, can_edit=True):
 
 def details(user, order_id):
     require_role(user, "manager", "director")
-    order = Order.objects.filter(pk=order_id).first()
+    order = sales.office_orders(user).filter(pk=order_id).first()
     if order is None:
         raise missing()
     event = Outbox.objects.filter(order=order).first()
@@ -50,8 +50,9 @@ def details(user, order_id):
 @transaction.atomic
 def amend(user, order_id, data):
     require_role(user, "manager")
-    event = Outbox.objects.select_for_update().filter(order_id=order_id).first()
-    order = Order.objects.select_for_update().filter(pk=order_id).first()
+    orders = sales.office_orders(user).filter(pk=order_id)
+    event = Outbox.objects.select_for_update().filter(order__in=orders).first()
+    order = orders.select_for_update().first()
     if order is None:
         raise missing()
     check_version(order, data)

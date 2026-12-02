@@ -30,7 +30,7 @@ def conflict(message):
 @transaction.atomic
 def order_action(user, order_id, data):
     require_role(user, "manager")
-    order = Order.objects.select_for_update().filter(pk=identity(order_id)).first()
+    order = visible_orders(user).select_for_update().filter(pk=identity(order_id)).first()
     if order is None:
         raise missing()
     check_version(order, data)

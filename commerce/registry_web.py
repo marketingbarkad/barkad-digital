@@ -22,6 +22,7 @@ from .api import listing, paging
 from .contracts import Problem, bad_input, identity
 from .fulfillment import require_role
 from .models import Claim, DeliveryPlan, Order, PublicSettings, WarehouseReturn
+from .sales import office_orders
 
 
 def status_metrics(query, rows, statuses):
@@ -252,7 +253,7 @@ def sales_registry(request):
         query = request.GET.get("q", "").strip()
         if len(query) > 100:
             raise bad_input("q")
-        orders = reporting.registry_filter(Order.objects.all(), period.params() | {"status": status})
+        orders = reporting.registry_filter(office_orders(request.user), period.params() | {"status": status})
         if query:
             orders = orders.filter(Q(pk__icontains=query) | Q(site__company__name__icontains=query))
         orders = orders.select_related("site__company").order_by("-created_at", "-pk")

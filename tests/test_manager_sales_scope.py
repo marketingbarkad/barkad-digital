@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from commerce.models import Company, Order, Site, StaffProfile
+from commerce.models import Cancellation, Company, Order, OrderLine, Product, Site, StaffProfile
 
 
 class ManagerSalesScopeTests(TestCase):
@@ -27,6 +27,11 @@ class ManagerSalesScopeTests(TestCase):
             orders.append(Order.objects.create(user=buyer, site=site, address='Бишкек', total_minor=total,
                                                idempotency_key=name, exchange_status='acknowledged'))
         cls.north_order, cls.south_order, cls.queued_order, cls.retail_order = orders
+        for order, sku in ((cls.north_order, 'NORTH'), (cls.south_order, 'SOUTH')):
+            product = Product.objects.create(external_id=sku, sku=sku, name=sku, unit='шт.', category=sku,
+                                             retail_price_minor=order.total_minor, available=10)
+            OrderLine.objects.create(order=order, product=product, sku=sku, name=sku, unit=product.unit,
+                                     quantity=1, unit_price_minor=order.total_minor)
 
     def test_registry_reports_and_export_follow_the_same_scope(self):
         all_orders = (self.north_order, self.south_order, self.queued_order, self.retail_order)
@@ -60,7 +65,7 @@ class ManagerSalesScopeTests(TestCase):
         self.client.force_login(self.first)
         for name in ('b2b_purchases_office', 'b2b_category_trends_office', 'b2b_partner_activity_office'):
             with self.subTest(report=name):
-                self.assertNotContains(self.client.get(reverse(name)), self.south.name)
+                self.assertNotContains(self.client.get(reverse(name), {'status': 'all'}), self.south.name)
         categories = reverse('b2b_category_trends_office')
         self.assertEqual(self.client.get(categories, {'company': self.south.pk}).status_code, 404)
         Company.objects.filter(pk=self.south.pk).update(manager=self.first)
@@ -79,3 +84,17 @@ class ManagerSalesScopeTests(TestCase):
                 self.assertEqual(response.status_code, 404)
         self.south_order.refresh_from_db()
         self.assertEqual(self.south_order.version, 1)
+
+    def test_assortment_and_cancellation_use_sales_scope(self):
+        self.client.force_login(self.first)
+        assortment = self.client.get('/api/v1/office/assortment.csv', {'status': 'all'})
+        self.assertContains(assortment, 'NORTH')
+        self.assertNotIn('SOUTH', assortment.content.decode('utf-8'))
+        cancellation = Cancellation.objects.create(order=self.south_order, user=self.south_order.user,
+                                                   reason='Учебный заказ', idempotency_key='cancel')
+        response = self.client.post(f'/api/v1/cancellations/{cancellation.pk}/decision',
+                                    {'action': 'reject', 'version': 1, 'reason': 'Учебный заказ'},
+                                    content_type='application/json')
+        self.assertEqual(response.status_code, 404)
+        cancellation.refresh_from_db()
+        self.assertEqual(cancellation.status, 'pending_review')

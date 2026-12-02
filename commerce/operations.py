@@ -192,7 +192,7 @@ def cancellations(user):
 @transaction.atomic
 def decide_cancellation(user, cancellation_id, data):
     require_role(user, "manager")
-    row = Cancellation.objects.select_for_update().filter(pk=cancellation_id).first()
+    row = cancellations(user).select_for_update().filter(pk=cancellation_id).first()
     if row is None:
         raise missing()
     check_version(row, data)

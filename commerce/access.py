@@ -6,12 +6,13 @@ from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
 from . import nikita, nikita_config
-from .contracts import Problem, bad_input, phone_number, identity, text_field
-from .models import ApiSession, CustomerProfile, Membership, PhoneChallenge, StaffProfile
+from .contracts import Problem, bad_input, forbidden, phone_number, identity, text_field
+from .models import ApiSession, Company, CustomerProfile, Membership, PhoneChallenge, StaffProfile
 
 
 User = get_user_model()
@@ -20,6 +21,15 @@ User = get_user_model()
 def staff_role(user):
     profile = getattr(user, "staff_profile", None)
     return profile.role if profile else None
+
+
+def sales_companies(user):
+    role = staff_role(user)
+    if role == "director":
+        return Company.objects.all()
+    if role == "manager":
+        return Company.objects.filter(Q(manager=user) | Q(manager__isnull=True))
+    raise forbidden()
 
 
 def sites_for(user):

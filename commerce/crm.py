@@ -2,18 +2,15 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Q
 
-from .access import staff_role
+from .access import sales_companies, staff_role
 from .contracts import Problem, check_version, missing, natural, text_field
 from .fulfillment import require_role
-from .models import Company, Site
+from .models import Site
 
 
 def companies(actor):
     require_role(actor, "manager", "director")
-    rows = Company.objects.order_by("name", "pk")
-    if staff_role(actor) == "director":
-        return rows
-    return rows.filter(Q(manager=actor) | Q(manager__isnull=True))
+    return sales_companies(actor).order_by("name", "pk")
 
 
 def company_view(row):

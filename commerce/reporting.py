@@ -13,12 +13,13 @@ from django.db.models.functions import Cast, Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
 
-from .access import staff_role
+from .access import sales_companies, staff_role
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
 from .models import (
-    Claim, Company, Delivery, Order, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
+    Claim, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
 )
+from .sales import office_orders
 
 
 logger = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ def dashboard(user, params):
         status = order_status(params)
         if status:
             filters["status"] = status
-        rows = registry_filter(Order.objects.all(), filters)
+        rows = registry_filter(office_orders(user), filters)
         source = "digital_orders"
         with report_source(source):
             grouped = list(rows.order_by().values("status").annotate(
@@ -145,7 +146,8 @@ def dashboard(user, params):
 
 def export_orders(user, params):
     require_role(user, "manager", "director")
-    rows = registry_filter(Order.objects.all(), Period.read(params).params() | {"status": params.get("status")})
+    filters = Period.read(params).params() | {"status": params.get("status")}
+    rows = registry_filter(office_orders(user), filters)
     with report_source("digital_orders"):
         dataset = list(rows.order_by("created_at", "pk").values_list(
             "pk", "created_at", "site_id", "status", "total_minor")[:10001])
@@ -203,7 +205,7 @@ def b2b_purchases(user, params):
             raise bad_input("max_categories") from None
         if not 1 <= max_categories <= 2_147_483_647:
             raise bad_input("max_categories")
-    qualifying = Order.objects.filter(site__isnull=False)
+    qualifying = office_orders(user).filter(site__isnull=False)
     if status != "all":
         qualifying = qualifying.filter(status=status)
     earlier = qualifying.filter(site__company_id=OuterRef("site__company_id")).filter(
@@ -248,8 +250,8 @@ def b2b_category_trends(user, params):
     metadata, combined, start_at = b2b_periods(params)
     status = metadata["status"]
     company_id = None
-    companies = Company.objects.order_by("name", "pk").values("id", "name")
-    lines = combined.filter(OrderLine.objects.all(), "order__")
+    companies = sales_companies(user).order_by("name", "pk").values("id", "name")
+    lines = combined.filter(OrderLine.objects.filter(order__in=office_orders(user)), "order__")
     if params.get("company"):
         try:
             company_id = UUID(params["company"])
@@ -299,16 +301,18 @@ def b2b_partner_activity(user, params):
         application__site__company_id=OuterRef("pk"),
         after=PartnerApplication.Status.APPROVED, created_at__lt=end_at,
     ).order_by("created_at").values("created_at")
-    companies = Company.objects.annotate(first_approved_at=Subquery(approvals[:1]))
+    visible_companies = sales_companies(user)
+    companies = visible_companies.annotate(first_approved_at=Subquery(approvals[:1]))
     metrics = companies.aggregate(
         registered_companies=Count("pk"),
         approved_companies=Count("pk", filter=Q(first_approved_at__isnull=False)),
         new_partners=Count("pk", filter=Q(first_approved_at__gte=start_at)),
     )
     metrics["submitted_applications"] = PartnerApplication.objects.filter(
+        Q(site__isnull=True) | Q(site__company__in=visible_companies),
         created_at__gte=start_at, created_at__lt=end_at,
     ).count()
-    metrics["active_sites"] = Site.objects.filter(active=True, company__active=True).count()
+    metrics["active_sites"] = Site.objects.filter(company__in=visible_companies, active=True, company__active=True).count()
 
     delivered = Q(site__order__status="fulfilled", site__order__created_at__lt=end_at)
     in_period = delivered & Q(site__order__created_at__gte=start_at)
@@ -354,7 +358,7 @@ def assortment(user, params):
     if ranking not in ASSORTMENT_RANKINGS:
         raise bad_input("ranking")
     category = text_field(params, "category", 120, required=False)
-    rows = period.filter(OrderLine.objects.all(), "order__")
+    rows = period.filter(OrderLine.objects.filter(order__in=office_orders(user)), "order__")
     if status != "all":
         rows = rows.filter(order__status=status)
     if category:
@@ -406,7 +410,7 @@ def save_report(user, data):
     period = Period.read(data)
     params = period.params()
     status = text_field(data, "status", 24, required=False)
-    registry_filter(Order.objects.all(), params | {"status": status})
+    order_status({"status": status})
     if status:
         params["status"] = status
     row, created = rows.get_or_create(user=user, name=name, defaults={"parameters": params})
