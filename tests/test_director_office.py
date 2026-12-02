@@ -88,7 +88,9 @@ class DirectorOfficeTests(TestCase):
         account = get_user_model().objects.get(username='demo-director')
         self.assertTrue(account.is_active)
         self.assertFalse(account.is_superuser)
+        self.assertFalse(account.is_staff)
         self.assertEqual(account.staff_profile.role, StaffProfile.Role.DIRECTOR)
         self.assertRedirects(self.client.post(reverse('office_login'), {
             'username': account.username, 'password': password,
         }), reverse('office'))
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
