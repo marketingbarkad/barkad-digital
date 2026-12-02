@@ -2,6 +2,7 @@ import os
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
@@ -23,6 +24,7 @@ class Command(BaseCommand):
         for name, role in [
             ("demo-partner", None), ("demo-manager", "manager"), ("demo-warehouse", "warehouse"),
             ("demo-logist", "logist"), ("demo-courier", "courier"), ("demo-expediter", "expediter"),
+            ("demo-director", "director"), ("demo-quality", "quality"),
         ]:
             user, created = users.objects.get_or_create(
                 username=name, defaults={"is_staff": role in {"manager", "warehouse", "logist"}},
@@ -32,6 +34,19 @@ class Command(BaseCommand):
                 user.save(update_fields=("password",))
             if role:
                 StaffProfile.objects.get_or_create(user=user, defaults={"role": role})
+        for name, permissions in (
+            ("demo-admin", ("manage_staffprofile", "manage_publicsettings", "manage_delivery_zones")),
+            ("demo-finance", ("view_accountsnapshot", "view_accountingdocument", "view_gopaypayment", "view_refundcase")),
+            ("demo-marketing", ("manage_marketing_plans", "manage_word_campaign", "manage_referrals")),
+            ("demo-editor", ("change_contentpage", "publish_contentpage")),
+        ):
+            user, created = users.objects.get_or_create(username=name)
+            if created:
+                user.set_password(password)
+                user.save(update_fields=("password",))
+                user.user_permissions.add(*Permission.objects.filter(
+                    content_type__app_label="commerce", codename__in=permissions,
+                ))
         company, _ = Company.objects.get_or_create(name="Демонстрационный партнёр")
         site, _ = Site.objects.get_or_create(company=company, name="Учебная торговая точка")
         Membership.objects.get_or_create(user=users.objects.get(username="demo-partner"), site=site)
