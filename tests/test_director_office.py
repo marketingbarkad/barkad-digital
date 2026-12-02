@@ -1,10 +1,12 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import OperationalError, connection
 from django.test import TestCase
 from django.urls import reverse
 
-from commerce.models import Company, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
+from commerce.models import Company, Delivery, DeliveryPlan, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
 
 
 class DirectorOfficeTests(TestCase):
@@ -209,3 +211,102 @@ class DirectorDashboardTests(TestCase):
         empty = self.client.get(reverse('office'), self.period | {'start': '2026-11-20', 'end': '2026-11-20'})
         self.assertEqual(empty.context['overview']['top_products'], [])
         self.assertContains(empty, 'За выбранный период позиций нет.')
+
+
+class DirectorDeliveryTodayTests(TestCase):
+    now = datetime(2026, 11, 18, 18, 30, tzinfo=timezone.utc)
+    day = date(2026, 11, 19)
+
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.director = users.create_user('delivery-panel-director')
+        StaffProfile.objects.create(user=cls.director, role='director')
+        cls.manager = users.create_user('delivery-panel-manager')
+        StaffProfile.objects.create(user=cls.manager, role='manager')
+        worker = users.create_user('delivery-panel-worker')
+        buyer = users.create_user('delivery-panel-buyer')
+        site = Site.objects.create(company=Company.objects.create(name='Delivery partner'), name='Shop')
+
+        def route(name, day, channel='b2c', **fields):
+            return DeliveryPlan.objects.create(name=name, day=day, shift='morning', channel=channel,
+                                               capacity=10, assignee=worker, **fields)
+
+        def stop(key, status, *, plan=None, channel='b2c', order=None, created=None, **fields):
+            if order is None:
+                order = Order.objects.create(user=buyer, idempotency_key=key, total_minor=100,
+                                             site=site if channel == 'b2b' else None)
+            delivery = Delivery.objects.create(order=order, plan=plan, status=status, assignee=worker, **fields)
+            Delivery.objects.filter(pk=delivery.pk).update(created_at=created or cls.now)
+            return delivery
+
+        today = route('Today', cls.day)
+        closed = route('Closed', cls.day, closed_at=cls.now)
+        wholesale = route('Wholesale', cls.day, channel='b2b')
+        yesterday = route('Yesterday', cls.day - timedelta(days=1))
+        cls.in_transit = stop('ongoing', 'in_transit', plan=today, created=cls.now - timedelta(days=1))
+        cls.delivered = stop('delivered', 'delivered', plan=closed)
+        cls.partial = stop('partial', 'partial', plan=wholesale, channel='b2b')
+        cls.failed = stop('failed', 'failed', channel='b2b')
+        old = stop('old-attempt', 'failed', plan=today, is_current=False)
+        cls.retry = stop('retry', 'assigned', order=old.order, attempt=2, created=cls.now - timedelta(days=1),
+                         retry_starts_at=cls.now, retry_ends_at=cls.now + timedelta(hours=1))
+        stop('yesterday', 'assigned', plan=yesterday)
+        stop('cancelled', 'cancelled', plan=today)
+        stop('unplanned-yesterday', 'assigned', created=cls.now - timedelta(days=1))
+        prior = stop('future-previous-attempt', 'failed', is_current=False)
+        stop('future-retry', 'assigned', order=prior.order, attempt=2, retry_starts_at=cls.now + timedelta(days=1),
+             retry_ends_at=cls.now + timedelta(days=1, hours=1))
+
+    def test_today_uses_bishkek_route_and_retry_dates_and_links_to_same_rows(self):
+        self.client.force_login(self.director)
+        with patch('django.utils.timezone.now', return_value=self.now):
+            page = self.client.get(reverse('office'), {'start': '2026-11-15', 'end': '2026-11-15', 'status': 'cancelled'})
+        self.assertContains(page, 'Доставка сегодня')
+        self.assertContains(page, '19.11.2026')
+        delivery = page.context['delivery_today']
+        self.assertEqual(delivery['total'], 5)
+        self.assertEqual(delivery['active_routes'], 1)
+        self.assertEqual({row['code']: row['count'] for row in delivery['cards']},
+                         {'in_transit': 1, 'delivered': 1, 'partial': 1, 'failed': 1})
+        rows = (self.in_transit, self.delivered, self.partial, self.failed, self.retry)
+        registry = reverse('delivery_control')
+        self.assertContains(page, f'{registry}?day=2026-11-19&amp;current=1')
+        response = self.client.get(f'{registry}?{delivery["query"]}')
+        self.assertCountEqual([row['id'] for row in response.context['items']], [str(row.pk) for row in rows])
+        for card, row in zip(delivery['cards'], rows):
+            self.assertContains(page, f'{registry}?day=2026-11-19&amp;current=1&amp;status={card["code"]}')
+            response = self.client.get(f'{registry}?{card["query"]}')
+            self.assertEqual([item['id'] for item in response.context['items']], [str(row.pk)])
+        self.assertContains(response, 'value="2026-11-19"')
+        self.assertContains(response, 'name="current" value="1" checked')
+
+    def test_channel_filters_apply_on_dashboard_and_api_and_manager_has_no_panel(self):
+        self.client.force_login(self.director)
+        with patch('django.utils.timezone.now', return_value=self.now):
+            page = self.client.get(reverse('office'), {'channel': 'b2b'})
+        delivery = page.context['delivery_today']
+        self.assertEqual(delivery['total'], 2)
+        self.assertEqual(delivery['active_routes'], 0)
+        self.assertIn('channel=b2b', delivery['query'])
+        api = '/api/v1/office/deliveries'
+        response = self.client.get(f'{api}?{delivery["query"]}')
+        self.assertCountEqual([row['id'] for row in response.json()['items']],
+                              [str(self.partial.pk), str(self.failed.pk)])
+        self.assertEqual(self.client.get(api, {'day': '2026-11-31'}).status_code, 400)
+        self.assertEqual(self.client.get(api, {'current': 'other'}).status_code, 400)
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(reverse('office')), 'Доставка сегодня')
+        self.assertEqual(self.client.get(f'{api}?{delivery["query"]}').status_code, 403)
+
+    def test_unavailable_delivery_source_leaves_order_metrics_visible(self):
+        def fail_delivery_read(execute, sql, params, many, context):
+            if sql.startswith('SELECT') and 'FROM "commerce_delivery"' in sql:
+                raise OperationalError('Delivery source unavailable')
+            return execute(sql, params, many, context)
+
+        self.client.force_login(self.director)
+        with self.assertLogs('commerce.reporting', level='ERROR'), connection.execute_wrapper(fail_delivery_read):
+            page = self.client.get(reverse('office'))
+        self.assertContains(page, 'Последние заказы')
+        self.assertContains(page, 'Данные о доставках временно недоступны.')
