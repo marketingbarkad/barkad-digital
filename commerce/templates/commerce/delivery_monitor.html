@@ -11,6 +11,8 @@
   {% include "commerce/operations_metrics.html" %}
   <form method="get" class="filters" aria-label="Фильтры доставок">
     {% if plan_id %}<input type="hidden" name="plan_id" value="{{ plan_id }}">{% endif %}
+    <label>Дата доставки <input type="date" name="day" value="{{ request.GET.day }}"></label>
+    <label><input type="checkbox" name="current" value="1"{% if request.GET.current == '1' %} checked{% endif %}> Только текущие попытки</label>
     <label>Канал <select name="channel">
       <option value="">Все</option>
       <option value="b2c" {% if request.GET.channel == 'b2c' %}selected{% endif %}>Розница</option>

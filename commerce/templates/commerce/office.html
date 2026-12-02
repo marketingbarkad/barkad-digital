@@ -50,6 +50,7 @@
     <small>Период определяется по дате создания заказа, время Бишкека.</small>
   </section>
   {% endif %}
+  {% if role == 'director' %}{% include "commerce/director_delivery_today.html" %}{% endif %}
   <nav class="office-shortcuts" aria-label="Рабочие разделы">
   {% if role == 'warehouse' or role == 'director' %}<a href="{% url 'stock_office' %}">Мониторинг остатков</a>{% endif %}
   {% if role == 'logist' or role == 'warehouse' %}<a href="{% url 'shipping_office' %}">Готовые к отгрузке</a>{% endif %}

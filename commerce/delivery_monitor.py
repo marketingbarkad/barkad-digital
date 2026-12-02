@@ -1,4 +1,7 @@
-from django.db.models import OuterRef, Q, Subquery
+from datetime import datetime, time, timedelta
+from urllib.parse import urlencode
+
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -6,6 +9,7 @@ from .contracts import bad_input, identity
 from .fulfillment import DELIVERY_STATES, require_role
 from .models import Audit, Delivery
 from .redelivery import REDISPATCH_DECISION, may_release
+from .reporting import BISHKEK, date_field
 
 
 STATUSES = {"assigned": "Назначено", "collected": "Получено на складе", "in_transit": "В пути",
@@ -23,9 +27,9 @@ def event_time(*actions):
     return Subquery(event.values("happened_at")[:1])
 
 
-def deliveries(user, params):
+def delivery_rows(user, params):
     require_role(user, "logist", "director")
-    rows = Delivery.objects.exclude(status="cancelled").select_related("assignee", "order", "plan", "warehouse_return")
+    rows = Delivery.objects.exclude(status="cancelled")
     status, channel, assignee = (params.get(key, "") for key in ("status", "channel", "assignee_id"))
     if status:
         if status not in STATUSES:
@@ -41,6 +45,44 @@ def deliveries(user, params):
         if not assignee.isascii() or not assignee.isdecimal() or len(assignee) > 10 or not 0 < int(assignee) < 2**31:
             raise bad_input("assignee_id")
         rows = rows.filter(assignee_id=int(assignee))
+    if day := date_field(params, "day", None):
+        start = datetime.combine(day, time.min, BISHKEK)
+        end = datetime.combine(day + timedelta(days=1), time.min, BISHKEK)
+        rows = rows.filter(
+            Q(plan__day=day)
+            | Q(plan__isnull=True, retry_starts_at__gte=start, retry_starts_at__lt=end)
+            | Q(plan__isnull=True, retry_starts_at__isnull=True, created_at__gte=start, created_at__lt=end)
+        )
+    current = params.get("current", "")
+    if current not in ("", "1"):
+        raise bad_input("current")
+    return rows.filter(is_current=True) if current else rows
+
+
+def today(user, channel):
+    day = timezone.localdate(timezone=BISHKEK)
+    params = {"day": day.isoformat(), "current": "1"}
+    if channel != "all":
+        params["channel"] = channel
+    statuses = ("in_transit", "delivered", "partial", "failed")
+    counts = delivery_rows(user, params).aggregate(
+        total=Count("pk"),
+        active_routes=Count("plan_id", distinct=True, filter=Q(
+            plan__closed_at__isnull=True, status__in=("assigned", "collected", "in_transit"),
+        )),
+        **{code: Count("pk", filter=Q(status=code)) for code in statuses},
+    )
+    return {
+        "day": day, "total": counts["total"], "active_routes": counts["active_routes"],
+        "query": urlencode(params),
+        "route_query": urlencode({key: value for key, value in params.items() if key != "current"}),
+        "cards": [{"code": code, "label": STATUSES[code], "count": counts[code],
+                   "query": urlencode({**params, "status": code})} for code in statuses],
+    }
+
+
+def deliveries(user, params):
+    rows = delivery_rows(user, params).select_related("assignee", "order", "plan", "warehouse_return")
     return rows.annotate(
         collected_at=event_time("delivery_collect"), departed_at=event_time("delivery_depart"),
         finished_at=event_time("delivery_deliver", "delivery_partial", "delivery_fail"),

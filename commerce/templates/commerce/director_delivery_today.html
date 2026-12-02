@@ -1,0 +1,19 @@
+<section class="work-item" aria-labelledby="director-delivery-today">
+  <div class="office-section-heading">
+    <h2 id="director-delivery-today">Доставка сегодня</h2>
+    {% if delivery_today %}<a href="{% url 'delivery_control' %}?{{ delivery_today.query }}">Открыть реестр доставок</a>{% endif %}
+  </div>
+  {% if delivery_today %}
+  <p>{{ delivery_today.day|date:"d.m.Y" }} · Бишкек · Текущие попытки доставки</p>
+  <dl class="office-metrics">
+    <div><dt>Всего доставок</dt><dd>{{ delivery_today.total }}</dd></div>
+    <div><dt>Активные маршруты</dt><dd>{{ delivery_today.active_routes }}</dd></div>
+    {% for card in delivery_today.cards %}
+    <div><dt><a href="{% url 'delivery_control' %}?{{ card.query }}">{{ card.label }}</a></dt><dd>{{ card.count }}</dd></div>
+    {% endfor %}
+  </dl>
+  <a href="{% url 'delivery_summary' %}?{{ delivery_today.route_query }}">Сводка маршрутов</a>
+  {% else %}
+  <p role="status">Данные о доставках временно недоступны.</p>
+  {% endif %}
+</section>

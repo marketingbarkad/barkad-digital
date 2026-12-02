@@ -11,7 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 
-from . import account, catalog_browse, catalog_seo, catalog_translations, content, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, seo, shared_cart, word_campaign
+from . import account, catalog_browse, catalog_seo, catalog_translations, content, delivery_monitor, homepage, media, product_review_web, product_reviews, recipes, reporting, retail_ui, seo, shared_cart, word_campaign
 from .access import buyer_browser, staff_role, token_user
 from .contracts import Problem, bad_input
 from .office_access import destination
@@ -173,6 +173,14 @@ def office(request):
             return HttpResponseBadRequest(str(problem))
         source_error = str(problem)
         overview = {"period": reporting.Period.read(request.GET).params(), "order_status": request.GET.get("status", "")}
+    delivery_today = None
+    if role == "director":
+        try:
+            with reporting.report_source("deliveries"):
+                delivery_today = delivery_monitor.today(request.user, overview["period"]["channel"])
+        except Problem as problem:
+            if problem.code != "report_source_unavailable":
+                raise
     assignees = []
     if role == "logist":
         assignees = get_user_model().objects.filter(
@@ -185,6 +193,7 @@ def office(request):
     return render(request, "commerce/office.html", {
         "states": states, "role": role, "assignees": assignees, "overview": overview,
         "export_query": overview.get("export_query", ""), "source_error": source_error,
+        "delivery_today": delivery_today,
         "order_states": reporting.STATUS_LABELS if role in {"manager", "director"} else {},
     }, status=503 if source_error else 200)
 
