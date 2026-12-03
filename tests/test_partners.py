@@ -142,6 +142,45 @@ class PartnerApplicationScopeTests(TestCase):
         cls.approved = PartnerApplication.objects.create(company_name="Approved applicant", idempotency_key="approved",
                                                          status="approved", reviewer=cls.first, site=site, version=3)
 
+    def test_office_application_search_combines_status_and_manager_scope(self):
+        url = "/office/partners/"
+        PartnerApplication.objects.filter(pk=self.pending.pk).update(tax_id="12345678901234", phone="+996555112233")
+        PartnerApplication.objects.filter(pk=self.approved.pk).update(tax_id="12345678901234")
+        self.client.force_login(self.first)
+        filtered = self.client.get(url, {"q": "applicant", "status": "reviewing"})
+        self.assertContains(filtered, self.pending.company_name)
+        self.assertNotIn(self.queued.company_name, filtered.content.decode())
+        for query in ("12345678901234", "555112233"):
+            with self.subTest(query=query):
+                found = self.client.get(url, {"q": query})
+                self.assertContains(found, self.pending.company_name)
+                self.assertNotIn(self.approved.company_name, found.content.decode())
+                self.assertNotIn(self.queued.company_name, found.content.decode())
+        self.client.force_login(self.director)
+        self.assertContains(self.client.get(url, {"q": "12345678901234"}), self.approved.company_name)
+
+    def test_office_older_application_retains_search_context_through_review(self):
+        PartnerApplication.objects.bulk_create([
+            PartnerApplication(company_name=f"New applicant {index}", idempotency_key=f"queue-{index}")
+            for index in range(100)
+        ])
+        self.client.force_login(self.first)
+        url = "/office/partners/"
+        filters = "q=applicant&status=new"
+        first = self.client.get(f"{url}?{filters}")
+        self.assertNotIn(self.queued.company_name, first.content.decode())
+        second = f"{filters}&page=2"
+        self.assertIn(f'?{second.replace("&", "&amp;")}', first.content.decode())
+        selected = f"{url}?{second}&id={self.queued.pk}"
+        self.assertContains(self.client.get(f"{url}?{second}"), selected[len(url):].replace("&", "&amp;"))
+        decision = {"id": self.queued.pk, "version": 1, "action": "start", "reason": "Проверяем заявку"}
+        self.assertRedirects(self.client.post(selected, decision), selected)
+        self.queued.refresh_from_db()
+        self.assertEqual((self.queued.status, self.queued.reviewer), ("reviewing", self.first))
+        detail = self.client.get(selected)
+        self.assertContains(detail, "Проверяем заявку")
+        self.assertContains(detail, 'name="q" type="search" value="applicant"')
+
     def test_office_api_and_report_show_the_same_queue(self):
         url = "/office/partners/"
         api = API + "/partner-applications"
