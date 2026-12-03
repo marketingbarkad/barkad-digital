@@ -19,6 +19,8 @@ class ExceptionFlowTests(TestCase):
         cls.courier_two = users.objects.create_user("courier2")
         cls.expeditor = users.objects.create_user("expeditor")
         cls.warehouse = users.objects.create_user("warehouse")
+        cls.manager = users.objects.create_user("manager")
+        StaffProfile.objects.create(user=cls.manager, role="manager")
         for user, role in ((cls.logist, "logist"), (cls.courier, "courier"), (cls.courier_two, "courier"),
                            (cls.expeditor, "expediter"), (cls.warehouse, "warehouse")):
             StaffProfile.objects.create(user=user, role=role)
@@ -102,8 +104,25 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(result.json()["status"], "partial")
         self.client.force_login(self.partner)
         draft = {"order_id": str(order.pk), "sku": self.product.sku, "quantity": 2, "reason": "Нарушена упаковка"}
-        self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-1").status_code, 201)
+        details_path = f"{API}/orders/{order.pk}"
+        web_path = f"/business/account/orders/{order.pk}/"
+        opened = self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-1")
+        self.assertEqual(opened.status_code, 201)
+        self.assertEqual(self.client.get(details_path).json()["claim_eligible_lines"], {self.product.sku: 1})
+        self.assertContains(self.client.get(web_path), "Доступно для претензии: 1")
         self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-1").status_code, 200)
         self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-2").json()["code"], "claim_quantity")
+        last = self.post("/claims", draft | {"quantity": 1}, HTTP_IDEMPOTENCY_KEY="claim-last")
+        self.assertEqual(last.status_code, 201)
+        self.assertEqual(self.client.get(details_path).json()["claim_eligible_lines"], {})
+        self.assertNotContains(self.client.get(web_path), 'name="flow" value="claim"')
+        self.client.force_login(self.manager)
+        claim_path = f"/claims/{opened.json()['id']}"
+        self.assertEqual(self.client.get(API + claim_path).json()["quantity"], 2)
+        decision = {"version": 1, "action": "reject", "reason": "Проверили упаковку"}
+        self.assertEqual(self.post(claim_path + "/decision", decision).json()["status"], "rejected")
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.get(details_path).json()["claim_eligible_lines"], {self.product.sku: 2})
+        self.assertContains(self.client.get(web_path), "Доступно для претензии: 2")
         self.client.force_login(self.customer)
         self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-3").status_code, 404)
