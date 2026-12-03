@@ -5,7 +5,24 @@
 <main class="bound office">
   <h1>Претензии и отмены</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-  <h2>Претензии</h2>
+  {% if claim_statuses %}
+  <h2 id="support-claims">Претензии</h2>
+  <form class="work-item" method="get" action="{% url 'support_office' %}#support-claims">
+    <label>Поиск по претензиям
+      <input type="search" name="claim_q" value="{{ claim_query }}" maxlength="160"
+             placeholder="Номер заказа, товар, компания или причина">
+    </label>
+    <label>Статус претензии
+      <select name="claim_status">
+        <option value="">Все статусы</option>
+        {% for value, label in claim_statuses.items %}
+        <option value="{{ value }}"{% if value == claim_status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Найти</button>
+    {% if claim_query or claim_status %}<a href="{% url 'support_office' %}#support-claims">Сбросить фильтры</a>{% endif %}
+  </form>
   {% for row in claims %}
   <article class="work-item">
     <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
@@ -29,7 +46,15 @@
     </form>
     {% endif %}
   </article>
-  {% empty %}<p>Претензий пока нет.</p>{% endfor %}
+  {% empty %}<p>{% if claim_query or claim_status %}По заданным условиям претензий нет.{% else %}Претензий пока нет.{% endif %}</p>{% endfor %}
+  {% if prev_claim_query or next_claim_query %}
+  <nav class="work-item" aria-label="Страницы списка претензий">
+    {% if prev_claim_query %}<a href="?{{ prev_claim_query }}#support-claims">Назад</a>{% endif %}
+    <span>Страница {{ claims.number }} из {{ claims.paginator.num_pages }}</span>
+    {% if next_claim_query %}<a href="?{{ next_claim_query }}#support-claims">Далее</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
   <h2>Запросы на отмену</h2>
   {% for row in cancellations %}
   <article class="work-item">

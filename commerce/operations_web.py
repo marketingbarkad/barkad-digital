@@ -1,7 +1,11 @@
+from urllib.parse import urlencode
+from uuid import UUID
+
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -93,35 +97,76 @@ def returns(request):
     }, status=status)
 
 
+CLAIM_STATUSES = {
+    "open": "Новые", "reviewing": "На рассмотрении", "accepted": "Одобренные", "rejected": "Отклонённые",
+}
+
+
+def support_claims(user, query, state):
+    rows = claims.visible_claims(user)
+    if state:
+        rows = rows.filter(status=state)
+    if query:
+        matches = (Q(line__sku__icontains=query) | Q(line__name__icontains=query) | Q(reason__icontains=query)
+                   | Q(line__order__site__name__icontains=query)
+                   | Q(line__order__site__company__name__icontains=query))
+        try:
+            order_id = UUID(query)
+        except ValueError:
+            pass
+        else:
+            matches |= Q(line__order_id=order_id)
+        rows = rows.filter(matches)
+    return claim_photos.with_photos(rows, user)
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
 def support(request):
-    claim_rows, cancellation_rows = [], []
-    error, status = "", 200
     try:
         require_role(request.user, "manager")
-        if request.method == "POST":
+    except Problem as problem:
+        return render(request, "commerce/support.html", {"error": str(problem)}, status=problem.status)
+
+    query = request.GET.get("claim_q", "").strip()[:160]
+    state = request.GET.get("claim_status", "")
+    if state not in CLAIM_STATUSES:
+        state = ""
+    filters = {key: value for key, value in (("claim_q", query), ("claim_status", state)) if value}
+    page_number = request.GET.get("claims_page", "")
+    error, status = "", 200
+    if request.method == "POST":
+        try:
             row_id, data = submission(request)
             flow = data.get("flow")
             if flow == "claim":
                 claims.decide_claim(request.user, row_id, data)
+                if page_number.isascii() and page_number.isdecimal() and len(page_number) <= 9:
+                    filters["claims_page"] = page_number
+                if filters:
+                    return redirect(f"{reverse('support_office')}?{urlencode(filters)}#support-claims")
             elif flow == "cancellation":
                 operations.decide_cancellation(request.user, row_id, data)
             else:
                 raise bad_input("flow")
             return redirect("support_office")
-        claim_rows = list(claim_photos.with_photos(claims.visible_claims(request.user), request.user)[:60])
-        cancellation_rows = list(operations.support_cancellations(request.user)[:60])
-        for row in cancellation_rows:
-            task = getattr(row.order, "picking", None)
-            row.can_confirm_external = (row.status == "external_pending" and row.assigned_stop
-                                        and task is not None and task.status == "pending"
-                                        and operations.externally_cancellable(row.order))
-    except Problem as problem:
-        error, status = str(problem), problem.status
+        except Problem as problem:
+            error, status = str(problem), problem.status
+
+    page = Paginator(support_claims(request.user, query, state), 60).get_page(page_number)
+    previous = urlencode(filters | {"claims_page": page.previous_page_number()}) if page.has_previous() else ""
+    following = urlencode(filters | {"claims_page": page.next_page_number()}) if page.has_next() else ""
+    cancellation_rows = list(operations.support_cancellations(request.user)[:60])
+    for row in cancellation_rows:
+        task = getattr(row.order, "picking", None)
+        row.can_confirm_external = (row.status == "external_pending" and row.assigned_stop
+                                    and task is not None and task.status == "pending"
+                                    and operations.externally_cancellable(row.order))
     return render(request, "commerce/support.html", {
-        "error": error, "claims": claim_rows, "cancellations": cancellation_rows,
+        "error": error, "claims": page, "cancellations": cancellation_rows, "claim_query": query,
+        "claim_status": state, "claim_statuses": CLAIM_STATUSES, "prev_claim_query": previous,
+        "next_claim_query": following,
     }, status=status)
 
 
