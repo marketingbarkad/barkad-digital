@@ -110,7 +110,7 @@
       {% empty %}<li>Уведомлений пока нет.</li>{% endfor %}
     </ul>
   </section>
-  <section class="work-item" id="partner-claims" aria-labelledby="partner-claims-title">
+  <section class="work-item" id="partner-claims" tabindex="-1" aria-labelledby="partner-claims-title">
     <h2 id="partner-claims-title">Претензии</h2>
     <ol>
       {% for row in claims %}
@@ -120,6 +120,12 @@
       </li>
       {% empty %}<li>Претензий пока нет.</li>{% endfor %}
     </ol>
+    {% if prev_claim_query or next_claim_query %}
+    <nav class="partner-workspace-nav" aria-label="Страницы претензий">
+      {% if prev_claim_query %}<a href="?{{ prev_claim_query }}#partner-claims" rel="prev">Предыдущая страница</a>{% endif %}
+      {% if next_claim_query %}<a href="?{{ next_claim_query }}#partner-claims" rel="next">Следующая страница</a>{% endif %}
+    </nav>
+    {% endif %}
   </section>
     </div>
   </div>

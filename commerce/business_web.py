@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -121,10 +122,17 @@ def cabinet(request):
     product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
+    claims_page = Paginator(claims_feed, 30).get_page(request.GET.get("claims_page"))
+    params = {"site": site.pk, "q": query}
+    prev_claim_query = (urlencode(params | {"claims_page": claims_page.previous_page_number()})
+                        if claims_page.has_previous() else "")
+    next_claim_query = (urlencode(params | {"claims_page": claims_page.next_page_number()})
+                        if claims_page.has_next() else "")
     return render(request, "commerce/partner_cabinet.html", {
         "site": site, "memberships": memberships, "products": product_feed["items"],
         "partner_nav": partner_navigation(request.user, site.pk),
-        "orders": rows[:30], "claims": claims_feed[:30], "q": query,
+        "orders": rows[:30], "claims": claims_page, "q": query,
+        "prev_claim_query": prev_claim_query, "next_claim_query": next_claim_query,
         "notifications": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user, site=site)[:30]],
     })
@@ -170,6 +178,7 @@ def customer_order(request, order_id, *, partner):
 
     language = "ru" if partner else retail_ui.browser_language(request)
     error, status, details, cases = "", 200, None, []
+    focused_claim = None
     key = uuid.uuid4().hex
     order_page_name = "partner_order" if partner else "buyer_order"
     cabinet_url = reverse("partner_cabinet" if partner else "buyer_account")
@@ -187,13 +196,27 @@ def customer_order(request, order_id, *, partner):
             raise missing()
         if partner:
             cabinet_url += "?site=" + details["site_id"]
-        cases = claim_photos.with_photos(
+        claim_rows = claim_photos.with_photos(
             claims.visible_claims(request.user).filter(line__order_id=order_id), request.user,
-        )[:60]
+        )
+        cases = list(claim_rows[:60])
         if partner:
             histories = {case["id"]: case["history"] for case in details["claim_cases"]}
             for case in cases:
                 case.decision_history = histories.get(str(case.pk), [])
+            requested_claim = request.GET.get("claim")
+            if requested_claim:
+                try:
+                    focused_claim = str(uuid.UUID(requested_claim))
+                except ValueError:
+                    pass
+            if focused_claim and focused_claim not in histories:
+                older_case = claim_rows.filter(pk=focused_claim).first()
+                if older_case is not None:
+                    older_case.decision_history = list(older_case.decisions.order_by("created_at", "pk").values(
+                        "state", "reason", "created_at",
+                    ))
+                    cases.insert(0, older_case)
         payment_available = details["payment_method"] == "gopay" and gopay.enabled()
         if details["payment_method"] == "gopay":
             saved = GoPayPayment.objects.filter(order_id=order_id).first()
@@ -238,6 +261,7 @@ def customer_order(request, order_id, *, partner):
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
         "payment": payment, "can_pay": can_pay, "payment_available": payment_available, "retail": not partner,
         "language": language, "retail_ui": not partner, "max_claim_photos": claim_photos.MAX_PHOTOS,
+        "focused_claim": focused_claim,
         "partner_nav": partner_navigation(request.user, details["site_id"]) if partner and details else {},
     }, status=status)
 
