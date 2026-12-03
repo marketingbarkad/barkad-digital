@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -275,6 +276,17 @@ def office(request):
     status = 200
     rows = []
     history = []
+    query = request.GET.get("q", "").strip()[:160]
+    state = request.GET.get("status", "")
+    if state not in PartnerApplication.Status.values:
+        state = ""
+    filters = {key: value for key, value in (("q", query), ("status", state)) if value}
+    current = request.GET.get("page", "")
+    detail_filters = dict(filters)
+    if current.isascii() and current.isdecimal() and len(current) <= 9 and int(current) > 0:
+        detail_filters["page"] = current
+    page = None
+    previous = following = ""
     try:
         if request.method == "POST":
             fulfillment.require_role(request.user, "manager")
@@ -289,11 +301,19 @@ def office(request):
             except ValueError:
                 raise bad_input("version") from None
             updated = partners.review(request.user, identity(application_id), data)
-            return redirect(reverse("partner_office") + "?id=" + updated["id"])
-        state = request.GET.get("status", "")
-        if state in PartnerApplication.Status.values:
+            params = urlencode(detail_filters | {"id": updated["id"]})
+            return redirect(f"{reverse('partner_office')}?{params}")
+        if state:
             queryset = queryset.filter(status=state)
-        rows = list(queryset[:100])
+        if query:
+            queryset = queryset.filter(Q(company_name__icontains=query) | Q(site_name__icontains=query)
+                                       | Q(tax_id__contains=query) | Q(phone__contains=query))
+        page = Paginator(queryset, 100).get_page(detail_filters.get("page"))
+        rows = page.object_list
+        if page.has_previous():
+            previous = urlencode(filters | {"page": page.previous_page_number()})
+        if page.has_next():
+            following = urlencode(filters | {"page": page.next_page_number()})
     except Problem as problem:
         error, status = str(problem), problem.status
     allowed = []
@@ -307,4 +327,6 @@ def office(request):
     return render(request, "commerce/partner_office.html", {
         "error": error, "rows": rows, "selected": selected, "history": history,
         "allowed": [(code, labels[state]) for code, state in allowed], "status_choices": labels.items(),
+        "search": query, "state": state, "page": page,
+        "detail_query": urlencode(detail_filters), "prev_query": previous, "next_query": following,
     }, status=status)

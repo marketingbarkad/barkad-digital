@@ -29,12 +29,21 @@
   </article>
   {% endif %}
   <form method="get" class="filters">
+    <label>Компания, торговая точка, ИНН или телефон <input name="q" type="search" value="{{ search }}" maxlength="160"></label>
     <label>Статус <select name="status"><option value="">Все</option>
-       {% for value, label in status_choices %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+       {% for value, label in status_choices %}<option value="{{ value }}" {% if state == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
-    <button>Фильтровать</button>
+    <button type="submit">Найти</button>
+    {% if search or state %}<a href="{% url 'partner_office' %}">Сбросить фильтры</a>{% endif %}
   </form>
-  <ul>{% for row in rows %}<li><a href="?id={{ row.pk }}">{{ row.company_name }} · {{ row.get_status_display }}</a>{% if row.duplicate and row.status != 'approved' %} · проверить дубль{% endif %}</li>
-    {% empty %}<li>Заявок пока нет.</li>{% endfor %}</ul>
+  <ul>{% for row in rows %}<li><a href="?{% if detail_query %}{{ detail_query }}&amp;{% endif %}id={{ row.pk }}">{{ row.company_name }} · {{ row.get_status_display }}</a>{% if row.duplicate and row.status != 'approved' %} · проверить дубль{% endif %}</li>
+    {% empty %}<li>{% if search or state %}По заданным условиям заявок нет.{% else %}Заявок пока нет.{% endif %}</li>{% endfor %}</ul>
+  {% if prev_query or next_query %}
+  <nav class="work-item" aria-label="Страницы списка заявок партнёров">
+    {% if prev_query %}<a href="?{{ prev_query }}">Назад</a>{% endif %}
+    <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+    {% if next_query %}<a href="?{{ next_query }}">Далее</a>{% endif %}
+  </nav>
+  {% endif %}
 </main>
 {% endblock %}
