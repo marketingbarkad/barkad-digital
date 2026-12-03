@@ -90,10 +90,10 @@
   <section class="work-item">
     <h2>{% retail 'Претензии по заказу' %}</h2>
     <ul>{% for row in cases %}
-      <li>
+      <li id="claim-{{ row.pk }}" tabindex="-1">
         {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}
         {% if row.decision_history %}
-          <details id="claim-{{ row.pk }}"{% if row.pk|stringformat:"s" == request.GET.claim %} open{% endif %}>
+          <details{% if row.pk|stringformat:"s" == request.GET.claim %} open{% endif %}>
             <summary>История рассмотрения</summary>
             <ol>
               {% for event in row.decision_history %}

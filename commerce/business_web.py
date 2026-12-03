@@ -206,9 +206,11 @@ def customer_order(request, order_id, *, partner):
             key = data.get("key", "")
             flow = data.get("flow")
             if flow == "claim_photo":
-                claim_photos.add_photo(
-                    request.user, identity(data.get("claim_id")), request.FILES.get("file"), order_id=order_id,
-                )
+                claim_id = identity(data.get("claim_id"))
+                claim_photos.add_photo(request.user, claim_id, request.FILES.get("file"), order_id=order_id)
+                if partner:
+                    return redirect(reverse(order_page_name, kwargs={"order_id": order_id},
+                                            query={"claim": claim_id}, fragment=f"claim-{claim_id}"))
                 return redirect(order_page_name, order_id=order_id)
             if flow in {"payment_start", "payment_refresh"}:
                 action = gopay.start if flow == "payment_start" else gopay.refresh

@@ -112,8 +112,14 @@
   </section>
   <section class="work-item" id="partner-claims" aria-labelledby="partner-claims-title">
     <h2 id="partner-claims-title">Претензии</h2>
-    <ol>{% for row in claims %}<li>{{ row.line.name }} · {{ row.quantity }} · {{ row.reason }} · {{ row.get_status_display|default:row.status }}</li>
-    {% empty %}<li>Претензий пока нет.</li>{% endfor %}</ol>
+    <ol>
+      {% for row in claims %}
+      <li>
+        {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} ·
+        <a href="{% url 'partner_order' row.line.order_id %}?claim={{ row.pk }}#claim-{{ row.pk }}">{{ row.reason }}</a>
+      </li>
+      {% empty %}<li>Претензий пока нет.</li>{% endfor %}
+    </ol>
   </section>
     </div>
   </div>
