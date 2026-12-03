@@ -518,3 +518,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 | Претензия за пределами первых 60 записей доступна на следующей странице. После решения сохраняются поиск, статус и страница | `test_support_lists_older_claims_and_preserves_filters_after_decision` | `3ceb85e`: ссылки на следующую страницу не было | `ac58a2a`: пройден |
 
 `manage.py test tests.test_followup tests.test_claim_photos` — 13 тестов прошли. `coverage run manage.py test tests` — 326 тестов прошли, один пропущен. Покрытие `commerce/operations_web.py` — 91%. Проверка интерфейса выполнена через тестовый клиент Django.
+
+## Очередь отмен в Back Office (SALE-003)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск по компании и заказу работает вместе с фильтром по статусу. Претензии видны при активном фильтре отмен | `test_support_filters_cancellations_without_hiding_claims` | `78a497e`: отклонённый запрос появился среди запросов на сверке | `9332e63`: пройден |
+| Запрос за пределами первых 60 записей доступен на следующей странице. После решения сохраняются фильтры обеих очередей | `test_support_pages_cancellations_and_retains_both_lists_after_decision` | `78a497e`: отсутствовал переход на следующую страницу | `9332e63`: пройден |
+
+`manage.py test tests.test_followup tests.test_claim_photos tests.test_dispatch tests.test_manager_sales_scope tests.test_operations tests.test_referrals` — 41 тест пройден. Интерфейс проверен через тестовый клиент Django.
+
+`coverage run manage.py test tests` — 328 тестов прошли, один пропущен. Покрытие `commerce/operations_web.py` — 92%.
