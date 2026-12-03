@@ -220,6 +220,31 @@ class PartnerFinanceTests(TestCase):
         self.assertContains(self.client.get(url, {"site": self.site.pk, "kind": "act"}),
                             "Документов этого вида пока нет.")
 
+    def test_document_links_to_order_only_with_ordering_access(self):
+        self.grant()
+        self.assertEqual(self.upload(1).status_code, 200)
+        self.assertEqual(self.upload(1, external_id="statement", kind="statement", number="ACT-01",
+                                     order_id="").status_code, 200)
+        self.client.force_login(self.finance)
+        web_url = f"/business/account/finance/?site={self.site.pk}"
+        order_path = f"/business/account/orders/{self.order.pk}/"
+        order_api = f"{API}/orders/{self.order.pk}"
+        api_url = API + self.url
+        docs = {row["number"]: row for row in self.client.get(api_url).json()["documents"]}
+        self.assertEqual(docs["ДЕМО-32"].get("order_path"), order_path)
+        self.assertIsNone(docs["ACT-01"].get("order_path"))
+        web = self.client.get(web_url)
+        self.assertContains(web, f'href="{order_path}"', count=1)
+        self.assertContains(self.client.get(order_path), str(self.order.pk))
+        self.assertEqual(self.client.get(order_api).status_code, 200)
+
+        Site.objects.filter(pk=self.site.pk).update(active=False)
+        docs = {row["number"]: row for row in self.client.get(api_url).json()["documents"]}
+        self.assertIsNone(docs["ДЕМО-32"].get("order_path"))
+        self.assertIsNotNone(docs["ДЕМО-32"]["download_path"])
+        self.assertNotContains(self.client.get(web_url), order_path)
+        self.assertEqual(self.client.get(order_api).status_code, 404)
+
     def test_finance_only_context_survives_ordering_suspension(self):
         self.grant()
         Site.objects.filter(pk=self.site.pk).update(active=False)

@@ -75,6 +75,57 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+      'finance opens the permitted linked order and returns to the registry',
+      (tester) async {
+    final requests = <String>[];
+    final api = fakeApi((request) async {
+      requests.add(request.url.path);
+      if (request.url.path == '/api/v1/orders/order-a') {
+        return respond(
+            {'address': 'Бишкек, склад 1', 'total_minor': 1000, 'lines': []});
+      }
+      expect(request.url.path, '/api/v1/partner/sites/site-a/finance');
+      return respond({
+        'documents': [
+          {
+            'kind_label': 'Счёт',
+            'number': '01',
+            'status_label': 'Копия доступна',
+            'order_id': 'order-a',
+            'order_path': '/business/account/orders/order-a/',
+          },
+          {
+            'kind_label': 'Счёт',
+            'number': '02',
+            'status_label': 'Отозван',
+            'order_id': 'order-unavailable',
+          },
+        ],
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+      body: PartnerFinance(api: api, sites: const [
+        {'id': 'site-a', 'name': 'Точка', 'company': 'Тест'},
+      ]),
+    )));
+    await tester.pumpAndSettle();
+    final orderLink = find.text('Открыть заказ');
+    expect(orderLink, findsOneWidget);
+    await tester.ensureVisible(orderLink);
+    await tester.tap(orderLink);
+    await tester.pumpAndSettle();
+    expect(find.text('Бишкек, склад 1'), findsOneWidget);
+    expect(requests,
+        ['/api/v1/partner/sites/site-a/finance', '/api/v1/orders/order-a']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Документы'), findsOneWidget);
+    expect(orderLink, findsOneWidget);
+  });
+
   testWidgets('finance changes context and pages without mixing balances',
       (tester) async {
     final paths = <String>[];
