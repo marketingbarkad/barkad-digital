@@ -167,6 +167,38 @@ class PartnerFinanceTests(TestCase):
         self.client.force_login(self.stranger)
         self.assertEqual(self.client.get(API + self.url, filters).status_code, 404)
 
+    def test_document_period_filters_current_issue_date_and_keeps_other_filters(self):
+        self.grant()
+        self.client.force_login(self.finance)
+        for response in (
+            self.upload(1, number="INV-OLD", issued_on="2026-11-19"),
+            self.upload(2, number="INV-OLD", issued_on="2026-11-21"),
+            self.upload(1, external_id="start", number="INV-START", issued_on="2026-11-18"),
+            self.upload(1, external_id="end", number="INV-END", issued_on="2026-11-20"),
+            self.upload(1, external_id="outside", number="INV-BEFORE", issued_on="2026-11-17"),
+            self.upload(1, "failed", pdf=False, external_id="undated", number="INV-NO-DATE", issued_on=""),
+        ):
+            self.assertEqual(response.status_code, 200, response.content)
+        filters = {"q": "INV-", "kind": "invoice", "status": "available",
+                   "issued_from": "2026-11-18", "issued_to": "2026-11-20"}
+        api_url = API + self.url
+        response = self.client.get(api_url, filters)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertCountEqual([doc["number"] for doc in response.json()["documents"]], ["INV-START", "INV-END"])
+        earlier = self.client.get(api_url, {"issued_to": "2026-11-17"}).json()["documents"]
+        self.assertEqual([doc["number"] for doc in earlier], ["INV-BEFORE"])
+        for invalid in ({"issued_from": "2026-02-30"}, {"issued_from": "20261118"},
+                        {"issued_from": "2026-11-21", "issued_to": "2026-11-20"}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.client.get(api_url, invalid).status_code, 400)
+
+        web = self.client.get("/business/account/finance/", {**filters, "site": self.site.pk, "limit": 1})
+        self.assertContains(web, 'name="issued_from" value="2026-11-18"')
+        self.assertContains(web, 'name="issued_to" value="2026-11-20"')
+        self.assertContains(web, 'issued_from=2026-11-18&amp;issued_to=2026-11-20&amp;kind=invoice&amp;offset=1')
+        self.assertContains(web, 'issued_from=2026-11-18&amp;issued_to=2026-11-20&amp;kind=waybill#finance-documents')
+        self.assertNotContains(web, 'INV-OLD')
+
     def test_web_shows_som_freshness_and_separate_pdf_status(self):
         self.grant()
         self.importer(self.snapshot, self.report | {"as_of": "2026-11-19T04:00:00Z", "credit_limit_minor": None})

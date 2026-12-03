@@ -202,7 +202,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('document search and status persist across pages and kinds',
+  testWidgets(
+      'document search, status and issue period persist across pages and kinds',
       (tester) async {
     tester.view.physicalSize = const Size(390, 900);
     tester.view.devicePixelRatio = 1;
@@ -239,9 +240,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Копия доступна').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Следующая страница'));
+    final choosePeriod = find.text('Выбрать период документов');
+    await tester.ensureVisible(choosePeriod);
+    await tester.tap(choosePeriod);
+    await tester.pumpAndSettle();
+    final dialog = find.byType(DateRangePickerDialog);
+    final localizations = MaterialLocalizations.of(tester.element(dialog));
+    await tester.tap(find.byTooltip(localizations.inputDateModeButtonLabel));
+    await tester.pumpAndSettle();
+    final dates = find.descendant(of: dialog, matching: find.byType(TextField));
+    await tester.enterText(dates.at(0), '11/18/2026');
+    await tester.enterText(dates.at(1), '11/20/2026');
+    await tester.tap(find.text('Применить'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('offset', '0'));
+    final nextPage = find.text('Следующая страница');
+    await tester.ensureVisible(nextPage);
+    await tester.tap(nextPage);
     await tester.pumpAndSettle();
     expect(queries.last, containsPair('offset', '30'));
+    expect(queries.last, containsPair('issued_from', '2026-11-18'));
+    expect(queries.last, containsPair('issued_to', '2026-11-20'));
     expect(queries.last, containsPair('status', 'available'));
     expect(queries.last, containsPair('q', 'ORD-'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Счёт'));
@@ -250,12 +269,15 @@ void main() {
     expect(queries.last, containsPair('kind', 'invoice'));
     expect(queries.last, containsPair('status', 'available'));
     expect(queries.last, containsPair('q', 'ORD-'));
+    expect(queries.last, containsPair('issued_from', '2026-11-18'));
     expect(find.text('По заданным условиям документов нет.'), findsOneWidget);
     await tester.tap(find.text('Сбросить фильтры'));
     await tester.pumpAndSettle();
     expect(queries.last, containsPair('kind', 'invoice'));
     expect(queries.last, isNot(contains('q')));
     expect(queries.last, isNot(contains('status')));
+    expect(queries.last, isNot(contains('issued_from')));
+    expect(queries.last, isNot(contains('issued_to')));
   });
 
   testWidgets('partner finance uses only sites with a financial grant',
