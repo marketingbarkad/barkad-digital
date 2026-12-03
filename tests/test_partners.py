@@ -239,6 +239,28 @@ class PartnersTests(TestCase):
         self.client.force_login(self.client_b)
         self.assertEqual(self.client.get(url, params).json()["items"], [])
 
+    def test_order_api_period_uses_bishkek_day_and_keeps_site_search_and_status(self):
+        midnight = datetime(2026, 6, 1, 18, tzinfo=utc_timezone.utc)
+        Order.objects.filter(pk=self.order.pk).update(created_at=midnight)
+        for key, when in (("pre-period", midnight - timedelta(seconds=1)),
+                          ("within", midnight + timedelta(days=1, seconds=-1)),
+                          ("post-period", midnight + timedelta(days=1))):
+            order = Order.objects.create(user=self.client_a, site=self.site_a, total_minor=18000,
+                                         status="fulfilled", idempotency_key=key)
+            Order.objects.filter(pk=order.pk).update(created_at=when)
+            OrderLine.objects.create(order=order, product=self.product, sku=self.product.sku,
+                                     name=self.product.name, unit=self.product.unit,
+                                     unit_price_minor=18000, quantity=1, held=False)
+        self.client.force_login(self.client_a)
+        response = self.client.get(API + "/orders", {
+            "site_id": self.site_a.pk, "q": "S-1", "status": "fulfilled",
+            "start": "2026-06-02", "end": "2026-06-02",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["id"] for row in response.json()["items"]], [
+            str(Order.objects.get(idempotency_key="within").pk), str(self.order.pk),
+        ])
+
     def test_repeat_is_read_only_and_uses_current_site_price(self):
         url = API + f"/orders/{self.order.pk}/repeat"
         self.client.force_login(self.client_b)

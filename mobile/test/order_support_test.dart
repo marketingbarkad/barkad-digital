@@ -64,9 +64,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(queries.last, containsPair('status', 'fulfilled'));
     expect(queries.last, containsPair('q', 'TEST'));
+    await tester.tap(find.text('Выбрать период'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Switch to text input mode'));
+    await tester.pumpAndSettle();
+    final dates = find.descendant(
+        of: find.byType(DateRangePickerDialog), matching: find.byType(TextField));
+    await tester.enterText(dates.at(0), '06/02/2026');
+    await tester.enterText(dates.at(1), '06/04/2026');
+    await tester.tap(find.text('Применить'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('start', '2026-06-02'));
+    expect(queries.last, containsPair('end', '2026-06-04'));
+    expect(queries.last, containsPair('offset', '0'));
     await tester.tap(find.text('Следующая страница'));
     await tester.pumpAndSettle();
     expect(queries.last, containsPair('offset', '25'));
+    expect(queries.last, containsPair('start', '2026-06-02'));
+    expect(queries.last, containsPair('end', '2026-06-04'));
     expect(queries.last, containsPair('site_id', 'site-two'));
     expect(queries.last, containsPair('q', 'TEST'));
     await tester.tap(find.text('older'));
@@ -76,9 +91,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('older'), findsOneWidget);
     expect(find.text('TEST'), findsOneWidget);
+    expect(find.byTooltip('Сбросить период'), findsOneWidget);
     await tester.tap(find.text('Предыдущая страница'));
     await tester.pumpAndSettle();
     expect(queries.last, containsPair('offset', '0'));
+    expect(queries.last, containsPair('status', 'fulfilled'));
+    expect(queries.last, containsPair('end', '2026-06-04'));
+    await tester.tap(find.byTooltip('Сбросить период'));
+    await tester.pumpAndSettle();
+    expect(queries.last.containsKey('start'), isFalse);
+    expect(queries.last.containsKey('end'), isFalse);
+    expect(queries.last, containsPair('q', 'TEST'));
     expect(queries.last, containsPair('status', 'fulfilled'));
   });
 
