@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
-from .contracts import Problem, bad_input, forbidden, identity, missing
+from .contracts import Problem, bad_input, forbidden, identity, missing, natural
 from .models import GoPayPayment, PartnerApplication
 
 
@@ -95,6 +95,7 @@ def partner_navigation(user, selected_site):
 @never_cache
 @login_required(login_url="partner_login")
 @ensure_csrf_cookie
+@require_http_methods(["GET", "POST"])
 def cabinet(request):
     memberships = list(sites_for(request.user).order_by("site__company__name", "site__name", "site_id"))
     try:
@@ -102,6 +103,18 @@ def cabinet(request):
             raise forbidden()
         requested = request.GET.get("site", str(memberships[0].site_id))
         site = sales.scoped_site(request.user, requested)
+        if request.method == "POST":
+            if request.POST.get("flow") != "notification_read":
+                raise bad_input("flow")
+            try:
+                event_id = int(request.POST.get("event_id", ""))
+            except ValueError:
+                raise bad_input("event_id") from None
+            operations.mark_notification(
+                request.user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1), site=site,
+            )
+            target = reverse("partner_cabinet") + "?" + urlencode({"site": site.pk})
+            return redirect(target + "#partner-notifications")
     except Problem as error:
         return render(request, "commerce/partner_cabinet.html", {"error": str(error)}, status=error.status)
     query = request.GET.get("q", "")[:100]
@@ -112,6 +125,8 @@ def cabinet(request):
         "site": site, "memberships": memberships, "products": product_feed["items"],
         "partner_nav": partner_navigation(request.user, site.pk),
         "orders": rows[:30], "claims": claims_feed[:30], "q": query,
+        "notifications": [operations.notification_view(event) | {"created_at": event.happened_at}
+                          for event in operations.notifications(request.user, site=site)[:30]],
     })
 
 

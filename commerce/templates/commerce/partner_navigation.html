@@ -7,5 +7,8 @@
   {% endif %}
   {% endif %}
   {% if partner_nav.finance %}<a href="{{ partner_nav.finance }}"{% if request.resolver_match.url_name == 'partner_finance' %} aria-current="page"{% endif %}>Финансы и документы</a>{% endif %}
-  {% if partner_nav.cabinet %}<a href="{% if request.resolver_match.url_name != 'partner_cabinet' %}{{ partner_nav.cabinet }}{% endif %}#partner-claims">Претензии</a>{% endif %}
+  {% if partner_nav.cabinet %}
+    <a href="{% if request.resolver_match.url_name != 'partner_cabinet' %}{{ partner_nav.cabinet }}{% endif %}#partner-claims">Претензии</a>
+    <a href="{% if request.resolver_match.url_name != 'partner_cabinet' %}{{ partner_nav.cabinet }}{% endif %}#partner-notifications">Уведомления</a>
+  {% endif %}
 </nav>

@@ -91,6 +91,25 @@
       {% empty %}<li>Заказов пока нет.</li>{% endfor %}
     </ul>
   </section>
+  <section class="work-item" id="partner-notifications" aria-labelledby="partner-notifications-title">
+    <h2 id="partner-notifications-title">Уведомления</h2>
+    <ul class="notification-list">
+      {% for row in notifications %}
+      <li>
+        <a href="{% url 'partner_order' row.order_id %}">{{ row.label }}</a>
+        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
+        <span>{% if row.read %}Прочитано{% else %}Новое{% endif %}</span>
+        {% if not row.read %}
+        <form method="post" action="{{ partner_nav.cabinet }}#partner-notifications">
+          {% csrf_token %}
+          <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
+          <button name="flow" value="notification_read">Отметить прочитанным</button>
+        </form>
+        {% endif %}
+      </li>
+      {% empty %}<li>Уведомлений пока нет.</li>{% endfor %}
+    </ul>
+  </section>
   <section class="work-item" id="partner-claims" aria-labelledby="partner-claims-title">
     <h2 id="partner-claims-title">Претензии</h2>
     <ol>{% for row in claims %}<li>{{ row.line.name }} · {{ row.quantity }} · {{ row.reason }} · {{ row.get_status_display|default:row.status }}</li>

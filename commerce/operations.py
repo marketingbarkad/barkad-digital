@@ -267,7 +267,7 @@ def confirm_external_cancellation(order_id, actor, reason):
     audit(order, actor, "order_cancel_external", "confirmed", "cancelled", reason)
 
 
-def notifications(user):
+def notifications(user, *, site=None):
     role = staff_role(user)
     if role in {"courier", "expediter"}:
         events = Audit.objects.filter(action=dispatch.CANCEL_STOP, delivery__assignee=user,
@@ -278,6 +278,8 @@ def notifications(user):
         raise forbidden()
     else:
         events = Audit.objects.filter(order__in=visible_orders(user), action__in=EVENT_LABELS)
+    if site is not None:
+        events = events.filter(order__site=site)
     receipts = NotificationReceipt.objects.filter(event_id=OuterRef("pk"), user=user)
     return events.annotate(
         already_read=Exists(receipts),
@@ -295,8 +297,8 @@ def notification_view(event):
             "label": label, "read": event.already_read, "created_at": event.happened_at.isoformat()}
 
 
-def mark_notification(user, event_id):
-    if not notifications(user).filter(pk=event_id).exists():
+def mark_notification(user, event_id, *, site=None):
+    if not notifications(user, site=site).filter(pk=event_id).exists():
         raise missing()
     NotificationReceipt.objects.get_or_create(user=user, event_id=event_id)
     return {"id": event_id, "read": True}
