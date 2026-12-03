@@ -80,7 +80,7 @@
   <form method="post" class="work-item">
     {% csrf_token %}<input type="hidden" name="flow" value="claim"><input type="hidden" name="key" value="{{ key }}">
     <label>{% retail 'Позиция из поставки' %} <select name="sku" required>
-      {% for line in claim_lines %}<option value="{{ line.sku }}">{{ line.name }}</option>{% endfor %}
+      {% for line in claim_lines %}<option value="{{ line.sku }}">{{ line.name }} · {% retail 'Доступно для претензии:' %} {{ line.claim_quantity }}</option>{% endfor %}
     </select></label>
     <label>{% retail 'Количество' %} <input name="quantity" type="number" min="1" max="10000" required></label>
     <label>{% retail 'Причина' %} <input name="reason" maxlength="400" required></label>

@@ -119,8 +119,12 @@ class ExceptionFlowTests(TestCase):
         self.client.force_login(self.manager)
         claim_path = f"/claims/{opened.json()['id']}"
         self.assertEqual(self.client.get(API + claim_path).json()["quantity"], 2)
-        decision = {"version": 1, "action": "reject", "reason": "Проверили упаковку"}
-        self.assertEqual(self.post(claim_path + "/decision", decision).json()["status"], "rejected")
+        office_path = "/office/support/"
+        self.assertContains(self.client.get(office_path), draft["reason"])
+        decision = {"id": opened.json()["id"], "flow": "claim", "version": 1,
+                    "action": "reject", "reason": "Проверили упаковку"}
+        self.assertRedirects(self.client.post(office_path, decision), office_path)
+        self.assertEqual(self.client.get(API + claim_path).json()["status"], "rejected")
         self.client.force_login(self.partner)
         self.assertEqual(self.client.get(details_path).json()["claim_eligible_lines"], {self.product.sku: 2})
         self.assertContains(self.client.get(web_path), "Доступно для претензии: 2")

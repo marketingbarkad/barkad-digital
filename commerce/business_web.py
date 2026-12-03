@@ -210,7 +210,8 @@ def customer_order(request, order_id, *, partner):
     except Problem as problem:
         error, status = retail_ui.error_text(language, str(problem)), problem.status
     lines = [] if details is None else [
-        line for line in details["lines"] if details["claim_eligible_lines"].get(line["sku"], 0) > 0
+        line | {"claim_quantity": details["claim_eligible_lines"][line["sku"]]}
+        for line in details["lines"] if line["sku"] in details["claim_eligible_lines"]
     ]
     return render(request, "commerce/partner_order.html", {
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,

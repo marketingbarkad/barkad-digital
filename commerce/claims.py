@@ -1,10 +1,9 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Sum
 
 from .access import staff_role
 from .contracts import Problem, check_version, forbidden, identity, missing, natural, operation_key, text_field
-from .fulfillment import require_role
+from .fulfillment import remaining_claim_quantities, require_role
 from .models import Claim, Delivery
 from .sales import audit, visible_orders
 
@@ -43,12 +42,10 @@ def create_claim(user, data, key):
         if (replay.line_id, replay.quantity, replay.reason) != (line.pk, quantity, reason):
             raise Problem("idempotency_conflict", "Ключ уже использован для другой претензии.", 409)
         return claim_view(replay), 200
-    delivery = Delivery.objects.filter(order=order, status__in=["delivered", "partial"]).first()
+    delivery = Delivery.objects.filter(order=order, is_current=True, status__in=["delivered", "partial"]).first()
     if delivery is None:
         raise Problem("delivery_unconfirmed", "Ожидается подтверждение приёмки.", 409)
-    accepted = delivery.actual_lines.get(sku, 0) if delivery.status == "partial" else line.quantity
-    claimed = Claim.objects.filter(line=line).exclude(status="rejected").aggregate(total=Sum("quantity"))["total"] or 0
-    if quantity > accepted - claimed:
+    if quantity > remaining_claim_quantities(order, delivery).get(sku, 0):
         raise Problem("claim_quantity", "Количество превышает доступное для обращения.", 409)
     claim = Claim.objects.create(line=line, user=user, quantity=quantity, reason=reason, idempotency_key=key)
     audit(order, user, "claim_open", "", "open", f"claim_id={claim.pk}")

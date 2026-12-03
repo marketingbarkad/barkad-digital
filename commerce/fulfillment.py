@@ -5,7 +5,7 @@ from datetime import timezone as datetime_timezone
 from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, F, Q, When
+from django.db.models import Case, F, Q, Sum, When
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -530,6 +530,17 @@ def advance_delivery(delivery, order, user, action, reason):
     return delivery_view(delivery)
 
 
+def remaining_claim_quantities(order, delivery):
+    if delivery is None or delivery.status not in {"delivered", "partial"}:
+        return {}
+    accepted = (delivery.actual_lines if delivery.status == "partial" else
+                dict(order.lines.values_list("sku", "quantity")))
+    reserved = dict(Claim.objects.filter(line__order=order).exclude(status="rejected")
+                    .values("line__sku").annotate(total=Sum("quantity")).values_list("line__sku", "total"))
+    remaining = {sku: quantity - reserved.get(sku, 0) for sku, quantity in accepted.items()}
+    return {sku: quantity for sku, quantity in remaining.items() if quantity > 0}
+
+
 def order_details(user, order_id):
     order = visible_orders(user).filter(pk=identity(order_id)).first()
     if order is None:
@@ -549,10 +560,7 @@ def order_details(user, order_id):
     data["cancellation_status"] = cancellation.status if cancellation else None
     data["can_request_cancellation"] = (order.status not in {"fulfilled", "cancelled"} and
                                        data["cancellation_status"] not in {"pending_review", "external_pending"})
-    data["claim_eligible_lines"] = (
-        delivery.actual_lines if delivery and delivery.status == "partial" else
-        dict(order.lines.values_list("sku", "quantity")) if delivery and delivery.status == "delivered" else {}
-    )
+    data["claim_eligible_lines"] = remaining_claim_quantities(order, delivery)
     data["claim_photo_cases"] = [
         {"id": str(claim_id), "sku": sku}
         for claim_id, sku in Claim.objects.filter(line__order=order, user=user)
