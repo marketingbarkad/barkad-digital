@@ -540,3 +540,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_operations tests.test_followup tests.test_expediter_route tests.test_release` — 41 тест пройден. Интерфейс проверен через тестовый клиент Django.
 
 `coverage run manage.py test tests` — 330 тестов прошли, один пропущен. Покрытие `commerce/operations_web.py` — 92%.
+
+## Поиск в журнале обмена заказами с 1С (INT-003 / F250–F251)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск по ID заказа, ID сообщения и коду ошибки учитывает статус и права оператора. Содержимое исходного сообщения скрыто | `test_web_exchange_queue_searches_within_state_and_protects_payload` | `7905636` — в результаты попало сообщение с другим кодом ошибки | `fd39424` — пройден |
+| Сообщение за пределами первых 100 записей доступно на второй странице. После повтора очередь сохраняет фильтры | `test_web_exchange_queue_retries_older_event_and_retains_filters` | `7905636` — перехода на вторую страницу не было | `fd39424` — пройден |
+
+`manage.py test tests.test_exchange_queue tests.test_release tests.test_operations` — 36 тестов прошли. Интерфейс проверен через тестовый клиент Django с учебными сообщениями.
+
+`coverage run manage.py test tests` — 332 теста прошли, один пропущен. Покрытие `commerce/operations_web.py` — 93%.
