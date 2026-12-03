@@ -11,6 +11,67 @@ import 'package:barkad_digital/order_details.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
 
 void main() {
+  testWidgets('partner order filters and paging use the selected site',
+      (tester) async {
+    final queries = <Map<String, String>>[];
+    final api = fakeApi((request) async {
+      if (request.url.path == '/api/v1/orders/older') {
+        return respond({'total_minor': 10000, 'lines': [], 'claim_cases': []});
+      }
+      expect(request.url.path, '/api/v1/orders');
+      final params = request.url.queryParameters;
+      queries.add(params);
+      final older = params['offset'] == '25';
+      return respond({
+        'items': [
+          {'id': older ? 'older' : 'latest', 'status': 'fulfilled', 'total_minor': 10000}
+        ],
+        'next_offset': older ? null : 25,
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(home: Market(api: api, profile: const {
+      'role': 'partner',
+      'sites': [
+        {'id': 'site-one', 'company': 'Баркад', 'name': 'Точка 1'},
+        {'id': 'site-two', 'company': 'Баркад', 'name': 'Точка 2'},
+      ],
+    })));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Баркад · Точка 2').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Заказы'));
+    await tester.pumpAndSettle();
+    expect(queries.single['site_id'], 'site-two');
+    await tester.enterText(find.byType(TextField), 'TEST');
+    await tester.tap(find.text('Все статусы'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Выполнен').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Найти'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('status', 'fulfilled'));
+    expect(queries.last, containsPair('q', 'TEST'));
+    await tester.tap(find.text('Следующая страница'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('offset', '25'));
+    expect(queries.last, containsPair('site_id', 'site-two'));
+    expect(queries.last, containsPair('q', 'TEST'));
+    await tester.tap(find.text('older'));
+    await tester.pumpAndSettle();
+    expect(find.text('Карточка заказа'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('older'), findsOneWidget);
+    expect(find.text('TEST'), findsOneWidget);
+    await tester.tap(find.text('Предыдущая страница'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('offset', '0'));
+    expect(queries.last, containsPair('status', 'fulfilled'));
+  });
+
   testWidgets('partner opens a claim from the active site and second page',
       (tester) async {
     var secondSiteAttempts = 0;

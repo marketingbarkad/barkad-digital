@@ -213,6 +213,32 @@ class PartnersTests(TestCase):
                 self.assertContains(result, message)
                 self.assertNotContains(result, f'data-repeat="{self.order.pk}"')
 
+    def test_order_api_combines_site_search_and_status_before_paging(self):
+        Membership.objects.create(user=self.client_a, site=self.site_b)
+        for key, site, status in (("same-site", self.site_a, "fulfilled"),
+                                  ("other-site", self.site_b, "fulfilled"),
+                                  ("cancelled", self.site_a, "cancelled"),
+                                  ("unrelated", self.site_a, "fulfilled")):
+            order = Order.objects.create(user=self.client_a, site=site, total_minor=18000,
+                                         status=status, idempotency_key=key)
+            if key != "unrelated":
+                OrderLine.objects.create(order=order, product=self.product, sku=self.product.sku,
+                                         name=self.product.name, unit=self.product.unit,
+                                         unit_price_minor=18000, quantity=1, held=False)
+        self.client.force_login(self.client_a)
+        url = API + "/orders"
+        params = {"site_id": self.site_a.pk, "q": "s-1", "status": "fulfilled", "limit": 1}
+        first = self.client.get(url, params).json()
+        self.assertEqual(first["next_offset"], 1)
+        second = self.client.get(url, params | {"offset": first["next_offset"]}).json()
+        ids = {item["id"] for page in (first, second) for item in page["items"]}
+        self.assertEqual(ids, {str(self.order.pk), str(Order.objects.get(idempotency_key="same-site").pk)})
+        self.assertIsNone(second["next_offset"])
+        self.assertEqual(self.client.get(url, params | {"site_id": self.site_b.pk,
+                                                       "q": str(self.order.pk)}).json()["items"], [])
+        self.client.force_login(self.client_b)
+        self.assertEqual(self.client.get(url, params).json()["items"], [])
+
     def test_repeat_is_read_only_and_uses_current_site_price(self):
         url = API + f"/orders/{self.order.pk}/repeat"
         self.client.force_login(self.client_b)
