@@ -6,9 +6,12 @@
   <h1>Журнал обмена с 1С</h1>
   {% if not error %}<p><a href="{% url 'stock_exchange_history' %}">История остатков</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if states %}
   <form method="get" class="work-item">
+    <label>ID заказа, ID сообщения или код ошибки <input name="q" type="search" maxlength="160" value="{{ query }}"></label>
     <label>Состояние <select name="state"><option value="">Все</option>{% for code in states %}<option value="{{ code }}" {% if code == state %}selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
-    <button>Применить</button>
+    <button type="submit">Применить</button>
+    {% if query or state %}<a href="{% url 'exchange_office' %}">Сбросить фильтры</a>{% endif %}
   </form>
   {% for row in rows %}
     <article class="work-item">
@@ -24,6 +27,14 @@
       </form>
       {% elif row.state == 'unknown' %}<p>Ожидается сверка результата в учётной системе.</p>{% endif %}
     </article>
-  {% empty %}<p>Сообщений нет.</p>{% endfor %}
+  {% empty %}<p>{% if query or state %}По заданным условиям сообщений нет.{% else %}Сообщений нет.{% endif %}</p>{% endfor %}
+  {% if prev_query or next_query %}
+  <nav class="work-item" aria-label="Страницы журнала обмена">
+    {% if prev_query %}<a href="?{{ prev_query }}">Назад</a>{% endif %}
+    <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+    {% if next_query %}<a href="?{{ next_query }}">Далее</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
 </main>
 {% endblock %}

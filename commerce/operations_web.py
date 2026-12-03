@@ -258,19 +258,42 @@ def support(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def exchange_queue(request):
-    rows, error, status = [], "", 200
     state = request.GET.get("state", "")
+    query = request.GET.get("q", "").strip()[:160]
     try:
         events = exchange.operator_queue(request.user, state)
-        if request.method == "POST":
+    except Problem as problem:
+        return render(request, "commerce/exchange_queue.html", {"error": str(problem)}, status=problem.status)
+
+    filters = {key: value for key, value in (("state", state), ("q", query)) if value}
+    pages = page_parameters(request.GET, "page")
+    error, status = "", 200
+    if request.method == "POST":
+        try:
             event_id, fields = submission(request)
             exchange.retry(request.user, event_id, fields)
+            params = urlencode(filters | pages)
+            if params:
+                return redirect(f"{reverse('exchange_office')}?{params}")
             return redirect("exchange_office")
-        rows = [exchange.queue_view(event) for event in events[:100]]
-    except Problem as problem:
-        error, status = str(problem), problem.status
+        except Problem as problem:
+            error, status = str(problem), problem.status
+
+    if query:
+        matches = Q(error_code__icontains=query)
+        try:
+            reference = UUID(query)
+        except ValueError:
+            pass
+        else:
+            matches |= Q(pk=reference) | Q(order_id=reference)
+        events = events.filter(matches)
+    page = Paginator(events, 100).get_page(pages.get("page"))
+    previous, following = page_links(page, "page", filters)
     return render(request, "commerce/exchange_queue.html", {
-        "rows": rows, "error": error, "state": state, "states": sorted(exchange.QUEUE_STATES),
+        "rows": [exchange.queue_view(event) for event in page], "page": page,
+        "error": error, "state": state, "states": sorted(exchange.QUEUE_STATES), "query": query,
+        "prev_query": previous, "next_query": following,
     }, status=status)
 
 
