@@ -1,4 +1,5 @@
 import hashlib
+import re
 from datetime import timedelta
 
 from django.db import transaction
@@ -57,14 +58,22 @@ def document_view(row):
     }
 
 
-def overview(user, site_id, offset, limit, *, kind=""):
+def overview(user, site_id, offset, limit, *, kind="", query="", status=""):
     site = site_for(user, site_id)
     if kind and kind not in DOCUMENT_KINDS:
         raise bad_input("kind")
+    if status and status not in DOCUMENT_STATES:
+        raise bad_input("status")
+    query = text_field({"q": query}, "q", 100, required=False)
     balance = site.account_snapshots.order_by("-version").first()
     latest = latest_documents(site)
     if kind:
         latest = latest.filter(kind=kind)
+    if query:
+        # SQLite LIKE ignores case only for ASCII. Escape the pattern for literal Unicode search.
+        latest = latest.filter(number__iregex=re.escape(query))
+    if status:
+        latest = latest.filter(status=status)
     revisions = list(latest.defer("payload")[offset:offset + limit + 1])
     return {
         "site_id": str(site.pk), "site_name": site.name,
@@ -72,6 +81,8 @@ def overview(user, site_id, offset, limit, *, kind=""):
         "balance": balance_view(balance) if balance else None,
         "documents": [document_view(row) for row in revisions[:limit]],
         "document_kinds": [{"value": value, "label": label} for value, label in DOCUMENT_KINDS.items()],
+        "document_statuses": [{"value": value, "label": label} for value, label in DOCUMENT_STATES.items()],
+        "document_query": query,
         "next_offset": offset + limit if len(revisions) > limit else None,
     }
 

@@ -21,7 +21,10 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   late String site = widget.sites.first['id'] as String;
   late Future<Json> page = request(0);
   int offset = 0;
+  final searchController = TextEditingController();
   String documentKind = '';
+  String documentQuery = '';
+  String documentStatus = '';
   bool openingDocument = false;
   static const pageSize = 30;
 
@@ -30,9 +33,27 @@ class _PartnerFinanceState extends State<PartnerFinance> {
         query: {
           'offset': '$offset',
           'limit': '$pageSize',
-          if (documentKind.isNotEmpty) 'kind': documentKind,
+          ...documentFilters,
         },
       );
+
+  Map<String, String> get documentFilters => {
+        if (documentKind.isNotEmpty) 'kind': documentKind,
+        if (documentQuery.isNotEmpty) 'q': documentQuery,
+        if (documentStatus.isNotEmpty) 'status': documentStatus,
+      };
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  void searchDocuments() {
+    FocusScope.of(context).unfocus();
+    documentQuery = searchController.text.trim();
+    load(0);
+  }
 
   void load(int next) {
     setState(() {
@@ -77,7 +98,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
         .resolve('/business/account/finance/')
         .replace(queryParameters: {
       'site': site,
-      if (documentKind.isNotEmpty) 'kind': documentKind,
+      ...documentFilters,
     }, fragment: 'finance-documents');
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
@@ -141,6 +162,8 @@ class _PartnerFinanceState extends State<PartnerFinance> {
             final documents = (result['documents'] as List).cast<Json>();
             final kinds =
                 (result['document_kinds'] as List? ?? []).cast<Json>();
+            final statuses =
+                (result['document_statuses'] as List? ?? []).cast<Json>();
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               children: [
@@ -173,12 +196,57 @@ class _PartnerFinanceState extends State<PartnerFinance> {
                             kind['value'] as String, kind['label'] as String),
                     ],
                   ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: searchController,
+                  maxLength: 100,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => searchDocuments(),
+                  decoration: InputDecoration(
+                    labelText: 'Номер документа',
+                    counterText: '',
+                    suffixIcon: IconButton(
+                      onPressed: searchDocuments,
+                      tooltip: 'Найти документ',
+                      icon: const Icon(Icons.search),
+                    ),
+                  ),
+                ),
+                if (statuses.isNotEmpty)
+                  DropdownButton<String>(
+                    value: documentStatus,
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem(
+                          value: '', child: Text('Все статусы')),
+                      for (final status in statuses)
+                        DropdownMenuItem(
+                          value: status['value'] as String,
+                          child: Text(status['label'] as String),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null || value == documentStatus) return;
+                      documentStatus = value;
+                      load(0);
+                    },
+                  ),
+                if (documentQuery.isNotEmpty || documentStatus.isNotEmpty)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: () {
+                        searchController.clear();
+                        documentStatus = '';
+                        searchDocuments();
+                      },
+                      child: const Text('Сбросить фильтры'),
+                    ),
+                  ),
                 if (documents.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(documentKind.isEmpty
-                        ? 'Документы ещё не получены.'
-                        : 'Документов этого вида пока нет.'),
+                    child: Text(documentEmptyMessage),
                   ),
                 for (final row in documents) documentCard(context, row),
                 if (documents.any((row) => row['download_path'] is String))
@@ -253,6 +321,15 @@ class _PartnerFinanceState extends State<PartnerFinance> {
         ],
       );
     });
+  }
+
+  String get documentEmptyMessage {
+    if (documentQuery.isNotEmpty || documentStatus.isNotEmpty) {
+      return 'По заданным условиям документов нет.';
+    }
+    return documentKind.isEmpty
+        ? 'Документы ещё не получены.'
+        : 'Документов этого вида пока нет.';
   }
 
   Widget documentFilter(String value, String label) => ChoiceChip(

@@ -21,6 +21,9 @@
       {% for link in memberships %}<option value="{{ link.site_id }}" {% if link.site_id|stringformat:'s' == site_id %}selected{% endif %}>{{ link.site }}</option>{% endfor %}
     </select></label>
     {% if document_kind %}<input type="hidden" name="kind" value="{{ document_kind }}">{% endif %}
+    {% if document_query %}<input type="hidden" name="q" value="{{ document_query }}">{% endif %}
+    {% if document_status %}<input type="hidden" name="status" value="{{ document_status }}">{% endif %}
+    {% if page_limit %}<input type="hidden" name="limit" value="{{ page_limit }}">{% endif %}
     <button>Показать</button>
   </form>
   <section class="work-item" id="finance-balance" aria-labelledby="finance-balance-title">
@@ -38,11 +41,24 @@
   <section class="work-item" id="finance-documents" aria-labelledby="finance-documents-title">
     <h2 id="finance-documents-title">Документы</h2>
     <nav class="partner-workspace-nav finance-filters" aria-label="Вид документа">
-      <a href="?site={{ site_id }}#finance-documents" {% if not document_kind %}aria-current="true"{% endif %}>Все документы</a>
-      {% for kind in document_kinds %}
-      <a href="?site={{ site_id }}&amp;kind={{ kind.value }}#finance-documents" {% if document_kind == kind.value %}aria-current="true"{% endif %}>{{ kind.label }}</a>
+      {% for kind in kind_filters %}
+      <a href="?{{ kind.url_query }}#finance-documents" {% if document_kind == kind.value %}aria-current="true"{% endif %}>{{ kind.label }}</a>
       {% endfor %}
     </nav>
+    <form method="get" action="{% url 'partner_finance' %}#finance-documents" class="filters">
+      <input type="hidden" name="site" value="{{ site_id }}">
+      {% if document_kind %}<input type="hidden" name="kind" value="{{ document_kind }}">{% endif %}
+      {% if page_limit %}<input type="hidden" name="limit" value="{{ page_limit }}">{% endif %}
+      <label>Номер документа <input type="search" name="q" value="{{ document_query }}" maxlength="100"></label>
+      <label>Статус документа <select name="status">
+        <option value="">Все статусы</option>
+        {% for status in document_statuses %}
+        <option value="{{ status.value }}" {% if status.value == document_status %}selected{% endif %}>{{ status.label }}</option>
+        {% endfor %}
+      </select></label>
+      <button type="submit">Применить</button>
+      {% if document_query or document_status %}<a href="?{{ reset_query }}#finance-documents">Сбросить фильтры</a>{% endif %}
+    </form>
     {% if documents %}
     <ul class="finance-documents">
       {% for row in documents %}
@@ -56,7 +72,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}<p>{% if document_kind %}Документов этого вида пока нет.{% else %}Документы ещё не получены.{% endif %}</p>{% endif %}
+    {% else %}<p>{% if document_query or document_status %}По заданным условиям документов нет.{% elif document_kind %}Документов этого вида пока нет.{% else %}Документы ещё не получены.{% endif %}</p>{% endif %}
     {% if prev_query or next_query %}
     <nav class="partner-workspace-nav" aria-label="Страницы документов">
       {% if prev_query %}<a href="?{{ prev_query }}#finance-documents">Предыдущая страница</a>{% endif %}

@@ -217,19 +217,31 @@ def finance_page(request):
         selected = identity(request.GET.get("site") or memberships[0].site_id)
         offset, limit = paging(request)
         kind = request.GET.get("kind", "")
-        context = partner_finance.overview(request.user, selected, offset, limit, kind=kind)
+        status = request.GET.get("status", "")
+        context = partner_finance.overview(request.user, selected, offset, limit, kind=kind,
+                                          query=request.GET.get("q", ""), status=status)
     except Problem as problem:
         return render(request, "commerce/partner_finance.html", {"error": str(problem)}, status=problem.status)
-    query = request.GET.copy()
-    query["site"] = selected
+    base_query = {"site": selected}
+    if "limit" in request.GET:
+        base_query["limit"] = limit
+    filters = {key: value for key, value in (("q", context["document_query"]), ("status", status)) if value}
+    query = base_query | filters
+    kinds = [{"value": "", "label": "Все документы"}, *context["document_kinds"]]
+    for option in kinds:
+        kind_query = {"kind": option["value"]} if option["value"] else {}
+        option["url_query"] = urlencode(query | kind_query)
+    selected_kind = {"kind": kind} if kind else {}
+    query |= selected_kind
     if offset:
-        query["offset"] = max(0, offset - limit)
-        context["prev_query"] = query.urlencode()
+        context["prev_query"] = urlencode(query | {"offset": max(0, offset - limit)})
     if context["next_offset"] is not None:
-        query["offset"] = context["next_offset"]
-        context["next_query"] = query.urlencode()
-    return render(request, "commerce/partner_finance.html", {**context, "memberships": memberships,
-                  "partner_nav": partner_navigation(request.user, selected), "document_kind": kind})
+        context["next_query"] = urlencode(query | {"offset": context["next_offset"]})
+    return render(request, "commerce/partner_finance.html", {
+        **context, "memberships": memberships, "partner_nav": partner_navigation(request.user, selected),
+        "document_kind": kind, "kind_filters": kinds, "document_status": status,
+        "reset_query": urlencode(base_query | selected_kind), "page_limit": base_query.get("limit"),
+    })
 
 
 @never_cache

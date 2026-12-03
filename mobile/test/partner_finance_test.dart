@@ -251,6 +251,11 @@ void main() {
     expect(queries.last, containsPair('status', 'available'));
     expect(queries.last, containsPair('q', 'ORD-'));
     expect(find.text('По заданным условиям документов нет.'), findsOneWidget);
+    await tester.tap(find.text('Сбросить фильтры'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('kind', 'invoice'));
+    expect(queries.last, isNot(contains('q')));
+    expect(queries.last, isNot(contains('status')));
   });
 
   testWidgets('partner finance uses only sites with a financial grant',
