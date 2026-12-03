@@ -102,6 +102,24 @@ class PartnerFinanceTests(TestCase):
         self.assertEqual(self.upload(1).status_code, 200)
         self.assertEqual(self.client.get(download).status_code, 404)
 
+    def test_pdf_download_checks_requested_version_and_current_finance_access(self):
+        self.grant()
+        ready = self.upload(1).json()
+        url = API + self.url + "/documents/" + ready["id"] + "/file"
+        self.client.force_login(self.finance)
+        self.assertEqual(self.client.get(url, {"version": 1}).status_code, 200)
+        self.assertEqual(self.upload(2, number="ДЕМО-33").status_code, 200)
+        self.assertEqual(self.client.get(url, {"version": 1}).status_code, 404)
+        self.assertEqual(self.client.get(url, {"version": 2}).status_code, 200)
+        self.assertEqual(self.client.get(url, {"version": "invalid"}).status_code, 400)
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(url, {"version": 2}).status_code, 404)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(url, {"version": 2}).status_code, 404)
+        self.client.force_login(self.finance)
+        self.assertEqual(self.upload(3, status="withdrawn", pdf=False).status_code, 200)
+        self.assertEqual(self.client.get(url, {"version": 3}).status_code, 404)
+
     def test_document_filter_applies_to_latest_revisions_before_pagination(self):
         self.grant()
         original = self.upload(1).json()

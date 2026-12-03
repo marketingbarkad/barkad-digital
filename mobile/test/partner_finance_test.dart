@@ -3,10 +3,51 @@ import 'package:barkad_digital/partner_finance.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'journeys_test.dart' show fakeApi, item, respond;
 
 void main() {
+  testWidgets('finance opens only the listed available PDF with the session',
+      (tester) async {
+    var reads = 0;
+    final api = fakeApi((request) async {
+      expect(request.headers['Authorization'], 'Bearer finance-session');
+      if (request.url.path.endsWith('/documents/invoice-a/file')) {
+        expect(request.url.queryParameters, {'version': '2'});
+        expect(request.headers['Accept'], 'application/pdf');
+        reads++;
+        if (reads == 1) return respond({'message': 'Копия больше недоступна.'}, 404);
+        return http.Response('%PDF-1.4', 200,
+            headers: {'content-type': 'application/pdf'});
+      }
+      expect(request.url.path, '/api/v1/partner/sites/site-a/finance');
+      return respond({
+        'documents': [
+          {'id': 'invoice-a', 'version': 2, 'kind_label': 'Счёт', 'number': '01',
+           'status': 'available', 'status_label': 'Копия доступна', 'download_path': '/web/a'},
+          {'id': 'invoice-b', 'version': 3, 'kind_label': 'Счёт', 'number': '02',
+           'status': 'withdrawn', 'status_label': 'Отозван'},
+        ],
+      });
+    })..token = 'finance-session';
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PartnerFinance(
+      api: api, sites: const [{'id': 'site-a', 'name': 'Точка', 'company': 'Тест'}],
+    ))));
+    await tester.pumpAndSettle();
+    final open = find.byTooltip('Открыть PDF');
+    expect(open, findsOneWidget);
+    expect(find.text('Отозван'), findsOneWidget);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('Копия больше недоступна.'), findsOneWidget);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Счёт · 01'), findsOneWidget);
+    expect(reads, 2);
+  });
+
   testWidgets('finance changes context and pages without mixing balances',
       (tester) async {
     final paths = <String>[];
