@@ -36,9 +36,26 @@
       {% endif %}
     </article>
     {% empty %}<p>Очередь пуста.</p>{% endfor %}
-    {% if unidentified.has_previous %}<a href="?queue={{ unidentified.previous_page_number }}#unknown-returns">Предыдущая страница очереди</a>{% endif %}
-    {% if unidentified.has_next %}<a href="?queue={{ unidentified.next_page_number }}#unknown-returns">Следующая страница очереди</a>{% endif %}
+    {% if prev_unknown_query %}<a href="?{{ prev_unknown_query }}#unknown-returns">Предыдущая страница очереди</a>{% endif %}
+    {% if next_unknown_query %}<a href="?{{ next_unknown_query }}#unknown-returns">Следующая страница очереди</a>{% endif %}
   </section>
+  {% endif %}
+  {% if return_statuses %}
+  <h2 id="warehouse-returns">Возвраты по поставкам</h2>
+  <form class="work-item" method="get" action="{% url 'return_office' %}#warehouse-returns">
+    {% if unknown_page %}<input type="hidden" name="queue" value="{{ unknown_page }}">{% endif %}
+    <label>ID заказа или поставки <input type="search" name="return_q" maxlength="160" value="{{ return_q }}"></label>
+    <label>Статус возврата
+      <select name="return_status">
+        <option value="">Все статусы</option>
+        {% for value,label in return_statuses.items %}
+        <option value="{{ value }}"{% if value == return_status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Найти</button>
+    {% if return_q or return_status %}<a href="{% url 'return_office' %}{% if unknown_page %}?queue={{ unknown_page }}{% endif %}#warehouse-returns">Сбросить фильтры</a>{% endif %}
+  </form>
   {% endif %}
   {% for row in tasks %}
   <section class="work-item">
@@ -91,6 +108,13 @@
     </form>
     {% endif %}
   </section>
-  {% empty %}<p>Возвратов пока нет.</p>{% endfor %}
+  {% empty %}<p>{% if return_q or return_status %}По заданным условиям возвратов нет.{% else %}Возвратов пока нет.{% endif %}</p>{% endfor %}
+  {% if prev_return_query or next_return_query %}
+  <nav class="work-item" aria-label="Страницы складских возвратов">
+    {% if prev_return_query %}<a href="?{{ prev_return_query }}#warehouse-returns">Назад</a>{% endif %}
+    <span>Страница {{ tasks.number }} из {{ tasks.paginator.num_pages }}</span>
+    {% if next_return_query %}<a href="?{{ next_return_query }}#warehouse-returns">Далее</a>{% endif %}
+  </nav>
+  {% endif %}
 </main>
 {% endblock %}

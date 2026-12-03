@@ -59,6 +59,23 @@ def submit_return(request, rows, role):
     operations.receive_return(request.user, row_id, data)
 
 
+RETURN_STATUSES = {
+    "expected": "Ожидаются", "received": "Приняты на склад", "assessed": "Оценка качества проведена",
+}
+
+
+def filter_returns(rows, query, state):
+    if state:
+        rows = rows.filter(status=state)
+    if query:
+        try:
+            reference = UUID(query)
+        except ValueError:
+            return rows.none()
+        rows = rows.filter(Q(delivery_id=reference) | Q(delivery__order_id=reference))
+    return rows
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -69,18 +86,31 @@ def returns(request):
         rows = operations.return_tasks(request.user)
     except Problem as problem:
         return render(request, "commerce/returns.html", {"error": str(problem)}, status=problem.status)
+    return_filters = list_filters(request.GET, "return", RETURN_STATUSES)
+    return_query = return_filters.get("return_q", "")
+    return_status = return_filters.get("return_status", "")
+    pages = page_parameters(request.GET, "returns_page", "queue")
+    filters = return_filters | pages
     if request.method == "POST":
         try:
             submit_return(request, rows, role)
+            if filters:
+                anchor = ("unknown-returns" if request.POST.get("flow") in ("register_unidentified", "identify_return")
+                          else "warehouse-returns")
+                return redirect(f"{reverse('return_office')}?{urlencode(filters)}#{anchor}")
             return redirect("return_office")
         except Problem as problem:
             error, status = str(problem), problem.status
     history = Audit.objects.filter(action__in=("warehouse_receive", "warehouse_quality"))
     history = history.select_related("actor").order_by("happened_at", "pk")
-    tasks = list(rows.prefetch_related("identified_entries__identified_by", "identified_entries__registered_by",
-                                      Prefetch("delivery__audit_set", queryset=history,
-                                               to_attr="return_history"))[:60])
-    unidentified = Paginator(operations.unidentified_returns(request.user), 30).get_page(request.GET.get("queue"))
+    listing = filter_returns(rows, return_query, return_status).prefetch_related(
+        "identified_entries__identified_by", "identified_entries__registered_by",
+        Prefetch("delivery__audit_set", queryset=history, to_attr="return_history"),
+    )
+    tasks = Paginator(listing, 60).get_page(pages.get("returns_page"))
+    unidentified = Paginator(operations.unidentified_returns(request.user), 30).get_page(pages.get("queue"))
+    prev_return, next_return = page_links(tasks, "returns_page", filters)
+    prev_unknown, next_unknown = page_links(unidentified, "queue", filters)
     for task in tasks:
         task.expected = sorted(task.expected_lines.items())
         task.decision_label = operations.RETURN_DECISIONS.get(task.decision, task.decision)
@@ -93,7 +123,10 @@ def returns(request):
                            operations.RETURN_DECISIONS.get(event.current, event.current))
     return render(request, "commerce/returns.html", {
         "error": error, "tasks": tasks, "role": role, "unidentified": unidentified,
-        "conditions": operations.RETURN_CONDITIONS,
+        "conditions": operations.RETURN_CONDITIONS, "return_statuses": RETURN_STATUSES,
+        "return_q": return_query, "return_status": return_status, "unknown_page": pages.get("queue"),
+        "prev_return_query": prev_return, "next_return_query": next_return,
+        "prev_unknown_query": prev_unknown, "next_unknown_query": next_unknown,
     }, status=status)
 
 
@@ -138,14 +171,23 @@ def cancellation_queue(user, query, state):
     return rows
 
 
-def support_filters(params, prefix, statuses):
+def list_filters(params, prefix, statuses):
     query = params.get(f"{prefix}_q", "").strip()[:160]
     state = params.get(f"{prefix}_status", "")
     return {key: value for key, value in ((f"{prefix}_q", query), (f"{prefix}_status", state if state in statuses else ""))
             if value}
 
 
-def support_links(page, page_key, filters):
+def page_parameters(params, *keys):
+    pages = {}
+    for key in keys:
+        value = params.get(key, "")
+        if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
+            pages[key] = value
+    return pages
+
+
+def page_links(page, page_key, filters):
     previous = urlencode(filters | {page_key: page.previous_page_number()}) if page.has_previous() else ""
     following = urlencode(filters | {page_key: page.next_page_number()}) if page.has_next() else ""
     return previous, following
@@ -160,16 +202,12 @@ def support(request):
     except Problem as problem:
         return render(request, "commerce/support.html", {"error": str(problem)}, status=problem.status)
 
-    claim_filters = support_filters(request.GET, "claim", CLAIM_STATUSES)
-    cancel_filters = support_filters(request.GET, "cancel", CANCELLATION_STATUSES)
+    claim_filters = list_filters(request.GET, "claim", CLAIM_STATUSES)
+    cancel_filters = list_filters(request.GET, "cancel", CANCELLATION_STATUSES)
     claim_query, claim_status = claim_filters.get("claim_q", ""), claim_filters.get("claim_status", "")
     cancel_query, cancel_status = cancel_filters.get("cancel_q", ""), cancel_filters.get("cancel_status", "")
     filters = claim_filters | cancel_filters
-    page_params = {}
-    for key in ("claims_page", "cancellations_page"):
-        value = request.GET.get(key, "")
-        if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
-            page_params[key] = value
+    page_params = page_parameters(request.GET, "claims_page", "cancellations_page")
     filters |= page_params
     error, status = "", 200
     if request.method == "POST":
@@ -196,8 +234,8 @@ def support(request):
     cancellations_page = Paginator(cancellation_queue(request.user, cancel_query, cancel_status), 60).get_page(
         page_params.get("cancellations_page"),
     )
-    prev_claim, next_claim = support_links(claims_page, "claims_page", filters)
-    prev_cancel, next_cancel = support_links(cancellations_page, "cancellations_page", filters)
+    prev_claim, next_claim = page_links(claims_page, "claims_page", filters)
+    prev_cancel, next_cancel = page_links(cancellations_page, "cancellations_page", filters)
     for row in cancellations_page:
         task = getattr(row.order, "picking", None)
         row.can_confirm_external = (row.status == "external_pending" and row.assigned_stop
