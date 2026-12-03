@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:barkad_digital/main.dart';
+import 'package:barkad_digital/order_details.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
 
 void main() {
@@ -65,6 +66,82 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked, isTrue);
     expect(find.text('Запрос на отмену принят.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'claim receipt updates available quantities without reopening the order',
+      (tester) async {
+    final claimKeys = <String>[];
+    var orderReads = 0;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/orders/partner-order':
+          orderReads++;
+          return respond({
+            'address': 'Бишкек',
+            'total_minor': 56000,
+            'lines': [
+              {'sku': 'TEST', 'name': 'Манты', 'quantity': 4},
+            ],
+            'claim_eligible_lines': {'TEST': 4},
+          });
+        case '/api/v1/claims':
+          expect(request.method, 'POST');
+          claimKeys.add(request.headers['idempotency-key']!);
+          expect(jsonDecode(request.body), {
+            'order_id': 'partner-order',
+            'sku': 'TEST',
+            'reason': 'Повреждена упаковка',
+            'quantity': claimKeys.length < 3 ? 2 : 1,
+          });
+          if (claimKeys.length == 1) {
+            return respond({'message': 'Временный сбой'}, 503);
+          }
+          if (claimKeys.length == 2) {
+            return respond({
+              'id': 'claim-first',
+              'claim_eligible_lines': {'TEST': 1},
+            });
+          }
+          return respond({'id': 'claim-last', 'claim_eligible_lines': {}}, 201);
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: OrderDetailsScreen(api: api, id: 'partner-order'),
+    ));
+    await tester.pumpAndSettle();
+    final open = find.text('Подать претензию · Манты');
+    final submit = find.text('Отправить запрос');
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Количество до 4'), '2');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Причина'), 'Повреждена упаковка');
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('Временный сбой'), findsOneWidget);
+    await tester.tap(find.text('Повторить тот же запрос'));
+    await tester.pumpAndSettle();
+    expect(claimKeys[0], claimKeys[1]);
+    expect(find.text('Претензия зарегистрирована.'), findsOneWidget);
+    expect(find.text('Фото претензии · TEST'), findsOneWidget);
+
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('Количество до 1'), findsOneWidget);
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Причина'), 'Повреждена упаковка');
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(claimKeys[2], isNot(claimKeys[1]));
+    expect(open, findsNothing);
+    expect(find.text('Фото претензии · TEST'), findsNWidgets(2));
+    expect(orderReads, 1);
   });
 
   testWidgets('customer can save and remove a favorite', (tester) async {
