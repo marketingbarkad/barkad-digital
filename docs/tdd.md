@@ -529,3 +529,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_followup tests.test_claim_photos tests.test_dispatch tests.test_manager_sales_scope tests.test_operations tests.test_referrals` — 41 тест пройден. Интерфейс проверен через тестовый клиент Django.
 
 `coverage run manage.py test tests` — 328 тестов прошли, один пропущен. Покрытие `commerce/operations_web.py` — 92%.
+
+## Поиск складских возвратов в Back Office (WH-004)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск по ID заказа и поставки сочетается с фильтром по статусу. Форма оценки доступна сотруднику качества для принятого возврата | `test_return_office_combines_delivery_search_and_status` | `11b8355` — в результат попал возврат с другим статусом | `e06fa9a` — пройден |
+| Возврат за пределами первых 60 записей доступен для приёмки. После записи приёмки сохраняются фильтры и страница | `test_return_office_pages_older_returns_and_preserves_context_after_receipt` | `11b8355` — отсутствовал переход на следующую страницу | `e06fa9a` — пройден |
+
+`manage.py test tests.test_operations tests.test_followup tests.test_expediter_route tests.test_release` — 41 тест пройден. Интерфейс проверен через тестовый клиент Django.
+
+`coverage run manage.py test tests` — 330 тестов прошли, один пропущен. Покрытие `commerce/operations_web.py` — 92%.
