@@ -1,6 +1,6 @@
 import hashlib
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.db import transaction
 from django.db.models import OuterRef, Subquery
@@ -58,13 +58,29 @@ def document_view(row):
     }
 
 
-def overview(user, site_id, offset, limit, *, kind="", query="", status=""):
+def issue_date(raw, field):
+    if not raw:
+        return None
+    try:
+        value = date.fromisoformat(raw)
+    except ValueError:
+        raise bad_input(field) from None
+    if raw != value.isoformat():
+        raise bad_input(field)
+    return value
+
+
+def overview(user, site_id, offset, limit, *, kind="", query="", status="", issued_from="", issued_to=""):
     site = site_for(user, site_id)
     if kind and kind not in DOCUMENT_KINDS:
         raise bad_input("kind")
     if status and status not in DOCUMENT_STATES:
         raise bad_input("status")
     query = text_field({"q": query}, "q", 100, required=False)
+    start = issue_date(issued_from, "issued_from")
+    end = issue_date(issued_to, "issued_to")
+    if start and end and start > end:
+        raise bad_input("issued_from/issued_to")
     balance = site.account_snapshots.order_by("-version").first()
     latest = latest_documents(site)
     if kind:
@@ -74,6 +90,10 @@ def overview(user, site_id, offset, limit, *, kind="", query="", status=""):
         latest = latest.filter(number__iregex=re.escape(query))
     if status:
         latest = latest.filter(status=status)
+    if start:
+        latest = latest.filter(issued_on__gte=start)
+    if end:
+        latest = latest.filter(issued_on__lte=end)
     revisions = list(latest.defer("payload")[offset:offset + limit + 1])
     return {
         "site_id": str(site.pk), "site_name": site.name,

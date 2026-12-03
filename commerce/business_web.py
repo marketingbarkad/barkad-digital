@@ -218,14 +218,18 @@ def finance_page(request):
         offset, limit = paging(request)
         kind = request.GET.get("kind", "")
         status = request.GET.get("status", "")
+        issued_from = request.GET.get("issued_from", "")
+        issued_to = request.GET.get("issued_to", "")
         context = partner_finance.overview(request.user, selected, offset, limit, kind=kind,
-                                          query=request.GET.get("q", ""), status=status)
+                                          query=request.GET.get("q", ""), status=status,
+                                          issued_from=issued_from, issued_to=issued_to)
     except Problem as problem:
         return render(request, "commerce/partner_finance.html", {"error": str(problem)}, status=problem.status)
     base_query = {"site": selected}
     if "limit" in request.GET:
         base_query["limit"] = limit
-    filters = {key: value for key, value in (("q", context["document_query"]), ("status", status)) if value}
+    filters = {key: value for key, value in {"q": context["document_query"], "status": status,
+                                             "issued_from": issued_from, "issued_to": issued_to}.items() if value}
     query = base_query | filters
     kinds = [{"value": "", "label": "Все документы"}, *context["document_kinds"]]
     for option in kinds:
@@ -241,6 +245,7 @@ def finance_page(request):
         **context, "memberships": memberships, "partner_nav": partner_navigation(request.user, selected),
         "document_kind": kind, "kind_filters": kinds, "document_status": status,
         "reset_query": urlencode(base_query | selected_kind), "page_limit": base_query.get("limit"),
+        "issued_from": issued_from, "issued_to": issued_to, "has_document_filters": bool(filters),
     })
 
 

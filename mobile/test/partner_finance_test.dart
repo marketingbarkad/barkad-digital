@@ -244,15 +244,18 @@ void main() {
     await tester.ensureVisible(choosePeriod);
     await tester.tap(choosePeriod);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'при открытии календаря');
     final dialog = find.byType(DateRangePickerDialog);
     final localizations = MaterialLocalizations.of(tester.element(dialog));
     await tester.tap(find.byTooltip(localizations.inputDateModeButtonLabel));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'при переходе к вводу дат');
     final dates = find.descendant(of: dialog, matching: find.byType(TextField));
     await tester.enterText(dates.at(0), '11/18/2026');
     await tester.enterText(dates.at(1), '11/20/2026');
     await tester.tap(find.text('Применить'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'после выбора периода');
     expect(queries.last, containsPair('offset', '0'));
     final nextPage = find.text('Следующая страница');
     await tester.ensureVisible(nextPage);

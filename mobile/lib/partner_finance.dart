@@ -25,6 +25,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   String documentKind = '';
   String documentQuery = '';
   String documentStatus = '';
+  DateTimeRange? issuePeriod;
   bool openingDocument = false;
   static const pageSize = 30;
 
@@ -37,11 +38,46 @@ class _PartnerFinanceState extends State<PartnerFinance> {
         },
       );
 
-  Map<String, String> get documentFilters => {
-        if (documentKind.isNotEmpty) 'kind': documentKind,
-        if (documentQuery.isNotEmpty) 'q': documentQuery,
-        if (documentStatus.isNotEmpty) 'status': documentStatus,
-      };
+  Map<String, String> get documentFilters {
+    final period = issuePeriod;
+    return {
+      if (documentKind.isNotEmpty) 'kind': documentKind,
+      if (documentQuery.isNotEmpty) 'q': documentQuery,
+      if (documentStatus.isNotEmpty) 'status': documentStatus,
+      if (period != null) 'issued_from': dateParam(period.start),
+      if (period != null) 'issued_to': dateParam(period.end),
+    };
+  }
+
+  bool get hasDocumentFilters =>
+      documentQuery.isNotEmpty ||
+      documentStatus.isNotEmpty ||
+      issuePeriod != null;
+
+  static String dateParam(DateTime date) =>
+      '${date.year}-${twoDigits(date.month)}-${twoDigits(date.day)}';
+
+  Future<void> chooseIssuePeriod() async {
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100, 12, 31),
+      initialDateRange: issuePeriod,
+      helpText: 'Дата документа',
+      saveText: 'Применить',
+      confirmText: 'Применить',
+      builder: (context, child) => DatePickerTheme(
+        data: DatePickerTheme.of(context).copyWith(
+          rangePickerHeaderHeadlineStyle:
+              Theme.of(context).textTheme.titleMedium,
+        ),
+        child: child!,
+      ),
+    );
+    if (!mounted || selected == null) return;
+    issuePeriod = selected;
+    load(0);
+  }
 
   @override
   void dispose() {
@@ -162,6 +198,8 @@ class _PartnerFinanceState extends State<PartnerFinance> {
             final documents = (result['documents'] as List).cast<Json>();
             final kinds =
                 (result['document_kinds'] as List? ?? []).cast<Json>();
+            final period = issuePeriod;
+            final dates = MaterialLocalizations.of(context);
             final statuses =
                 (result['document_statuses'] as List? ?? []).cast<Json>();
             return ListView(
@@ -231,13 +269,25 @@ class _PartnerFinanceState extends State<PartnerFinance> {
                       load(0);
                     },
                   ),
-                if (documentQuery.isNotEmpty || documentStatus.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    onPressed: chooseIssuePeriod,
+                    icon: const Icon(Icons.date_range),
+                    label: Text(period == null
+                        ? 'Выбрать период документов'
+                        : 'Дата документа: ${dates.formatCompactDate(period.start)} – '
+                            '${dates.formatCompactDate(period.end)}'),
+                  ),
+                ),
+                if (hasDocumentFilters)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: TextButton(
                       onPressed: () {
                         searchController.clear();
                         documentStatus = '';
+                        issuePeriod = null;
                         searchDocuments();
                       },
                       child: const Text('Сбросить фильтры'),
@@ -324,7 +374,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   }
 
   String get documentEmptyMessage {
-    if (documentQuery.isNotEmpty || documentStatus.isNotEmpty) {
+    if (hasDocumentFilters) {
       return 'По заданным условиям документов нет.';
     }
     return documentKind.isEmpty

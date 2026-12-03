@@ -24,6 +24,8 @@
     {% if document_query %}<input type="hidden" name="q" value="{{ document_query }}">{% endif %}
     {% if document_status %}<input type="hidden" name="status" value="{{ document_status }}">{% endif %}
     {% if page_limit %}<input type="hidden" name="limit" value="{{ page_limit }}">{% endif %}
+    {% if issued_from %}<input type="hidden" name="issued_from" value="{{ issued_from }}">{% endif %}
+    {% if issued_to %}<input type="hidden" name="issued_to" value="{{ issued_to }}">{% endif %}
     <button>Показать</button>
   </form>
   <section class="work-item" id="finance-balance" aria-labelledby="finance-balance-title">
@@ -56,8 +58,10 @@
         <option value="{{ status.value }}" {% if status.value == document_status %}selected{% endif %}>{{ status.label }}</option>
         {% endfor %}
       </select></label>
+      <label>Дата документа с <input type="date" name="issued_from" value="{{ issued_from }}"></label>
+      <label>Дата документа по <input type="date" name="issued_to" value="{{ issued_to }}"></label>
       <button type="submit">Применить</button>
-      {% if document_query or document_status %}<a href="?{{ reset_query }}#finance-documents">Сбросить фильтры</a>{% endif %}
+      {% if has_document_filters %}<a href="?{{ reset_query }}#finance-documents">Сбросить фильтры</a>{% endif %}
     </form>
     {% if documents %}
     <ul class="finance-documents">
@@ -72,7 +76,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}<p>{% if document_query or document_status %}По заданным условиям документов нет.{% elif document_kind %}Документов этого вида пока нет.{% else %}Документы ещё не получены.{% endif %}</p>{% endif %}
+    {% else %}<p>{% if has_document_filters %}По заданным условиям документов нет.{% elif document_kind %}Документов этого вида пока нет.{% else %}Документы ещё не получены.{% endif %}</p>{% endif %}
     {% if prev_query or next_query %}
     <nav class="partner-workspace-nav" aria-label="Страницы документов">
       {% if prev_query %}<a href="?{{ prev_query }}#finance-documents">Предыдущая страница</a>{% endif %}
