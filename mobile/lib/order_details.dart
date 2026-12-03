@@ -48,6 +48,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             final order = snapshot.data!;
             final tracking = order['tracking'] as Json?;
             final bonusPayment = order['bonus_payment'] as Json?;
+            final partialDeliveryLines =
+                (order['partial_delivery_lines'] as List?)?.cast<Json>() ??
+                    const <Json>[];
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -67,6 +70,32 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   ListTile(
                       title: Text(line['name'] as String),
                       trailing: Text('× ${line['quantity']}')),
+                if (partialDeliveryLines.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Semantics(
+                    header: true,
+                    child: Text(context.tr('Итоги частичной приёмки'),
+                        style: Theme.of(context).textTheme.titleMedium),
+                  ),
+                  for (final line in partialDeliveryLines)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(context.tr('Артикул: {0}', [line['sku']])),
+                            Text(context
+                                .tr('Отгружено: {0}', [line['shipped']])),
+                            Text(
+                                context.tr('Принято: {0}', [line['accepted']])),
+                            Text(context
+                                .tr('К возврату: {0}', [line['return_due']])),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
                 OutlinedButton(
                   onPressed: () => showRepeat(context, widget.id),
                   child: Text(context.tr('Повторить заказ')),
