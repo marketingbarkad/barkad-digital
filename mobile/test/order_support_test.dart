@@ -165,12 +165,17 @@ void main() {
         case '/api/v1/notifications/9/read':
           expect(request.method, 'POST');
           return respond({'id': 9, 'read': true});
+        case '/api/v1/claims/claim-1/photos':
+          return respond({'items': []});
         case '/api/v1/orders/partner-order':
           return respond({
             'address': 'Бишкек',
             'total_minor': 56000,
             'lines': [
               {'sku': 'TEST', 'name': 'Манты', 'quantity': 4}
+            ],
+            'claim_photo_cases': [
+              {'id': 'claim-1', 'sku': 'TEST'},
             ],
             'claim_cases': [
               {
@@ -223,6 +228,19 @@ void main() {
     expect(find.text('Запросили фото'), findsOneWidget);
     expect(find.text('Претензия отклонена · 02.12.2026 15:00'), findsOneWidget);
     expect(find.text('Проверили упаковку'), findsOneWidget);
+    final ownCard = find.ancestor(
+        of: find.text('Манты × 2'), matching: find.byType(Card));
+    final colleagueCard = find.ancestor(
+        of: find.text('Манты × 1'), matching: find.byType(Card));
+    final photoAction = find.text('Фото претензии');
+    expect(find.descendant(of: colleagueCard, matching: photoAction),
+        findsNothing);
+    final ownPhotoAction = find.descendant(of: ownCard, matching: photoAction);
+    expect(ownPhotoAction, findsOneWidget);
+    expect(find.text('Фото претензии · TEST'), findsNothing);
+    await tester.tap(ownPhotoAction);
+    await tester.pumpAndSettle();
+    expect(find.text('Добавить фото'), findsOneWidget);
   });
 
   testWidgets('customer can save and remove a favorite', (tester) async {
