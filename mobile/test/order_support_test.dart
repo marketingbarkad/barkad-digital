@@ -155,6 +155,7 @@ void main() {
               {
                 'id': 9,
                 'order_id': 'partner-order',
+                'claim_id': 'claim-1',
                 'event': 'claim_reject',
                 'label': 'Претензия отклонена',
                 'read': false
@@ -172,6 +173,14 @@ void main() {
               {'sku': 'TEST', 'name': 'Манты', 'quantity': 4}
             ],
             'claim_cases': [
+              {
+                'id': 'claim-2',
+                'name': 'Манты',
+                'quantity': 1,
+                'status': 'open',
+                'reason': 'Другая претензия по этому заказу',
+                'history': [],
+              },
               {
                 'id': 'claim-1',
                 'sku': 'TEST',
@@ -204,6 +213,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Претензии по заказу'), findsOneWidget);
     expect(find.text('Манты × 2'), findsOneWidget);
+    expect(find.text('Манты × 1'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Манты × 2')).dy,
+        lessThan(tester.getTopLeft(find.text('Манты × 1')).dy));
     expect(find.text('Нарушена упаковка'), findsOneWidget);
     expect(find.text('История рассмотрения'), findsOneWidget);
     expect(find.text('Претензия рассматривается · 02.12.2026 14:00'),

@@ -10,8 +10,14 @@ import 'retail_strings.dart';
 class OrderDetailsScreen extends StatefulWidget {
   final BarkadApi api;
   final String id;
+  final String? claimId;
 
-  const OrderDetailsScreen({super.key, required this.api, required this.id});
+  const OrderDetailsScreen({
+    super.key,
+    required this.api,
+    required this.id,
+    this.claimId,
+  });
 
   @override
   State<OrderDetailsScreen> createState() => _OrderDetailsScreenState();
@@ -46,6 +52,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               return Center(child: Text(context.retailError(snapshot.error!)));
             }
             final order = snapshot.data!;
+            final cases =
+                (order['claim_cases'] as List?)?.cast<Json>() ?? const <Json>[];
+            final claimId = widget.claimId;
+            final focusedIndex = claimId == null
+                ? -1
+                : cases.indexWhere((claim) => claim['id'] == claimId);
             final tracking = order['tracking'] as Json?;
             final bonusPayment = order['bonus_payment'] as Json?;
             final partialDeliveryLines =
@@ -65,6 +77,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     Text(context.tr('Возвращено бонусов: {0}',
                         [formatSom(bonusPayment['restored_minor'] as int)])),
                 ],
+                if (focusedIndex >= 0)
+                  ...claimWidgets(context, [
+                    cases[focusedIndex],
+                    ...cases.take(focusedIndex),
+                    ...cases.skip(focusedIndex + 1),
+                  ]),
                 if (tracking != null) ...trackingWidgets(context, tracking),
                 for (final line in (order['lines'] as List).cast<Json>())
                   ListTile(
@@ -100,9 +118,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   onPressed: () => showRepeat(context, widget.id),
                   child: Text(context.tr('Повторить заказ')),
                 ),
-                if (order['claim_cases'] case final List cases
-                    when cases.isNotEmpty)
-                  ...claimWidgets(context, cases.cast<Json>()),
+                if (focusedIndex < 0 && cases.isNotEmpty)
+                  ...claimWidgets(context, cases),
                 OrderSupport(api: widget.api, orderId: widget.id, order: order),
                 if (order['payment_method'] == 'gopay')
                   GoPayPanel(

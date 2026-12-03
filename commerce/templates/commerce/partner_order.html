@@ -93,7 +93,7 @@
       <li>
         {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}
         {% if row.decision_history %}
-          <details>
+          <details id="claim-{{ row.pk }}"{% if row.pk|stringformat:"s" == request.GET.claim %} open{% endif %}>
             <summary>История рассмотрения</summary>
             <ol>
               {% for event in row.decision_history %}

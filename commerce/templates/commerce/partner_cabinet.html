@@ -96,7 +96,7 @@
     <ul class="notification-list">
       {% for row in notifications %}
       <li>
-        <a href="{% url 'partner_order' row.order_id %}">{{ row.label }}</a>
+        <a href="{% url 'partner_order' row.order_id %}{% if row.claim_id %}?claim={{ row.claim_id }}#claim-{{ row.claim_id }}{% endif %}">{{ row.label }}</a>
         <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
         <span>{% if row.read %}Прочитано{% else %}Новое{% endif %}</span>
         {% if not row.read %}

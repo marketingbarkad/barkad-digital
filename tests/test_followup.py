@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 
-from commerce.models import Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -35,11 +35,11 @@ class ExceptionFlowTests(TestCase):
     def post(self, path, data, client=None, **headers):
         return (client or self.client).post(API + path, data, content_type="application/json", **headers)
 
-    def direct_order(self, *, partner=False, status="confirmed"):
+    def direct_order(self, *, partner=False, status="confirmed", key="test-id"):
         user = self.partner if partner else self.customer
         order = Order.objects.create(user=user, site=self.site if partner else None, status=status,
                                      contact="+996555010015", address="Test address", total_minor=56000,
-                                     payment_method="cash_on_delivery", idempotency_key="test-id",
+                                     payment_method="cash_on_delivery", idempotency_key=key,
                                      request_hash="test-hash", exchange_status="acknowledged")
         OrderLine.objects.create(order=order, product=self.product, sku=self.product.sku, name=self.product.name,
                                  unit=self.product.unit, unit_price_minor=14000, quantity=4)
@@ -151,7 +151,22 @@ class ExceptionFlowTests(TestCase):
         ])
         self.assertTrue(all(set(event) == {"state", "reason", "created_at"} for event in decided["history"]))
         notices = self.client.get(API + "/notifications").json()["items"]
-        self.assertTrue(any(row["event"] == "claim_reject" and row["order_id"] == str(order.pk) for row in notices))
+        claim_id = opened.json()["id"]
+        rejection = next(row for row in notices if row["event"] == "claim_reject")
+        self.assertEqual(rejection["order_id"], str(order.pk))
+        self.assertEqual(rejection["claim_id"], claim_id)
+        self.assertNotIn("reason", rejection)
+        cabinet = self.client.get("/business/account/", {"site": self.site.pk})
+        self.assertContains(cabinet, f'href="{web_path}?claim={claim_id}#claim-{claim_id}"')
+        self.assertNotContains(page, ' open>')
+        focused = self.client.get(web_path, {"claim": claim_id})
+        self.assertContains(focused, f'<details id="claim-{claim_id}" open>')
+        self.assertNotContains(focused, f'<details id="claim-{last.json()["id"]}" open>')
+
+        unrelated_order = self.direct_order(partner=True, key="other-order")
+        stale_notice = Audit.objects.create(order=unrelated_order, action="claim_reject", reason=f"claim_id={claim_id}")
+        notices = self.client.get(API + "/notifications").json()["items"]
+        self.assertNotIn("claim_id", next(row for row in notices if row["id"] == stale_notice.pk))
         self.client.force_login(self.customer)
         self.assertEqual(self.client.get(details_path).status_code, 404)
         self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-3").status_code, 404)

@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
@@ -6,7 +8,7 @@ from . import dispatch, referrals
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import PICKING_READY_ACTIONS, require_role
-from .models import (Audit, Cancellation, Delivery, NotificationReceipt, Order, Outbox, Picking,
+from .models import (Audit, Cancellation, Claim, Delivery, NotificationReceipt, Order, Outbox, Picking,
                      UnidentifiedReturn, WarehouseReturn)
 from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
@@ -29,6 +31,7 @@ EVENT_LABELS = {
     "cancel_request": "Запрос на отмену зарегистрирован",
     "cancel_review": "Запрос на отмену рассмотрен",
 }
+CLAIM_DECISION_EVENTS = {"claim_review", "claim_accept", "claim_reject"}
 SHIPPING_READY_LABEL = "Заказ готов к отгрузке"
 ROUTE_CANCELLATION_LABEL = "Заказ отменён и исключён из маршрута"
 RETURN_CONDITIONS = {"unknown": "Не определено", "intact": "Без видимых повреждений", "damaged": "Повреждён"}
@@ -293,8 +296,29 @@ def notification_view(event):
         label = SHIPPING_READY_LABEL
     else:
         label = EVENT_LABELS[event.action]
-    return {"id": event.pk, "order_id": str(event.order_id), "event": event.action,
+    data = {"id": event.pk, "order_id": str(event.order_id), "event": event.action,
             "label": label, "read": event.already_read, "created_at": event.happened_at.isoformat()}
+    if event.action in CLAIM_DECISION_EVENTS:
+        claim_id = notification_claim_id(event)
+        if claim_id is not None:
+            data["claim_id"] = str(claim_id)
+    return data
+
+
+def notification_claim_id(event):
+    # Claim decisions record a canonical reference in the audit reason.
+    prefix, separator, value = event.reason.partition("=")
+    if prefix != "claim_id" or not separator:
+        return None
+    try:
+        claim_id = UUID(value)
+    except ValueError:
+        return None
+    if value == str(claim_id) and Claim.objects.filter(
+        pk=claim_id, line__order_id=event.order_id, line__order__site__isnull=False,
+    ).exists():
+        return claim_id
+    return None
 
 
 def mark_notification(user, event_id, *, site=None):

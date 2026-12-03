@@ -70,8 +70,11 @@ class _InboxScreenState extends State<InboxScreen> {
         return;
       }
       final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
-        builder: (_) =>
-            OrderDetailsScreen(api: widget.api, id: item['order_id'] as String),
+        builder: (_) => OrderDetailsScreen(
+          api: widget.api,
+          id: item['order_id'] as String,
+          claimId: item['claim_id'] as String?,
+        ),
       ));
       if (mounted && draft != null) Navigator.of(context).pop(draft);
     } finally {
