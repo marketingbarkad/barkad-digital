@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 
-from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Claim, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -55,6 +55,31 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(self.post("/cart/quote", body).json()["code"], "invalid_multiple")
         body["lines"][0]["quantity"] = 4
         self.assertEqual(self.post("/cart/quote", body).json()["total_minor"], 56000)
+
+    def test_partner_claim_feed_filters_by_site_before_pagination(self):
+        second_site = Site.objects.create(company=self.site.company, name="Second shop")
+        Membership.objects.create(user=self.partner, site=second_site)
+        private_site = Site.objects.create(company=self.site.company, name="Private shop")
+        claims = []
+        for index, site in enumerate((self.site, self.site, second_site, private_site)):
+            order = self.direct_order(partner=True, key=f"feed-order-{index}")
+            Order.objects.filter(pk=order.pk).update(site=site)
+            claims.append(Claim.objects.create(
+                line=order.lines.get(), user=self.partner, quantity=1, reason=f"Claim {index}",
+                idempotency_key=f"feed-claim-{index}",
+            ))
+        self.client.force_login(self.partner)
+        url = API + "/claims"
+        params = {"site_id": str(self.site.pk), "limit": 1}
+        first = self.client.get(url, params).json()
+        self.assertEqual([row["id"] for row in first["items"]], [str(claims[1].pk)])
+        self.assertEqual(first["next_offset"], 1)
+        second = self.client.get(url, params | {"offset": first["next_offset"]}).json()
+        self.assertEqual([row["id"] for row in second["items"]], [str(claims[0].pk)])
+        self.assertIsNone(second["next_offset"])
+        self.assertEqual(self.client.get(url, {"site_id": str(private_site.pk)}).json()["items"], [])
+        self.assertEqual(self.client.get(url, {"site_id": "invalid"}).status_code, 400)
+        self.assertEqual(len(self.client.get(url).json()["items"]), 3)
 
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)

@@ -6,10 +6,75 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:barkad_digital/inbox.dart';
 import 'package:barkad_digital/main.dart';
+import 'package:barkad_digital/market.dart';
 import 'package:barkad_digital/order_details.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
 
 void main() {
+  testWidgets('partner opens a claim from the active site and second page',
+      (tester) async {
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/claims':
+          expect(request.url.queryParameters['site_id'], 'site-one');
+          final first = request.url.queryParameters['offset'] == '0';
+          expect(request.url.queryParameters['offset'], first ? '0' : '25');
+          return respond({
+            'items': [
+              {
+                'id': first ? 'first' : 'second',
+                'order_id': 'partner-order',
+                'sku': 'TEST',
+                'quantity': 1,
+                'reason': first ? 'Недовес' : 'Повреждена упаковка',
+                'status': first ? 'open' : 'reviewing',
+              },
+            ],
+            'next_offset': first ? 25 : null,
+          });
+        case '/api/v1/orders/partner-order':
+          return respond({
+            'address': 'Бишкек',
+            'total_minor': 10000,
+            'lines': [],
+            'claim_cases': [
+              for (final id in ['first', 'second'])
+                {
+                  'id': id,
+                  'name': id == 'first' ? 'Манты' : 'Пельмени',
+                  'quantity': 1,
+                  'reason': id == 'first' ? 'Недовес' : 'Повреждена упаковка',
+                  'status': id == 'first' ? 'open' : 'reviewing',
+                  'history': [],
+                },
+            ],
+          });
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Market(api: api, profile: const {
+        'role': 'partner',
+        'sites': [
+          {'id': 'site-one', 'company': 'Баркад', 'name': 'Точка 1'},
+        ],
+      }),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Претензии'));
+    await tester.pumpAndSettle();
+    expect(find.text('Недовес'), findsOneWidget);
+    await tester.tap(find.text('Следующая страница'));
+    await tester.pumpAndSettle();
+    expect(find.text('Недовес'), findsNothing);
+    expect(find.text('Претензия рассматривается'), findsOneWidget);
+    await tester.tap(find.text('Повреждена упаковка'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Пельмени × 1')).dy,
+        lessThan(tester.getTopLeft(find.text('Манты × 1')).dy));
+  });
+
   testWidgets(
       'order detail submits a cancellation request with a stable operation key',
       (tester) async {
