@@ -5,7 +5,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Claim, ClaimDecision, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Cancellation, Claim, ClaimDecision, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -48,6 +48,53 @@ class ExceptionFlowTests(TestCase):
         OrderLine.objects.create(order=order, product=self.product, sku=self.product.sku, name=self.product.name,
                                  unit=self.product.unit, unit_price_minor=14000, quantity=4)
         return order
+
+    def test_support_filters_claims_and_keeps_cancellations_visible(self):
+        retail = self.direct_order()
+        partner_open = self.direct_order(partner=True, key="partner-open")
+        partner_closed = self.direct_order(partner=True, key="partner-closed")
+        for order, state, reason in ((retail, "open", "Retail claim"),
+                                     (partner_open, "open", "Partner claim to review"),
+                                     (partner_closed, "accepted", "Closed partner claim")):
+            Claim.objects.create(line=order.lines.get(), user=order.user, quantity=1,
+                                 reason=reason, status=state, idempotency_key=reason)
+        Cancellation.objects.create(order=retail, user=retail.user, reason="Retail cancellation",
+                                    idempotency_key="retail-cancel")
+        url = reverse("support_office")
+        self.client.force_login(self.manager)
+        page = self.client.get(url, {"claim_q": "Demo company", "claim_status": "open"})
+        self.assertContains(page, "Partner claim to review")
+        self.assertNotContains(page, "Closed partner claim")
+        self.assertNotContains(page, "Retail claim")
+        self.assertContains(page, "Retail cancellation")
+        page = self.client.get(url, {"claim_q": str(retail.pk)})
+        self.assertContains(page, "Retail claim")
+        self.assertNotContains(page, "Partner claim to review")
+
+    def test_support_lists_older_claims_and_preserves_filters_after_decision(self):
+        order = self.direct_order()
+        line = order.lines.get()
+        older = Claim.objects.create(line=line, user=order.user, quantity=1, reason="Oldest S-10 claim",
+                                     idempotency_key="oldest-claim")
+        Claim.objects.bulk_create([
+            Claim(line=line, user=order.user, quantity=1, reason="Newer claim", idempotency_key=f"newer-{index}")
+            for index in range(60)
+        ])
+        self.client.force_login(self.manager)
+        url = reverse("support_office")
+        query = "claim_q=S-10&claim_status=open"
+        first = self.client.get(f"{url}?{query}")
+        self.assertNotContains(first, older.reason)
+        self.assertContains(first, f'?{query.replace("&", "&amp;")}&amp;claims_page=2#support-claims')
+        second_url = f"{url}?{query}&claims_page=2"
+        second = self.client.get(second_url)
+        self.assertContains(second, older.reason)
+        decision = {"flow": "claim", "id": older.pk, "version": 1, "action": "review",
+                    "reason": "Checked by manager"}
+        self.assertRedirects(self.client.post(second_url, decision), f"{second_url}#support-claims")
+        older.refresh_from_db()
+        self.assertEqual(older.status, "reviewing")
+        self.assertNotContains(self.client.get(second_url), older.reason)
 
     def test_b2b_quote_uses_its_own_price_and_multiple(self):
         self.client.force_login(self.partner)
