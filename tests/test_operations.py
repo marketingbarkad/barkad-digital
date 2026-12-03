@@ -35,6 +35,46 @@ class OperationsTests(TestCase):
     def post(self, path, data, **headers):
         return self.client.post(API + path, data, content_type="application/json", **headers)
 
+    def test_return_office_combines_delivery_search_and_status(self):
+        first = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed", is_current=False)
+        latest = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed", attempt=2)
+        WarehouseReturn.objects.create(delivery=first, expected_lines={"MANTI": 4}, status="received")
+        WarehouseReturn.objects.create(delivery=latest, expected_lines={"MANTI": 4})
+        url = "/office/returns/"
+        self.client.force_login(self.quality)
+        filtered = self.client.get(url, {"return_q": str(self.order.pk), "return_status": "received"})
+        self.assertContains(filtered, str(first.pk))
+        self.assertNotIn(str(latest.pk), filtered.content.decode())
+        exact = self.client.get(url, {"return_q": str(latest.pk)})
+        self.assertContains(exact, str(latest.pk))
+        self.assertNotIn(str(first.pk), exact.content.decode())
+        self.assertContains(filtered, "Зафиксировать оценку качества")
+        self.assertNotIn("Принять на склад</button>", exact.content.decode())
+
+    def test_return_office_pages_older_returns_and_preserves_context_after_receipt(self):
+        deliveries = Delivery.objects.bulk_create([
+            Delivery(order=self.order, assignee=self.courier, status="failed", attempt=attempt, is_current=False)
+            for attempt in range(1, 62)
+        ])
+        older = WarehouseReturn.objects.create(delivery=deliveries[0], expected_lines={"MANTI": 4})
+        WarehouseReturn.objects.bulk_create([
+            WarehouseReturn(delivery=delivery, expected_lines={"MANTI": 4}) for delivery in deliveries[1:]
+        ])
+        self.client.force_login(self.warehouse)
+        url = "/office/returns/"
+        filters = f"return_q={self.order.pk}&return_status=expected"
+        page = self.client.get(f"{url}?{filters}")
+        self.assertNotIn(str(older.delivery_id), page.content.decode())
+        params = f"{filters}&returns_page=2"
+        self.assertIn(f'?{params.replace("&", "&amp;")}#warehouse-returns', page.content.decode())
+        older_page = f"{url}?{params}"
+        self.assertContains(self.client.get(older_page), str(older.delivery_id))
+        receipt = {"id": older.pk, "version": 1, "quantity": 4, "condition": "damaged"}
+        self.assertRedirects(self.client.post(older_page, receipt), f"{older_page}#warehouse-returns")
+        older.refresh_from_db()
+        self.assertEqual(older.status, "received")
+        self.assertNotIn(str(older.delivery_id), self.client.get(older_page).content.decode())
+
     def test_failed_delivery_warehouse_receipt_and_quality_are_distinct(self):
         delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="in_transit")
         self.client.force_login(self.courier)
