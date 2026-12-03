@@ -8,6 +8,14 @@ import 'gopay_panel.dart';
 import 'order_support.dart';
 import 'retail_strings.dart';
 
+String claimStatusLabel(Object? status) => switch (status) {
+      'open' => 'Претензия зарегистрирована.',
+      'reviewing' => 'Претензия рассматривается',
+      'accepted' => 'Претензия одобрена',
+      'rejected' => 'Претензия отклонена',
+      _ => 'Статус обновляется',
+    };
+
 class OrderDetailsScreen extends StatefulWidget {
   final BarkadApi api;
   final String id;
@@ -25,10 +33,41 @@ class OrderDetailsScreen extends StatefulWidget {
 }
 
 class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
-  late Future<Json> details = widget.api.get('/orders/${widget.id}');
+  late Future<Json> details = loadDetails();
+
+  Future<Json> loadDetails() async {
+    final order = await widget.api.get('/orders/${widget.id}');
+    final claimId = widget.claimId;
+    final cases = (order['claim_cases'] as List?)?.cast<Json>();
+    if (claimId == null ||
+        cases == null ||
+        cases.any((claim) => claim['id'] == claimId)) {
+      return order;
+    }
+    // Older claims can be absent from the bounded order response.
+    try {
+      final claim = await widget.api.get('/claims/$claimId');
+      if (claim['id'] == claimId && claim['order_id'] == widget.id) {
+        final names = {
+          for (final line in (order['lines'] as List).cast<Json>())
+            line['sku']: line['name'],
+        };
+        return {
+          ...order,
+          'claim_cases': [
+            {...claim, 'name': names[claim['sku']] ?? claim['sku']},
+            ...cases,
+          ],
+        };
+      }
+    } on ApiFailure catch (error) {
+      if (error.status != 404) rethrow;
+    }
+    return order;
+  }
 
   void refresh() => setState(() {
-        details = widget.api.get('/orders/${widget.id}');
+        details = loadDetails();
       });
 
   @override
@@ -201,14 +240,6 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         ),
     ];
   }
-
-  String claimStatusLabel(Object? status) => switch (status) {
-        'open' => 'Претензия зарегистрирована.',
-        'reviewing' => 'Претензия рассматривается',
-        'accepted' => 'Претензия одобрена',
-        'rejected' => 'Претензия отклонена',
-        _ => 'Статус обновляется',
-      };
 
   List<Widget> trackingWidgets(BuildContext context, Json tracking) {
     final theme = Theme.of(context);

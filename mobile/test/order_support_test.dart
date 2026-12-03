@@ -13,10 +13,18 @@ import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
 void main() {
   testWidgets('partner opens a claim from the active site and second page',
       (tester) async {
+    var secondSiteAttempts = 0;
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/claims':
-          expect(request.url.queryParameters['site_id'], 'site-one');
+          final site = request.url.queryParameters['site_id'];
+          if (site == 'site-two') {
+            secondSiteAttempts++;
+            return secondSiteAttempts == 1
+                ? respond({'message': 'Сбой загрузки'}, 503)
+                : respond({'items': [], 'next_offset': null});
+          }
+          expect(site, 'site-one');
           final first = request.url.queryParameters['offset'] == '0';
           expect(request.url.queryParameters['offset'], first ? '0' : '25');
           return respond({
@@ -36,18 +44,29 @@ void main() {
           return respond({
             'address': 'Бишкек',
             'total_minor': 10000,
-            'lines': [],
-            'claim_cases': [
-              for (final id in ['first', 'second'])
-                {
-                  'id': id,
-                  'name': id == 'first' ? 'Манты' : 'Пельмени',
-                  'quantity': 1,
-                  'reason': id == 'first' ? 'Недовес' : 'Повреждена упаковка',
-                  'status': id == 'first' ? 'open' : 'reviewing',
-                  'history': [],
-                },
+            'lines': [
+              {'sku': 'TEST', 'name': 'Манты', 'quantity': 2},
             ],
+            'claim_cases': [
+              {
+                'id': 'first',
+                'name': 'Манты',
+                'quantity': 1,
+                'reason': 'Недовес',
+                'status': 'open',
+                'history': [],
+              },
+            ],
+          });
+        case '/api/v1/claims/second':
+          return respond({
+            'id': 'second',
+            'order_id': 'partner-order',
+            'sku': 'TEST',
+            'quantity': 1,
+            'reason': 'Повреждена упаковка',
+            'status': 'reviewing',
+            'history': [],
           });
       }
       throw StateError('Unexpected request: ${request.url}');
@@ -58,6 +77,7 @@ void main() {
         'role': 'partner',
         'sites': [
           {'id': 'site-one', 'company': 'Баркад', 'name': 'Точка 1'},
+          {'id': 'site-two', 'company': 'Баркад', 'name': 'Точка 2'},
         ],
       }),
     ));
@@ -71,8 +91,25 @@ void main() {
     expect(find.text('Претензия рассматривается'), findsOneWidget);
     await tester.tap(find.text('Повреждена упаковка'));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('Пельмени × 1')).dy,
-        lessThan(tester.getTopLeft(find.text('Манты × 1')).dy));
+    expect(tester.getTopLeft(find.text('Повреждена упаковка')).dy,
+        lessThan(tester.getTopLeft(find.text('Недовес')).dy));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Предыдущая страница'));
+    await tester.pumpAndSettle();
+    expect(find.text('Недовес'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Баркад · Точка 2').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Претензии'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(secondSiteAttempts, 2);
+    expect(find.text('Претензий на этой странице нет.'), findsOneWidget);
   });
 
   testWidgets(

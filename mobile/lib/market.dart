@@ -15,6 +15,7 @@ import 'cart_storage.dart';
 import 'customer.dart';
 import 'inbox.dart';
 import 'order_details.dart';
+import 'partner_claims.dart';
 import 'product_details.dart';
 import 'rewards.dart';
 
@@ -441,6 +442,13 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     await applyRepeat(draft);
   }
 
+  Future<void> openClaims(String siteId) async {
+    final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
+      builder: (_) => PartnerClaimsScreen(api: widget.api, siteId: siteId),
+    ));
+    await applyRepeat(draft);
+  }
+
   void showCart() {
     setState(() => tab = 2);
     if (shared) refreshShared(notify: true);
@@ -645,6 +653,11 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   onPressed: history,
                   icon: const Icon(Icons.receipt_long_outlined),
                   label: const Text('Заказы')),
+              if (site case final String siteId)
+                OutlinedButton.icon(
+                    onPressed: () => openClaims(siteId),
+                    icon: const Icon(Icons.assignment_outlined),
+                    label: Text(context.tr('Претензии'))),
               OutlinedButton.icon(
                   onPressed: inbox,
                   icon: const Icon(Icons.notifications_outlined),

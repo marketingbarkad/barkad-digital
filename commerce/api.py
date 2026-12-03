@@ -805,7 +805,14 @@ def campaign_notification_read(request, user, data, notice_id):
 
 @api("GET")
 def claim_list(request, user, data):
-    return listing(request, claims.visible_claims(user), claims.claim_view)
+    rows = claims.visible_claims(user)
+    if "site_id" in request.GET:
+        try:
+            site_id = uuid.UUID(request.GET["site_id"])
+        except ValueError:
+            raise bad_input("site_id") from None
+        rows = rows.filter(line__order__site_id=site_id)
+    return listing(request, rows, claims.claim_view)
 
 
 @api("POST")
