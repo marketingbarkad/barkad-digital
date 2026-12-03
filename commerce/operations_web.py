@@ -102,22 +102,53 @@ CLAIM_STATUSES = {
 }
 
 
+CANCELLATION_STATUSES = {
+    "pending_review": "На рассмотрении", "external_pending": "На сверке исполнения",
+    "rejected": "Отклонённые", "cancelled": "Отменённые",
+}
+
+
+def order_search(query, relation):
+    matches = Q(**{f"{relation}__site__name__icontains": query}) | Q(
+        **{f"{relation}__site__company__name__icontains": query},
+    )
+    try:
+        order_id = UUID(query)
+    except ValueError:
+        return matches
+    return matches | Q(**{f"{relation}_id": order_id})
+
+
 def support_claims(user, query, state):
     rows = claims.visible_claims(user)
     if state:
         rows = rows.filter(status=state)
     if query:
-        matches = (Q(line__sku__icontains=query) | Q(line__name__icontains=query) | Q(reason__icontains=query)
-                   | Q(line__order__site__name__icontains=query)
-                   | Q(line__order__site__company__name__icontains=query))
-        try:
-            order_id = UUID(query)
-        except ValueError:
-            pass
-        else:
-            matches |= Q(line__order_id=order_id)
-        rows = rows.filter(matches)
+        rows = rows.filter(Q(line__sku__icontains=query) | Q(line__name__icontains=query)
+                           | Q(reason__icontains=query) | order_search(query, "line__order"))
     return claim_photos.with_photos(rows, user)
+
+
+def cancellation_queue(user, query, state):
+    rows = operations.support_cancellations(user)
+    if state:
+        rows = rows.filter(status=state)
+    if query:
+        rows = rows.filter(Q(reason__icontains=query) | order_search(query, "order"))
+    return rows
+
+
+def support_filters(params, prefix, statuses):
+    query = params.get(f"{prefix}_q", "").strip()[:160]
+    state = params.get(f"{prefix}_status", "")
+    return {key: value for key, value in ((f"{prefix}_q", query), (f"{prefix}_status", state if state in statuses else ""))
+            if value}
+
+
+def support_links(page, page_key, filters):
+    previous = urlencode(filters | {page_key: page.previous_page_number()}) if page.has_previous() else ""
+    following = urlencode(filters | {page_key: page.next_page_number()}) if page.has_next() else ""
+    return previous, following
 
 
 @never_cache
@@ -129,12 +160,17 @@ def support(request):
     except Problem as problem:
         return render(request, "commerce/support.html", {"error": str(problem)}, status=problem.status)
 
-    query = request.GET.get("claim_q", "").strip()[:160]
-    state = request.GET.get("claim_status", "")
-    if state not in CLAIM_STATUSES:
-        state = ""
-    filters = {key: value for key, value in (("claim_q", query), ("claim_status", state)) if value}
-    page_number = request.GET.get("claims_page", "")
+    claim_filters = support_filters(request.GET, "claim", CLAIM_STATUSES)
+    cancel_filters = support_filters(request.GET, "cancel", CANCELLATION_STATUSES)
+    claim_query, claim_status = claim_filters.get("claim_q", ""), claim_filters.get("claim_status", "")
+    cancel_query, cancel_status = cancel_filters.get("cancel_q", ""), cancel_filters.get("cancel_status", "")
+    filters = claim_filters | cancel_filters
+    page_params = {}
+    for key in ("claims_page", "cancellations_page"):
+        value = request.GET.get(key, "")
+        if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
+            page_params[key] = value
+    filters |= page_params
     error, status = "", 200
     if request.method == "POST":
         try:
@@ -142,31 +178,41 @@ def support(request):
             flow = data.get("flow")
             if flow == "claim":
                 claims.decide_claim(request.user, row_id, data)
-                if page_number.isascii() and page_number.isdecimal() and len(page_number) <= 9:
-                    filters["claims_page"] = page_number
-                if filters:
-                    return redirect(f"{reverse('support_office')}?{urlencode(filters)}#support-claims")
+                anchor = "support-claims"
             elif flow == "cancellation":
                 operations.decide_cancellation(request.user, row_id, data)
+                anchor = "support-cancellations"
             else:
                 raise bad_input("flow")
+            if filters:
+                return redirect(f"{reverse('support_office')}?{urlencode(filters)}#{anchor}")
             return redirect("support_office")
         except Problem as problem:
             error, status = str(problem), problem.status
 
-    page = Paginator(support_claims(request.user, query, state), 60).get_page(page_number)
-    previous = urlencode(filters | {"claims_page": page.previous_page_number()}) if page.has_previous() else ""
-    following = urlencode(filters | {"claims_page": page.next_page_number()}) if page.has_next() else ""
-    cancellation_rows = list(operations.support_cancellations(request.user)[:60])
-    for row in cancellation_rows:
+    claims_page = Paginator(support_claims(request.user, claim_query, claim_status), 60).get_page(
+        page_params.get("claims_page"),
+    )
+    cancellations_page = Paginator(cancellation_queue(request.user, cancel_query, cancel_status), 60).get_page(
+        page_params.get("cancellations_page"),
+    )
+    prev_claim, next_claim = support_links(claims_page, "claims_page", filters)
+    prev_cancel, next_cancel = support_links(cancellations_page, "cancellations_page", filters)
+    for row in cancellations_page:
         task = getattr(row.order, "picking", None)
         row.can_confirm_external = (row.status == "external_pending" and row.assigned_stop
                                     and task is not None and task.status == "pending"
                                     and operations.externally_cancellable(row.order))
+    claim_context = claim_filters | {key: value for key, value in page_params.items() if key == "claims_page"}
+    cancel_context = cancel_filters | {key: value for key, value in page_params.items() if key == "cancellations_page"}
     return render(request, "commerce/support.html", {
-        "error": error, "claims": page, "cancellations": cancellation_rows, "claim_query": query,
-        "claim_status": state, "claim_statuses": CLAIM_STATUSES, "prev_claim_query": previous,
-        "next_claim_query": following,
+        "error": error, "claims": claims_page, "cancellations": cancellations_page,
+        "claim_query": claim_query, "claim_status": claim_status, "claim_statuses": CLAIM_STATUSES,
+        "cancel_query": cancel_query, "cancel_status": cancel_status, "cancel_statuses": CANCELLATION_STATUSES,
+        "prev_claim_query": prev_claim, "next_claim_query": next_claim,
+        "prev_cancel_query": prev_cancel, "next_cancel_query": next_cancel,
+        "claim_context": claim_context, "cancel_context": cancel_context,
+        "claim_context_query": urlencode(claim_context), "cancel_context_query": urlencode(cancel_context),
     }, status=status)
 
 
