@@ -404,7 +404,10 @@ def checkout(request, user, data):
 def orders(request, user, data):
     queryset = sales.visible_orders(user).prefetch_related("lines").order_by("-created_at", "pk")
     queryset = reporting.registry_filter(queryset, request.GET)
-    return listing(request, queryset, sales.order_view)
+    if site_id := request.GET.get("site_id"):
+        queryset = queryset.filter(site_id=identity(site_id))
+    query = request.GET.get("q", "").strip()[:100]
+    return listing(request, sales.search_orders(queryset, query), sales.order_view)
 
 
 @api("GET")

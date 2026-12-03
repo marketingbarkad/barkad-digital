@@ -16,7 +16,12 @@ void main() {
     final queries = <Map<String, String>>[];
     final api = fakeApi((request) async {
       if (request.url.path == '/api/v1/orders/older') {
-        return respond({'total_minor': 10000, 'lines': [], 'claim_cases': []});
+        return respond({
+          'address': 'Бишкек',
+          'total_minor': 10000,
+          'lines': [],
+          'claim_cases': []
+        });
       }
       expect(request.url.path, '/api/v1/orders');
       final params = request.url.queryParameters;
@@ -24,13 +29,18 @@ void main() {
       final older = params['offset'] == '25';
       return respond({
         'items': [
-          {'id': older ? 'older' : 'latest', 'status': 'fulfilled', 'total_minor': 10000}
+          {
+            'id': older ? 'older' : 'latest',
+            'status': 'fulfilled',
+            'total_minor': 10000
+          }
         ],
         'next_offset': older ? null : 25,
       });
     });
     addTearDown(api.close);
-    await tester.pumpWidget(MaterialApp(home: Market(api: api, profile: const {
+    await tester.pumpWidget(MaterialApp(
+        home: Market(api: api, profile: const {
       'role': 'partner',
       'sites': [
         {'id': 'site-one', 'company': 'Баркад', 'name': 'Точка 1'},
@@ -50,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Выполнен').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Найти'));
+    await tester.tap(find.byTooltip('Найти'));
     await tester.pumpAndSettle();
     expect(queries.last, containsPair('status', 'fulfilled'));
     expect(queries.last, containsPair('q', 'TEST'));

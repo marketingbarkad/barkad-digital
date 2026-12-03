@@ -437,7 +437,9 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
 
   Future<void> history() async {
     final draft = await Navigator.of(context).push<Json>(
-      MaterialPageRoute(builder: (_) => OrderHistory(api: widget.api)),
+      MaterialPageRoute(
+        builder: (_) => OrderHistory(api: widget.api, siteId: site),
+      ),
     );
     await applyRepeat(draft);
   }
@@ -1391,14 +1393,47 @@ class _CheckoutSummary extends StatelessWidget {
 class OrderHistory extends StatefulWidget {
   final BarkadApi api;
 
-  const OrderHistory({super.key, required this.api});
+  final String? siteId;
+
+  const OrderHistory({super.key, required this.api, this.siteId});
 
   @override
   State<OrderHistory> createState() => _OrderHistoryState();
 }
 
 class _OrderHistoryState extends State<OrderHistory> {
-  late Future<Json> feed = widget.api.get('/orders', query: {'limit': '100'});
+  static const partnerPageSize = 25;
+  final search = TextEditingController();
+  String status = '';
+  String query = '';
+  int offset = 0;
+  late Future<Json> feed = fetch();
+
+  Future<Json> fetch() => widget.api.get('/orders', query: {
+        'limit': widget.siteId == null ? '100' : '$partnerPageSize',
+        if (widget.siteId case final String siteId) ...{
+          'site_id': siteId,
+          'offset': '$offset',
+          if (status.isNotEmpty) 'status': status,
+          if (query.isNotEmpty) 'q': query,
+        },
+      });
+
+  void loadPage(int start) => setState(() {
+        offset = start;
+        feed = fetch();
+      });
+
+  void submitSearch() {
+    query = search.text.trim();
+    loadPage(0);
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   Future<void> showDetails(Json row) async {
     final draft = await Navigator.of(context).push<Json>(MaterialPageRoute(
@@ -1420,63 +1455,128 @@ class _OrderHistoryState extends State<OrderHistory> {
     };
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Заказы'))),
-      body: FutureBuilder<Json>(
-        future: feed,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError)
-            return _LoadError(
-                snapshot.error!,
-                () => setState(() =>
-                    feed = widget.api.get('/orders', query: {'limit': '100'})));
-          final items = jsonItems(snapshot.data!);
-          if (items.isEmpty)
-            return Center(child: Text(context.tr('Заказов пока нет.')));
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final row = items[index];
-              final theme = Theme.of(context);
-              return Card(
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => showDetails(row),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                                context.tr(labels[row['status']] ??
-                                    'Статус обновляется'),
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                    color: theme.colorScheme.primary)),
-                            Text(formatSom(row['total_minor'] as int),
-                                style: theme.textTheme.titleSmall),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        if (row['created_at'] case final String timestamp)
-                          Text(orderEventTime(timestamp),
-                              style: theme.textTheme.bodySmall),
-                        Text(row['id'] as String,
-                            style: theme.textTheme.bodySmall),
-                      ],
+      body: Column(children: [
+        if (widget.siteId != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: search,
+                  maxLength: 100,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    labelText: 'ID заказа, название или артикул товара',
+                    counterText: '',
+                    suffixIcon: IconButton(
+                      tooltip: 'Найти',
+                      icon: const Icon(Icons.search),
+                      onPressed: submitSearch,
                     ),
                   ),
+                  onSubmitted: (_) => submitSearch(),
                 ),
-              );
-            },
-          );
-        },
-      ),
+                DropdownButton<String>(
+                  value: status,
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem(
+                        value: '', child: Text('Все статусы')),
+                    for (final entry in labels.entries)
+                      DropdownMenuItem(
+                          value: entry.key, child: Text(entry.value)),
+                  ],
+                  onChanged: (value) {
+                    status = value ?? '';
+                    submitSearch();
+                  },
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+            child: FutureBuilder<Json>(
+          future: feed,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return _LoadError(snapshot.error!, () => loadPage(offset));
+            }
+            final items = jsonItems(snapshot.data!);
+            final next = widget.siteId == null
+                ? null
+                : snapshot.data!['next_offset'] as int?;
+            final hasPages = offset > 0 || next != null;
+            if (items.isEmpty && !hasPages) {
+              return Center(
+                  child: Text(context.tr(query.isEmpty && status.isEmpty
+                      ? 'Заказов пока нет.'
+                      : 'По заданным условиям заказов нет.')));
+            }
+            return ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: items.length + (hasPages ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index == items.length) {
+                  return Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      if (offset > 0)
+                        TextButton(
+                          onPressed: () => loadPage(offset - partnerPageSize),
+                          child: const Text('Предыдущая страница'),
+                        ),
+                      if (next != null)
+                        TextButton(
+                          onPressed: () => loadPage(next),
+                          child: const Text('Следующая страница'),
+                        ),
+                    ],
+                  );
+                }
+                final row = items[index];
+                final theme = Theme.of(context);
+                return Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => showDetails(row),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                  context.tr(labels[row['status']] ??
+                                      'Статус обновляется'),
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                      color: theme.colorScheme.primary)),
+                              Text(formatSom(row['total_minor'] as int),
+                                  style: theme.textTheme.titleSmall),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          if (row['created_at'] case final String timestamp)
+                            Text(orderEventTime(timestamp),
+                                style: theme.textTheme.bodySmall),
+                          Text(row['id'] as String,
+                              style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        )),
+      ]),
     );
   }
 }

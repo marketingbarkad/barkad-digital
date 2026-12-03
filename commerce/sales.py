@@ -1,11 +1,12 @@
 import hashlib
 import json
+import uuid
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.db import IntegrityError, connection, transaction
-from django.db.models import OuterRef, Q, Subquery, Sum
+from django.db.models import Exists, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sales_companies, sites_for, staff_role
@@ -239,6 +240,19 @@ def visible_orders(user):
     if has_partner_access(user):
         return Order.objects.filter(site_id__in=sites_for(user).values("site_id"))
     return Order.objects.filter(user=user, site__isnull=True)
+
+
+def search_orders(rows, query):
+    if not query:
+        return rows
+    lines = OrderLine.objects.filter(order_id=OuterRef("pk")).filter(
+        Q(sku__icontains=query) | Q(name__icontains=query),
+    )
+    try:
+        order_id = uuid.UUID(query)
+    except ValueError:
+        return rows.filter(Exists(lines))
+    return rows.filter(Q(pk=order_id) | Exists(lines))
 
 
 def recommendations(user, language):

@@ -5,7 +5,7 @@ from django import forms
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -16,7 +16,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, retail_ui, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural
-from .models import GoPayPayment, OrderLine, PartnerApplication
+from .models import GoPayPayment, PartnerApplication
 
 
 @never_cache
@@ -145,19 +145,6 @@ def partner_history_query(params, order_filters):
     return query
 
 
-def search_partner_orders(rows, query):
-    if not query:
-        return rows
-    lines = OrderLine.objects.filter(order_id=OuterRef("pk")).filter(
-        Q(sku__icontains=query) | Q(name__icontains=query),
-    )
-    try:
-        order_id = uuid.UUID(query)
-    except ValueError:
-        return rows.filter(Exists(lines))
-    return rows.filter(Q(pk=order_id) | Exists(lines))
-
-
 @never_cache
 @login_required(login_url="partner_login")
 @ensure_csrf_cookie
@@ -188,7 +175,7 @@ def cabinet(request):
     query, order_query = history.get("q", ""), history.get("order_q", "")
     product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
-    rows = search_partner_orders(order_filters.apply(rows), order_query)
+    rows = sales.search_orders(order_filters.apply(rows), order_query)
     orders_page = Paginator(rows, 30).get_page(history.get("orders_page"))
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
     claims_page = Paginator(claims_feed, 30).get_page(history.get("claims_page"))
