@@ -573,3 +573,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_manager_sales_scope tests.test_director_office tests.test_operations_settings tests.test_office_navigation` — 29 тестов прошли. Интерфейс проверен через тестовый клиент Django.
 
 `coverage run manage.py test tests` — 336 тестов прошли, один пропущен. Покрытие `commerce/registry_web.py` — 80%.
+
+## Поиск и страницы истории заказов в кабинете B2B (B2B-004)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск по артикулу, названию товара и ID заказа ограничен выбранной торговой точкой | `test_order_history_search_matches_line_or_order_id_within_selected_site` | `7676353` — поисковый запрос игнорировался | `691011a` — пройден |
+| Старый заказ доступен на второй странице. Возврат из карточки сохраняет контекст, повтор учитывает текущую цену | `test_older_partner_order_preserves_history_context_and_repeats_at_current_price` | `7676353` — ссылки на следующую страницу не было | `691011a` — пройден |
+
+`manage.py test tests.test_partners tests.test_followup tests.test_claim_photos tests.test_release` — 41 тест прошёл. История и API повтора проверены через тестовый клиент Django.
+
+`coverage run manage.py test tests` — 338 тестов прошли, один пропущен. Покрытие `commerce/business_web.py` — 90%.
