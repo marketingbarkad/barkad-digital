@@ -109,6 +109,53 @@ class PartnersTests(TestCase):
                             status_code=401, count=2)
         self.assertNotContains(invalid, "incorrect-test-password", status_code=401)
 
+    def test_order_history_search_matches_line_or_order_id_within_selected_site(self):
+        Membership.objects.create(user=self.client_a, site=self.site_b)
+        other = Order.objects.create(user=self.client_b, site=self.site_b, total_minor=30000,
+                                     idempotency_key="different-site")
+        OrderLine.objects.create(order=other, product=self.product, sku=self.product.sku, name=self.product.name,
+                                 unit="уп.", unit_price_minor=15000, quantity=2)
+        unrelated = Order.objects.create(user=self.client_a, site=self.site_a, total_minor=10000,
+                                         idempotency_key="unrelated")
+        url = "/business/account/"
+        self.client.force_login(self.client_a)
+        for search in (self.product.sku.lower(), self.product.name, str(self.order.pk)):
+            with self.subTest(search=search):
+                page = self.client.get(url, {"site": self.site_a.pk, "order_q": search})
+                self.assertContains(page, f'data-repeat="{self.order.pk}"')
+                self.assertNotIn(f'data-repeat="{other.pk}"', page.content.decode())
+                self.assertNotIn(f'data-repeat="{unrelated.pk}"', page.content.decode())
+        wrong_site = self.client.get(url, {"site": self.site_b.pk, "order_q": str(self.order.pk)})
+        self.assertNotIn(f'data-repeat="{self.order.pk}"', wrong_site.content.decode())
+
+    def test_older_partner_order_preserves_history_context_and_repeats_at_current_price(self):
+        orders = Order.objects.bulk_create([
+            Order(user=self.client_a, site=self.site_a, total_minor=20000, idempotency_key=f"history-{index}")
+            for index in range(30)
+        ])
+        OrderLine.objects.bulk_create([
+            OrderLine(order=order, product=self.product, sku=self.product.sku, name=self.product.name,
+                      unit="уп.", unit_price_minor=10000, quantity=2) for order in orders
+        ])
+        self.client.force_login(self.client_a)
+        url = "/business/account/"
+        filters = f"site={self.site_a.pk}&q=S-1&order_q=S-1"
+        first = self.client.get(f"{url}?{filters}")
+        self.assertNotIn(f'data-repeat="{self.order.pk}"', first.content.decode())
+        params = f"{filters}&orders_page=2"
+        escaped = params.replace("&", "&amp;")
+        self.assertIn(f'?{escaped}#partner-orders', first.content.decode())
+        older = self.client.get(f"{url}?{params}")
+        self.assertContains(older, f'data-repeat="{self.order.pk}"')
+        order_url = f"{url}orders/{self.order.pk}/"
+        detail_context = "q=S-1&order_q=S-1&orders_page=2"
+        self.assertContains(older, f'{order_url}?{detail_context.replace("&", "&amp;")}')
+        detail = self.client.get(f"{order_url}?{detail_context}")
+        self.assertContains(detail, f'href="{url}?{escaped}#partner-orders"')
+        repeated = self.client.get(API + f"/orders/{self.order.pk}/repeat").json()
+        self.assertEqual(repeated["items"][0]["unit_price_minor"], 18000)
+        self.assertEqual(repeated["items"][0]["changes"], ["price_changed"])
+
     def test_repeat_is_read_only_and_uses_current_site_price(self):
         url = API + f"/orders/{self.order.pk}/repeat"
         self.client.force_login(self.client_b)
