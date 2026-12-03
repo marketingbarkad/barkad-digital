@@ -1,7 +1,11 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
 
-from commerce.models import Audit, Claim, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Claim, ClaimDecision, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -80,6 +84,60 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(self.client.get(url, {"site_id": str(private_site.pk)}).json()["items"], [])
         self.assertEqual(self.client.get(url, {"site_id": "invalid"}).status_code, 400)
         self.assertEqual(len(self.client.get(url).json()["items"]), 3)
+
+    def seed_partner_claims(self, order, count):
+        line = order.lines.get()
+        first = Claim.objects.create(line=line, user=self.partner, quantity=1, reason="Ранняя претензия",
+                                     status="rejected", idempotency_key="earliest-claim")
+        Claim.objects.filter(pk=first.pk).update(created_at=timezone.now() - timedelta(days=1))
+        Claim.objects.bulk_create([
+            Claim(line=line, user=self.partner, quantity=1, reason="Недавняя претензия",
+                  idempotency_key=f"recent-claim-{index}")
+            for index in range(count - 1)
+        ])
+        return first
+
+    def test_partner_claim_pages_preserve_site_and_catalog_query(self):
+        order = self.direct_order(partner=True)
+        first = self.seed_partner_claims(order, 31)
+        second_site = Site.objects.create(company=self.site.company, name="Second shop")
+        Membership.objects.create(user=self.partner, site=second_site)
+        other_order = self.direct_order(partner=True, key="other-site")
+        Order.objects.filter(pk=other_order.pk).update(site=second_site)
+        Claim.objects.create(line=other_order.lines.get(), user=self.partner, quantity=1,
+                             reason="Претензия другой точки", idempotency_key="other-site-claim")
+        self.client.force_login(self.partner)
+        cabinet = reverse("partner_cabinet")
+        params = {"site": str(self.site.pk), "q": "S-10"}
+        page = self.client.get(cabinet, params)
+        self.assertNotContains(page, first.reason)
+        self.assertEqual(page.context["site"].pk, self.site.pk)
+        self.assertTrue(f'?site={self.site.pk}&amp;q=S-10&amp;claims_page=2#partner-claims' in page.content.decode(),
+                        "Missing site-scoped link to the next claims page")
+        older = self.client.get(cabinet, params | {"claims_page": 2})
+        order_url = reverse("partner_order", args=[order.pk])
+        self.assertContains(older, f'{order_url}?claim={first.pk}#claim-{first.pk}')
+        self.assertNotContains(older, "Претензия другой точки")
+        self.assertNotContains(older, "Недавняя претензия")
+        self.assertIn(f'?site={self.site.pk}&amp;q=S-10&amp;claims_page=1#partner-claims', older.content.decode())
+
+    def test_partner_deep_link_loads_old_claim_history_for_this_order_only(self):
+        order = self.direct_order(partner=True)
+        first = self.seed_partner_claims(order, 61)
+        ClaimDecision.objects.create(claim=first, actor=self.manager, state="rejected",
+                                     reason="Решение по ранней претензии")
+        self.client.force_login(self.partner)
+        order_url = reverse("partner_order", args=[order.pk])
+        self.assertNotContains(self.client.get(order_url), first.reason)
+        focused = self.client.get(order_url, {"claim": first.pk})
+        self.assertTrue(f'<li id="claim-{first.pk}"' in focused.content.decode(),
+                        "The order omitted the earlier claim selected by the deep link")
+        self.assertContains(focused, "Решение по ранней претензии")
+        self.assertContains(focused, '<details open>', count=1)
+        self.assertNotContains(focused, self.manager.username)
+        other_order_url = reverse("partner_order", args=[self.direct_order(partner=True, key="other").pk])
+        self.assertNotContains(self.client.get(other_order_url, {"claim": first.pk}), first.reason)
+        self.assertEqual(self.client.get(order_url, {"claim": "invalid"}).status_code, 200)
 
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
