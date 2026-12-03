@@ -75,6 +75,10 @@ void main() {
   testWidgets(
       'partner sees delivery and payment separately after refreshing an order',
       (tester) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     var delivered = false;
     var paid = false;
     final order = {
@@ -110,6 +114,11 @@ void main() {
           final tracking = order['tracking'] as Map<String, dynamic>;
           return respond({
             ...order,
+            if (!delivered)
+              'partial_delivery_lines': [
+                {'sku': 'MANTI', 'shipped': 2, 'accepted': 1, 'return_due': 1},
+                {'sku': 'TESTO', 'shipped': 3, 'accepted': 3, 'return_due': 0},
+              ],
             'tracking': {
               ...tracking,
               if (delivered) 'stage': 'delivered',
@@ -142,11 +151,20 @@ void main() {
     expect(find.text('Заказ принят частично'), findsOneWidget);
     expect(find.text('Заказ передан экспедитору'), findsOneWidget);
     expect(find.text('Оплата при получении'), findsOneWidget);
+    final outcome = find.text('Итоги частичной приёмки');
+    expect(outcome, findsOneWidget);
+    expect(find.text('Артикул: MANTI'), findsOneWidget);
+    expect(find.text('Отгружено: 2'), findsOneWidget);
+    expect(find.text('Принято: 1'), findsOneWidget);
+    expect(find.text('К возврату: 1'), findsOneWidget);
+    expect(find.text('Артикул: TESTO'), findsOneWidget);
+    expect(find.text('К возврату: 0'), findsOneWidget);
     delivered = true;
     await tester.tap(find.byTooltip('Обновить'));
     await tester.pumpAndSettle();
     expect(find.text('Заказ доставлен'), findsOneWidget);
     expect(find.text('Статус оплаты'), findsOneWidget);
+    expect(outcome, findsNothing);
     expect(find.text('Ожидает оплаты'), findsOneWidget);
     paid = true;
     await tester.tap(find.byTooltip('Обновить'));
