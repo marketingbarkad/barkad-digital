@@ -595,3 +595,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_partners tests.test_followup tests.test_claim_photos tests.test_release` — 43 теста прошли через тестовый клиент Django.
 
 `coverage run manage.py test tests` — 340 тестов прошли, один пропущен. Покрытие `commerce/business_web.py` — 90%.
+
+## История заказов партнёра во Flutter (B2B-004)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| API применяет точку, статус и поиск до разбиения списка на страницы, учитывая доступ партнёра | `test_order_api_combines_site_search_and_status_before_paging` | `ed4f585` — в выдачу попадали неподходящие заказы | `6d67724` — пройден |
+| Flutter передаёт выбранную точку и фильтры, сохраняет страницу и поиск при возврате из карточки | `partner order filters and paging use the selected site` | `ed4f585` — запрос не передавал торговую точку | `6d67724` — пройден |
+
+`coverage run manage.py test tests` — 341 тест прошёл, один пропущен. Покрытие `commerce/sales.py` — 92%.
+
+`flutter test --no-pub` — 64 теста прошли. `flutter analyze --no-pub` — одно прежнее сообщение об устаревшем импорте Material в `test/delivery_recovery_test.dart`.
