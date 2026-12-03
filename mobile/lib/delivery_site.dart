@@ -1,12 +1,9 @@
-import 'dart:math' as math;
-import 'dart:typed_data';
-
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:pdfx/pdfx.dart';
 
 import 'api.dart';
+import 'document_pdf_screen.dart';
 import 'order_details.dart' show localInterval;
 
 const deliveryStatusLabels = {
@@ -77,7 +74,7 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
             deliveryId, document['id'] as String, document['version'] as int);
         if (!mounted) return;
         await Navigator.of(context).push<void>(MaterialPageRoute(
-          builder: (_) => _DeliveryPdf(title: title, bytes: bytes),
+          builder: (_) => DocumentPdfScreen(title: title, bytes: bytes),
         ));
       });
 
@@ -214,91 +211,4 @@ class _DeliverySiteScreenState extends State<DeliverySiteScreen> {
           available && !busy ? () => open(deliveryId, document, title) : null,
     );
   }
-}
-
-class _DeliveryPdf extends StatefulWidget {
-  final String title;
-  final Uint8List bytes;
-
-  const _DeliveryPdf({required this.title, required this.bytes});
-
-  @override
-  State<_DeliveryPdf> createState() => _DeliveryPdfState();
-}
-
-class _DeliveryPdfState extends State<_DeliveryPdf> {
-  int pageNumber = 1;
-  late Future<({Uint8List image, int count})> preview = renderPage(pageNumber);
-
-  Future<({Uint8List image, int count})> renderPage(int number) async {
-    final document = await PdfDocument.openData(widget.bytes);
-    try {
-      final page = await document.getPage(number);
-      try {
-        final scale = 2000 / math.max(page.width, page.height);
-        final image = await page.render(
-          width: math.max(1, (page.width * scale).round()).toDouble(),
-          height: math.max(1, (page.height * scale).round()).toDouble(),
-          backgroundColor: '#FFFFFF',
-        );
-        if (image == null) throw StateError('PDF page unavailable');
-        return (image: image.bytes, count: document.pagesCount);
-      } finally {
-        await page.close();
-      }
-    } finally {
-      await document.close();
-    }
-  }
-
-  void selectPage(int number) => setState(() {
-        pageNumber = number;
-        preview = renderPage(number);
-      });
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.title)),
-        body: SafeArea(
-          child: FutureBuilder<({Uint8List image, int count})>(
-            future: preview,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (!snapshot.hasData) {
-                return const Center(child: Text('Не удалось открыть PDF.'));
-              }
-              final result = snapshot.data!;
-              return Column(children: [
-                Expanded(
-                  child: InteractiveViewer(
-                    key: ValueKey(pageNumber),
-                    maxScale: 4,
-                    child: Center(child: Image.memory(result.image)),
-                  ),
-                ),
-                if (result.count > 1)
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    IconButton(
-                      icon: const Icon(Icons.chevron_left),
-                      tooltip: 'Предыдущая страница',
-                      onPressed: pageNumber > 1
-                          ? () => selectPage(pageNumber - 1)
-                          : null,
-                    ),
-                    Text('$pageNumber / ${result.count}'),
-                    IconButton(
-                      icon: const Icon(Icons.chevron_right),
-                      tooltip: 'Следующая страница',
-                      onPressed: pageNumber < result.count
-                          ? () => selectPage(pageNumber + 1)
-                          : null,
-                    ),
-                  ]),
-              ]);
-            },
-          ),
-        ),
-      );
 }

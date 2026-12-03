@@ -76,10 +76,12 @@ def overview(user, site_id, offset, limit, *, kind=""):
     }
 
 
-def download(user, site_id, document_id):
+def download(user, site_id, document_id, *, version=None):
     site = site_for(user, site_id)
-    row = latest_documents(site).filter(document_id=document_id, status="available").first()
-    return pdf_response(row)
+    rows = latest_documents(site).filter(document_id=document_id, status="available")
+    if version is not None:
+        rows = rows.filter(version=version)
+    return pdf_response(rows.first())
 
 
 def pdf_response(row):

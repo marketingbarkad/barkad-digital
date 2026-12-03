@@ -14,26 +14,47 @@ void main() {
     final api = fakeApi((request) async {
       expect(request.headers['Authorization'], 'Bearer finance-session');
       if (request.url.path.endsWith('/documents/invoice-a/file')) {
-        expect(request.url.queryParameters, {'version': '2'});
+        expect(
+            request.url.queryParameters, {'version': reads == 0 ? '2' : '3'});
         expect(request.headers['Accept'], 'application/pdf');
         reads++;
-        if (reads == 1) return respond({'message': 'Копия больше недоступна.'}, 404);
+        if (reads == 1)
+          return respond({'message': 'Копия больше недоступна.'}, 404);
         return http.Response('%PDF-1.4', 200,
             headers: {'content-type': 'application/pdf'});
       }
       expect(request.url.path, '/api/v1/partner/sites/site-a/finance');
       return respond({
         'documents': [
-          {'id': 'invoice-a', 'version': 2, 'kind_label': 'Счёт', 'number': '01',
-           'status': 'available', 'status_label': 'Копия доступна', 'download_path': '/web/a'},
-          {'id': 'invoice-b', 'version': 3, 'kind_label': 'Счёт', 'number': '02',
-           'status': 'withdrawn', 'status_label': 'Отозван'},
+          {
+            'id': 'invoice-a',
+            'version': reads == 0 ? 2 : 3,
+            'kind_label': 'Счёт',
+            'number': '01',
+            'status': 'available',
+            'status_label': 'Копия доступна',
+            'download_path': '/web/a'
+          },
+          {
+            'id': 'invoice-b',
+            'version': 3,
+            'kind_label': 'Счёт',
+            'number': '02',
+            'status': 'withdrawn',
+            'status_label': 'Отозван'
+          },
         ],
       });
-    })..token = 'finance-session';
+    })
+      ..token = 'finance-session';
     addTearDown(api.close);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PartnerFinance(
-      api: api, sites: const [{'id': 'site-a', 'name': 'Точка', 'company': 'Тест'}],
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: PartnerFinance(
+      api: api,
+      sites: const [
+        {'id': 'site-a', 'name': 'Точка', 'company': 'Тест'}
+      ],
     ))));
     await tester.pumpAndSettle();
     final open = find.byTooltip('Открыть PDF');
@@ -42,10 +63,16 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('Копия больше недоступна.'), findsOneWidget);
-    await tester.tap(open);
+    await tester.tap(find.text('Обновить список'));
     await tester.pumpAndSettle();
+    expect(find.text('Версия 3'), findsNWidgets(2));
+    await tester.tap(open);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.widgetWithText(AppBar, 'Счёт · 01'), findsOneWidget);
     expect(reads, 2);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('finance changes context and pages without mixing balances',

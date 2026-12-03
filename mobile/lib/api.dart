@@ -95,8 +95,21 @@ class BarkadApi {
       String deliveryId, String documentId, int version) async {
     final path =
         '/deliveries/$deliveryId/documents/$documentId/versions/$version/file';
+    return _pdfBytes(_uri(path));
+  }
+
+  Future<Uint8List> partnerDocumentBytes(
+      String siteId, String documentId, int version) {
+    final site = Uri.encodeComponent(siteId);
+    final document = Uri.encodeComponent(documentId);
+    return _pdfBytes(_uri(
+        '/partner/sites/$site/finance/documents/$document/file',
+        query: {'version': '$version'}));
+  }
+
+  Future<Uint8List> _pdfBytes(Uri uri) async {
     final result =
-        await _send(http.Request('GET', _uri(path)), accept: 'application/pdf');
+        await _send(http.Request('GET', uri), accept: 'application/pdf');
     if (result.statusCode != 200) _decode(result);
     if (result.statusCode != 200 ||
         result.headers['content-type'] != 'application/pdf') {

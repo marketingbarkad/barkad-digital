@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'document_pdf_screen.dart';
 import 'order_details.dart' show orderEventTime, twoDigits;
 
 class PartnerFinance extends StatefulWidget {
@@ -21,6 +22,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   late Future<Json> page = request(0);
   int offset = 0;
   String documentKind = '';
+  bool openingDocument = false;
   static const pageSize = 30;
 
   Future<Json> request(int offset) => widget.api.get(
@@ -37,6 +39,37 @@ class _PartnerFinanceState extends State<PartnerFinance> {
       offset = next;
       page = request(offset);
     });
+  }
+
+  Future<void> openDocument(
+      String documentId, int version, String title) async {
+    final documentSite = site;
+    setState(() => openingDocument = true);
+    try {
+      final bytes = await widget.api
+          .partnerDocumentBytes(documentSite, documentId, version);
+      if (!mounted || documentSite != site) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => DocumentPdfScreen(title: title, bytes: bytes),
+      ));
+    } catch (error) {
+      if (!mounted || documentSite != site) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errorMessage(error)),
+          action: error is ApiFailure && error.status == 404
+              ? SnackBarAction(
+                  label: 'Обновить список',
+                  onPressed: () {
+                    if (mounted && documentSite == site) load(offset);
+                  },
+                )
+              : null,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => openingDocument = false);
+    }
   }
 
   Future<void> openWebCabinet() async {
@@ -234,6 +267,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
 
   Widget documentCard(BuildContext context, Json row) {
     final theme = Theme.of(context);
+    final title = "${row['kind_label']} · ${row['number']}";
     final issued = DateTime.tryParse(row['issued_on'] as String? ?? '');
     final metadata = [
       if (issued != null)
@@ -252,14 +286,23 @@ class _PartnerFinanceState extends State<PartnerFinance> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text("${row['kind_label']} · ${row['number']}",
-                      style: theme.textTheme.titleSmall),
+                  Text(title, style: theme.textTheme.titleSmall),
                   if (metadata.isNotEmpty) Text(metadata.join(' · ')),
                   Text(row['status_label'] as String,
                       style: theme.textTheme.bodySmall),
                 ],
               ),
             ),
+            if (row['id'] case final String id
+                when row['download_path'] is String)
+              if (row['version'] case final int version)
+                IconButton(
+                  tooltip: 'Открыть PDF',
+                  onPressed: openingDocument
+                      ? null
+                      : () => openDocument(id, version, title),
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                ),
           ],
         ),
       ),

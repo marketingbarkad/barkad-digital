@@ -17,7 +17,7 @@ from . import (
     payment_register, stock_monitor,
     word_campaign,
 )
-from .contracts import Problem, bad_input, forbidden, identity, missing, text_field
+from .contracts import Problem, bad_input, forbidden, identity, missing, natural, text_field
 from .models import ApiSession, ContentPage, ContentRevision, Order, Picking, Product
 from .pricing import personal_offers
 
@@ -532,7 +532,14 @@ def partner_financials(request, user, data, site_id):
 
 @api("GET")
 def partner_document_file(request, user, data, site_id, document_id):
-    return partner_finance.download(user, site_id, document_id)
+    version = None
+    if "version" in request.GET:
+        try:
+            version = int(request.GET["version"])
+        except ValueError:
+            raise bad_input("version") from None
+        version = natural({"version": version}, "version")
+    return partner_finance.download(user, site_id, document_id, version=version)
 
 
 @api("POST", exchange=True)
