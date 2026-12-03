@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as utc_timezone
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -160,6 +161,57 @@ class PartnersTests(TestCase):
         repeated = self.client.get(API + f"/orders/{self.order.pk}/repeat").json()
         self.assertEqual(repeated["items"][0]["unit_price_minor"], 18000)
         self.assertEqual(repeated["items"][0]["changes"], ["price_changed"])
+
+    def test_order_history_combines_search_status_and_inclusive_local_dates(self):
+        self.client.force_login(self.client_a)
+        matching_day = datetime(2026, 6, 1, 18, tzinfo=utc_timezone.utc)
+        last_minute = matching_day + timedelta(hours=23, minutes=59)
+        Order.objects.filter(pk=self.order.pk).update(created_at=matching_day)
+        hidden = []
+        for key, status, stamp in (
+            ("prior-day", "fulfilled", matching_day - timedelta(minutes=1)),
+            ("following-day", "fulfilled", matching_day + timedelta(days=1)),
+            ("cancelled", "cancelled", matching_day),
+            ("different-product", "fulfilled", matching_day),
+            ("last-minute", "fulfilled", last_minute),
+        ):
+            order = Order.objects.create(user=self.client_a, site=self.site_a, total_minor=18000,
+                                         status=status, idempotency_key=key)
+            Order.objects.filter(pk=order.pk).update(created_at=stamp)
+            if key != "different-product":
+                OrderLine.objects.create(order=order, product=self.product, sku=self.product.sku,
+                                         name=self.product.name, unit=self.product.unit,
+                                         unit_price_minor=18000, quantity=1, held=False)
+            if key != "last-minute":
+                hidden.append(order.pk)
+        url = "/business/account/"
+        params = (f"site={self.site_a.pk}&order_q=S-1&order_status=fulfilled"
+                  "&order_from=2026-06-02&order_to=2026-06-02")
+        with timezone.override(ZoneInfo("Asia/Bishkek")):
+            page = self.client.get(f"{url}?{params}")
+            self.assertContains(page, f'data-repeat="{self.order.pk}"')
+            self.assertContains(page, f'data-repeat="{order.pk}"')
+            for order_id in hidden:
+                self.assertNotContains(page, f'data-repeat="{order_id}"')
+            self.assertContains(page, f'href="?site={self.site_a.pk}&amp;q=#partner-orders"')
+            detail_query = params.split("&", 1)[1] + "&orders_page=1"
+            detail = self.client.get(f"{url}orders/{self.order.pk}/?{detail_query}")
+            expected = (params + "&orders_page=1").replace("&", "&amp;")
+            self.assertContains(detail, f'href="{url}?{expected}#partner-orders"')
+
+    def test_order_history_explains_invalid_status_and_date_filters(self):
+        self.client.force_login(self.client_a)
+        url = "/business/account/"
+        for filters, message in (
+            ({"order_status": "unknown"}, "Выберите статус из списка."),
+            ({"order_from": "2026-02-30"}, "Укажите корректную дату."),
+            ({"order_from": "2026-06-03", "order_to": "2026-06-02"},
+             "Дата окончания должна быть не раньше даты начала."),
+        ):
+            with self.subTest(filters=filters):
+                result = self.client.get(url, {"site": self.site_a.pk, **filters})
+                self.assertContains(result, message)
+                self.assertNotContains(result, f'data-repeat="{self.order.pk}"')
 
     def test_repeat_is_read_only_and_uses_current_site_price(self):
         url = API + f"/orders/{self.order.pk}/repeat"
