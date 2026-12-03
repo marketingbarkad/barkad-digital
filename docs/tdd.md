@@ -551,3 +551,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_exchange_queue tests.test_release tests.test_operations` — 36 тестов прошли. Интерфейс проверен через тестовый клиент Django с учебными сообщениями.
 
 `coverage run manage.py test tests` — 332 теста прошли, один пропущен. Покрытие `commerce/operations_web.py` — 93%.
+
+## Поиск заявок партнёров в Back Office (B2B-001)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск сочетается с фильтром по статусу и учитывает, какие заявки доступны менеджеру и руководителю | `test_office_application_search_combines_status_and_manager_scope` | `fd8fe16` — поиск по ИНН и телефону возвращал посторонние записи | `82c3ecc` — пройден |
+| Старую заявку можно открыть на второй странице и взять в работу с сохранением поиска, статуса и страницы | `test_office_older_application_retains_search_context_through_review` | `fd8fe16` — отсутствовала ссылка на следующую страницу | `82c3ecc` — пройден |
+
+`manage.py test tests.test_partners tests.test_manager_sales_scope tests.test_release` — 28 тестов прошли. Интерфейс проверен через тестовый клиент Django.
+
+`coverage run manage.py test tests` — 334 теста прошли, один пропущен. Покрытие `commerce/business_web.py` — 89%.
