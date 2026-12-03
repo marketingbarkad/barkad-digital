@@ -5,7 +5,7 @@ from datetime import timezone as datetime_timezone
 from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, F, Q, Sum, When
+from django.db.models import Case, F, Prefetch, Q, Sum, When
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -13,7 +13,8 @@ from . import delivery_review, order_tracking, referrals, retail_rewards
 
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
-from .models import Claim, Delivery, DeliveryActionReceipt, DeliveryHandoff, Order, Picking, PickingCheck, WarehouseReturn
+from .models import (Claim, ClaimDecision, Delivery, DeliveryActionReceipt, DeliveryHandoff, Order,
+                     Picking, PickingCheck, WarehouseReturn)
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -566,6 +567,19 @@ def order_details(user, order_id):
         for claim_id, sku in Claim.objects.filter(line__order=order, user=user)
         .order_by("-created_at", "pk").values_list("pk", "line__sku")
     ]
+    if order.site_id:
+        decisions = ClaimDecision.objects.order_by("created_at", "pk")
+        cases = (Claim.objects.filter(line__order=order).select_related("line")
+                 .prefetch_related(Prefetch("decisions", queryset=decisions)).order_by("-created_at", "pk")[:60])
+        data["claim_cases"] = [
+            {"id": str(case.pk), "sku": case.line.sku, "name": case.line.name,
+             "quantity": case.quantity, "status": case.status, "reason": case.reason,
+             "history": [
+                 {"state": event.state, "reason": event.reason, "created_at": event.created_at}
+                 for event in case.decisions.all()
+             ]}
+            for case in cases
+        ]
     data["history"] = list(order.audit.order_by("happened_at", "pk").values("action", "current", "happened_at"))
     data["tracking"] = order_tracking.view(order, data["delivery_status"], data["history"])
     return data

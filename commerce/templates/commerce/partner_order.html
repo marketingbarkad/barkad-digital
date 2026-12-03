@@ -92,6 +92,20 @@
     <ul>{% for row in cases %}
       <li>
         {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}
+        {% if row.decision_history %}
+          <details>
+            <summary>История рассмотрения</summary>
+            <ol>
+              {% for event in row.decision_history %}
+              <li>
+                <strong>{% retail_state event.state 'claim' %}</strong>
+                <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d.m.Y H:i" }}</time>
+                <p>{{ event.reason }}</p>
+              </li>
+              {% endfor %}
+            </ol>
+          </details>
+        {% endif %}
         {% if row.user_id == request.user.id %}
           {% if row.visible_photos %}
           <ul>

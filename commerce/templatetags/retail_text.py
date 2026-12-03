@@ -23,7 +23,7 @@ def retail_format(context, text, *values):
 
 @register.simple_tag(takes_context=True)
 def retail_state(context, state, kind="order"):
-    if not context.get("retail_ui"):
+    if not context.get("retail_ui") and kind != "claim":
         return state
     states = retail_ui.CLAIM_STATES if kind == "claim" else retail_ui.ORDER_STATES
     return retail(context, states.get(state, "Статус обновляется"))

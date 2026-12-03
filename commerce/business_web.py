@@ -175,6 +175,10 @@ def customer_order(request, order_id, *, partner):
         cases = claim_photos.with_photos(
             claims.visible_claims(request.user).filter(line__order_id=order_id), request.user,
         )[:60]
+        if partner:
+            histories = {case["id"]: case["history"] for case in details["claim_cases"]}
+            for case in cases:
+                case.decision_history = histories.get(str(case.pk), [])
         payment_available = details["payment_method"] == "gopay" and gopay.enabled()
         if details["payment_method"] == "gopay":
             saved = GoPayPayment.objects.filter(order_id=order_id).first()

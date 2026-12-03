@@ -100,6 +100,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   onPressed: () => showRepeat(context, widget.id),
                   child: Text(context.tr('Повторить заказ')),
                 ),
+                if (order['claim_cases'] case final List cases
+                    when cases.isNotEmpty)
+                  ...claimWidgets(context, cases.cast<Json>()),
                 OrderSupport(api: widget.api, orderId: widget.id, order: order),
                 if (order['payment_method'] == 'gopay')
                   GoPayPanel(
@@ -111,6 +114,52 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           },
         ),
       );
+
+  List<Widget> claimWidgets(BuildContext context, List<Json> cases) {
+    final headings = Theme.of(context).textTheme;
+    return [
+      const SizedBox(height: 16),
+      Semantics(
+        header: true,
+        child: Text(context.tr('Претензии по заказу'),
+            style: headings.titleMedium),
+      ),
+      for (final claim in cases)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("${claim['name']} × ${claim['quantity']}",
+                    style: headings.titleSmall),
+                Text(context.tr(claimStatusLabel(claim['status']))),
+                Text(claim['reason'] as String),
+                if ((claim['history'] as List).isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(context.tr('История рассмотрения'),
+                      style: headings.titleSmall),
+                  for (final event
+                      in (claim['history'] as List).cast<Json>()) ...[
+                    Text(
+                        "${context.tr(claimStatusLabel(event['state']))} · ${orderEventTime(event['created_at'] as String)}"),
+                    Text(event['reason'] as String),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  String claimStatusLabel(Object? status) => switch (status) {
+        'open' => 'Претензия зарегистрирована.',
+        'reviewing' => 'Претензия рассматривается',
+        'accepted' => 'Претензия одобрена',
+        'rejected' => 'Претензия отклонена',
+        _ => 'Статус обновляется',
+      };
 
   List<Widget> trackingWidgets(BuildContext context, Json tracking) {
     final theme = Theme.of(context);
