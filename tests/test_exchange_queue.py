@@ -66,6 +66,48 @@ class ExchangeQueueTests(TestCase):
             self.assertEqual(response.status_code, 400, response.content)
             self.assertIn("cursor", response.json()["field_errors"])
 
+    def test_web_exchange_queue_searches_within_state_and_protects_payload(self):
+        Outbox.objects.filter(pk=self.event.pk).update(state="transport_error", error_code="TIMEOUT")
+        order = Order.objects.create(user=self.order.user, total_minor=1200, idempotency_key="different-error")
+        other = Outbox.objects.create(order=order, payload={}, state="transport_error", error_code="NETWORK")
+        url = "/office/integrations/"
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.get(url, {"q": "TIMEOUT"}).status_code, 403)
+        self.client.force_login(self.admin)
+        filtered = self.client.get(url, {"q": "timeout", "state": "transport_error"})
+        self.assertContains(filtered, str(self.event.pk))
+        self.assertNotIn(str(other.pk), filtered.content.decode())
+        self.assertNotIn(self.order.address, filtered.content.decode())
+        for reference in (str(self.event.pk), str(self.order.pk)):
+            exact = self.client.get(url, {"q": reference})
+            self.assertContains(exact, str(self.event.pk))
+            self.assertNotIn(str(other.pk), exact.content.decode())
+        self.assertNotIn(str(self.event.pk), self.client.get(url, {"q": "TIMEOUT", "state": "pending"}).content.decode())
+
+    def test_web_exchange_queue_retries_older_event_and_retains_filters(self):
+        Outbox.objects.filter(pk=self.event.pk).update(state="transport_error", error_code="TIMEOUT")
+        orders = Order.objects.bulk_create([
+            Order(user=self.order.user, total_minor=1200, idempotency_key=f"queue-{index}")
+            for index in range(100)
+        ])
+        Outbox.objects.bulk_create([
+            Outbox(order=order, payload={}, state="transport_error", error_code="TIMEOUT") for order in orders
+        ])
+        self.client.force_login(self.admin)
+        url = "/office/integrations/"
+        filters = "state=transport_error&q=TIMEOUT"
+        first = self.client.get(f"{url}?{filters}")
+        self.assertNotIn(str(self.event.pk), first.content.decode())
+        params = f"{filters}&page=2"
+        self.assertIn(f'?{params.replace("&", "&amp;")}', first.content.decode())
+        older = f"{url}?{params}"
+        self.assertContains(self.client.get(older), str(self.event.pk))
+        decision = {"id": self.event.pk, "version": 1, "reason": "Проверили соединение"}
+        self.assertRedirects(self.client.post(older, decision), older)
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.state, "pending")
+        self.assertNotIn(str(self.event.pk), self.client.get(older).content.decode())
+
     def test_transport_error_has_versioned_retry_and_no_personal_payload(self):
         response = self.integration(f"/orders/{self.event.pk}/failure", "post",
                                     {"version":1,"kind":"transport","error_code":"TIMEOUT"})
