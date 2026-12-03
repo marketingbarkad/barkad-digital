@@ -30,6 +30,7 @@ class _OrderSupportState extends State<OrderSupport> {
   bool busy = false;
   bool cancelledRequest = false;
   final createdClaims = <String, String>{};
+  Json? claimAvailability;
 
   Map<String, String> get photoCases => {
         for (final row
@@ -40,8 +41,10 @@ class _OrderSupportState extends State<OrderSupport> {
 
   bool get canCancel =>
       widget.order['can_request_cancellation'] == true && !cancelledRequest;
-  Map<String, dynamic> get eligible =>
-      (widget.order['claim_eligible_lines'] as Json?) ?? const {};
+  Json get eligible =>
+      claimAvailability ??
+      (widget.order['claim_eligible_lines'] as Json?) ??
+      const {};
 
   Future<void> prepare({Json? line}) async {
     final cancellation = line == null;
@@ -81,10 +84,14 @@ class _OrderSupportState extends State<OrderSupport> {
       if (mounted) {
         setState(() {
           pending = null;
-          if (request.cancellation) cancelledRequest = true;
-          if (!request.cancellation && result['id'] is String) {
-            createdClaims[result['id'] as String] =
-                request.fields['sku'] as String;
+          if (request.cancellation) {
+            cancelledRequest = true;
+          } else {
+            claimAvailability = result['claim_eligible_lines'] as Json?;
+            if (result['id'] is String) {
+              createdClaims[result['id'] as String] =
+                  request.fields['sku'] as String;
+            }
           }
           message = request.cancellation
               ? context.tr('Запрос на отмену принят.')

@@ -37,19 +37,24 @@ def create_claim(user, data, key):
     line = order.lines.filter(sku=sku).first()
     if line is None:
         raise missing()
+    delivery = Delivery.objects.filter(order=order, is_current=True, status__in=["delivered", "partial"]).first()
     replay = Claim.objects.filter(user=user, idempotency_key=key).select_related("line").first()
     if replay:
         if (replay.line_id, replay.quantity, replay.reason) != (line.pk, quantity, reason):
             raise Problem("idempotency_conflict", "Ключ уже использован для другой претензии.", 409)
-        return claim_view(replay), 200
-    delivery = Delivery.objects.filter(order=order, is_current=True, status__in=["delivered", "partial"]).first()
+        remaining = remaining_claim_quantities(order, delivery)
+        return claim_view(replay) | {"claim_eligible_lines": remaining}, 200
     if delivery is None:
         raise Problem("delivery_unconfirmed", "Ожидается подтверждение приёмки.", 409)
-    if quantity > remaining_claim_quantities(order, delivery).get(sku, 0):
+    remaining = remaining_claim_quantities(order, delivery)
+    if quantity > remaining.get(sku, 0):
         raise Problem("claim_quantity", "Количество превышает доступное для обращения.", 409)
     claim = Claim.objects.create(line=line, user=user, quantity=quantity, reason=reason, idempotency_key=key)
     audit(order, user, "claim_open", "", "open", f"claim_id={claim.pk}")
-    return claim_view(claim), 201
+    remaining[sku] -= quantity
+    if remaining[sku] == 0:
+        del remaining[sku]
+    return claim_view(claim) | {"claim_eligible_lines": remaining}, 201
 
 
 def claim_detail(user, claim_id):
