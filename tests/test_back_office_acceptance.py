@@ -68,9 +68,16 @@ class BackOfficeAcceptanceTests(TestCase):
         warehouse = self.staff_browser("warehouse")
         task = Picking.objects.get(order=self.order)
         self.assertContains(warehouse.get(office), "Комплектация")
-        self.assertContains(warehouse.get(picking, {"task": self.order.pk}), "Учебный товар")
-        self.assertEqual(warehouse.post(picking, {"id": self.order.pk, "version": task.version,
-                                                 "action": "start"}).status_code, 302)
+        task_url = f"{picking}?task={self.order.pk}"
+        task_page = warehouse.get(task_url)
+        self.assertContains(task_page, "Учебный товар")
+        self.assertContains(task_page, 'value="assign"')
+        self.assertEqual(warehouse.post(task_url, {"id": self.order.pk, "version": task.version,
+                                                   "action": "assign"}).status_code, 302)
+        task.refresh_from_db()
+        self.assertContains(warehouse.get(task_url), 'value="start"')
+        self.assertEqual(warehouse.post(task_url, {"id": self.order.pk, "version": task.version,
+                                                   "action": "start"}).status_code, 302)
         task.refresh_from_db()
         self.assertEqual(warehouse.post(picking, {"id": self.order.pk, "version": task.version, "action": "submit",
                                                  "sku": "ACCEPT", "quantity": 2, "packaging_intact": "yes",

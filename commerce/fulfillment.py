@@ -27,6 +27,14 @@ def conflict(message):
     return Problem("invalid_transition", message, 409)
 
 
+def order_confirmation_blocker(order):
+    if order.status != "accepted" or order.exchange_status != "acknowledged":
+        return "Подтверждение доступно после регистрации заказа в 1С."
+    if order.payment_method == "gopay" and not (settings.BARKAD_DEMO and order.payment_status == "test_paid"):
+        return "Дождитесь подтверждения оплаты GoPay."
+    return ""
+
+
 @transaction.atomic
 def order_action(user, order_id, data):
     require_role(user, "manager")
@@ -35,10 +43,10 @@ def order_action(user, order_id, data):
         raise missing()
     check_version(order, data)
     action = text_field(data, "action", 32)
-    if action != "confirm" or order.status != "accepted" or order.exchange_status != "acknowledged":
+    if action != "confirm":
         raise conflict("Подтверждение доступно после регистрации заказа в 1С.")
-    if order.payment_method == "gopay" and not (settings.BARKAD_DEMO and order.payment_status == "test_paid"):
-        raise conflict("Дождитесь подтверждения оплаты GoPay.")
+    if blocker := order_confirmation_blocker(order):
+        raise conflict(blocker)
     previous = order.status
     order.status = "confirmed"
     order.version += 1

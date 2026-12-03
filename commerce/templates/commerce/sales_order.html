@@ -3,7 +3,7 @@
 {% block content %}
 <main class="bound office">
   <h1>Карточка заказа</h1>
-  <p><a href="{% url 'office' %}">К реестру</a></p>
+  <p><a href="{% url 'sales_registry' %}">К реестру</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
   <p>{{ record.id }} · версия {{ record.version }}</p>
   <section class="work-item" aria-labelledby="order-statuses">
@@ -14,6 +14,15 @@
       <dt>Обмен с 1С</dt><dd>{{ exchange_status }}</dd>
       <dt>Канал оформления</dt><dd>{{ source_channel }}</dd>
     </dl>
+    {% if record.can_confirm %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ record.version }}">
+      <button name="flow" value="confirm">Подтвердить и передать на сборку</button>
+    </form>
+    {% elif record.confirmation_blocker %}
+    <p>{{ record.confirmation_blocker }}</p>
+    {% endif %}
   </section>
   <section class="work-item">
     <h2>Поставка</h2>

@@ -4,7 +4,7 @@ from django.db import transaction
 from . import delivery_zones, pricing, sales
 from .access import staff_role
 from .contracts import bad_input, check_version, missing, text_field
-from .fulfillment import conflict, require_role
+from .fulfillment import conflict, order_confirmation_blocker, require_role
 from .models import Claim, OrderLine, Outbox
 from .sales import audit, order_view
 
@@ -44,7 +44,12 @@ def details(user, order_id):
     if order is None:
         raise missing()
     event = Outbox.objects.filter(order=order).first()
-    return view(order, event, can_edit=staff_role(user) == "manager")
+    can_edit = staff_role(user) == "manager"
+    confirmation = {}
+    if can_edit and order.status == "accepted":
+        blocker = order_confirmation_blocker(order)
+        confirmation = {"can_confirm": not blocker, "confirmation_blocker": blocker}
+    return view(order, event, can_edit=can_edit) | confirmation
 
 
 @transaction.atomic

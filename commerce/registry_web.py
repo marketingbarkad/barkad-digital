@@ -20,7 +20,7 @@ from . import (
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
-from .fulfillment import require_role
+from .fulfillment import order_action, require_role
 from .models import Claim, DeliveryPlan, Order, PublicSettings, WarehouseReturn
 from .sales import office_orders
 
@@ -280,6 +280,9 @@ def sales_order(request, order_id):
                 data["version"] = int(data.get("version", ""))
             except ValueError:
                 raise bad_input("version") from None
+            if data.get("flow") == "confirm":
+                order_action(request.user, order_id, {"version": data["version"], "action": "confirm"})
+                return redirect("sales_order", order_id=order_id)
             if data.get("flow") == "composition":
                 skus = request.POST.getlist("sku")
                 amounts = request.POST.getlist("quantity")
