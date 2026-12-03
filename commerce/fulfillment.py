@@ -540,6 +540,11 @@ def order_details(user, order_id):
         data["bonus_payment"] = referrals.order_payment(order)
     delivery = Delivery.objects.filter(order=order, is_current=True).first()
     data["delivery_status"] = delivery.status if delivery else None
+    if order.site_id and delivery and delivery.status == "partial" and delivery.acceptance:
+        data["partial_delivery_lines"] = [
+            {"sku": line["sku"], "shipped": line["shipped"], "accepted": line["accepted"], "return_due": line["return_due"]}
+            for line in delivery.acceptance["lines"]
+        ]
     cancellation = order.cancellations.order_by("-created_at", "-pk").first()
     data["cancellation_status"] = cancellation.status if cancellation else None
     data["can_request_cancellation"] = (order.status not in {"fulfilled", "cancelled"} and
