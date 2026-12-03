@@ -1406,6 +1406,7 @@ class _OrderHistoryState extends State<OrderHistory> {
   final search = TextEditingController();
   String status = '';
   String query = '';
+  DateTimeRange? period;
   int offset = 0;
   late Future<Json> feed = fetch();
 
@@ -1416,6 +1417,10 @@ class _OrderHistoryState extends State<OrderHistory> {
           'offset': '$offset',
           if (status.isNotEmpty) 'status': status,
           if (query.isNotEmpty) 'q': query,
+          if (period case final range?) ...{
+            'start': dateParam(range.start),
+            'end': dateParam(range.end),
+          },
         },
       });
 
@@ -1427,6 +1432,35 @@ class _OrderHistoryState extends State<OrderHistory> {
   void submitSearch() {
     query = search.text.trim();
     loadPage(0);
+  }
+
+  static String dateParam(DateTime date) =>
+      date.toIso8601String().split('T').first;
+
+  Future<void> choosePeriod() async {
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100, 12, 31),
+      initialDateRange: period,
+      helpText: 'Период заказов',
+      saveText: 'Применить',
+      confirmText: 'Применить',
+    );
+    if (!mounted || selected == null) return;
+    final start = selected.start;
+    final end = selected.end;
+    final days = DateTime.utc(end.year, end.month, end.day)
+        .difference(DateTime.utc(start.year, start.month, start.day))
+        .inDays;
+    if (days > 365) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Между датами может быть не больше 365 дней.'),
+      ));
+      return;
+    }
+    period = selected;
+    submitSearch();
   }
 
   @override
@@ -1453,6 +1487,8 @@ class _OrderHistoryState extends State<OrderHistory> {
       'exception': 'Исключение',
       'cancelled': 'Отменён',
     };
+    final range = period;
+    final dates = MaterialLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Заказы'))),
       body: Column(children: [
@@ -1492,6 +1528,27 @@ class _OrderHistoryState extends State<OrderHistory> {
                     submitSearch();
                   },
                 ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: choosePeriod,
+                      icon: const Icon(Icons.date_range_outlined),
+                      label: Text(range == null
+                          ? 'Выбрать период'
+                          : '${dates.formatCompactDate(range.start)} – ${dates.formatCompactDate(range.end)}'),
+                    ),
+                    if (range != null)
+                      IconButton(
+                        tooltip: 'Сбросить период',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          period = null;
+                          submitSearch();
+                        },
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1512,9 +1569,10 @@ class _OrderHistoryState extends State<OrderHistory> {
             final hasPages = offset > 0 || next != null;
             if (items.isEmpty && !hasPages) {
               return Center(
-                  child: Text(context.tr(query.isEmpty && status.isEmpty
-                      ? 'Заказов пока нет.'
-                      : 'По заданным условиям заказов нет.')));
+                  child: Text(context.tr(
+                      query.isEmpty && status.isEmpty && period == null
+                          ? 'Заказов пока нет.'
+                          : 'По заданным условиям заказов нет.')));
             }
             return ListView.builder(
               padding: const EdgeInsets.all(12),

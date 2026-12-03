@@ -66,10 +66,13 @@ void main() {
     expect(queries.last, containsPair('q', 'TEST'));
     await tester.tap(find.text('Выбрать период'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Switch to text input mode'));
+    final dialog = find.byType(DateRangePickerDialog);
+    final localizations = MaterialLocalizations.of(tester.element(dialog));
+    await tester.tap(find.byTooltip(localizations.inputDateModeButtonLabel));
     await tester.pumpAndSettle();
     final dates = find.descendant(
-        of: find.byType(DateRangePickerDialog), matching: find.byType(TextField));
+        of: find.byType(DateRangePickerDialog),
+        matching: find.byType(TextField));
     await tester.enterText(dates.at(0), '06/02/2026');
     await tester.enterText(dates.at(1), '06/04/2026');
     await tester.tap(find.text('Применить'));
@@ -103,6 +106,18 @@ void main() {
     expect(queries.last.containsKey('end'), isFalse);
     expect(queries.last, containsPair('q', 'TEST'));
     expect(queries.last, containsPair('status', 'fulfilled'));
+    final requestsBeforeInvalidPeriod = queries.length;
+    await tester.tap(find.text('Выбрать период'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(localizations.inputDateModeButtonLabel));
+    await tester.pumpAndSettle();
+    await tester.enterText(dates.at(0), '06/02/2026');
+    await tester.enterText(dates.at(1), '06/04/2028');
+    await tester.tap(find.text('Применить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Между датами может быть не больше 365 дней.'),
+        findsOneWidget);
+    expect(queries.length, requestsBeforeInvalidPeriod);
   });
 
   testWidgets('partner opens a claim from the active site and second page',
