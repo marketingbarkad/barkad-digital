@@ -202,6 +202,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('document search and status persist across pages and kinds',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final queries = <Map<String, String>>[];
+    final api = fakeApi((request) async {
+      final query = request.url.queryParameters;
+      queries.add(query);
+      return respond({
+        'document_kinds': [
+          {'value': 'invoice', 'label': 'Счёт'},
+        ],
+        'document_statuses': [
+          {'value': 'available', 'label': 'Копия доступна'},
+        ],
+        'documents': [],
+        if (query['offset'] == '0') 'next_offset': 30,
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+          body: PartnerFinance(api: api, sites: const [
+        {'id': 'a', 'name': 'Точка', 'company': 'Тест'},
+      ])),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' ORD- ');
+    await tester.tap(find.byTooltip('Найти документ'));
+    await tester.pumpAndSettle();
+    expect(queries.last['q'], 'ORD-');
+    await tester.tap(find.text('Все статусы'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Копия доступна').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Следующая страница'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('offset', '30'));
+    expect(queries.last, containsPair('status', 'available'));
+    expect(queries.last, containsPair('q', 'ORD-'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Счёт'));
+    await tester.pumpAndSettle();
+    expect(queries.last, containsPair('offset', '0'));
+    expect(queries.last, containsPair('kind', 'invoice'));
+    expect(queries.last, containsPair('status', 'available'));
+    expect(queries.last, containsPair('q', 'ORD-'));
+    expect(find.text('По заданным условиям документов нет.'), findsOneWidget);
+  });
+
   testWidgets('partner finance uses only sites with a financial grant',
       (tester) async {
     final api = fakeApi((request) async {

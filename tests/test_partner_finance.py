@@ -137,6 +137,33 @@ class PartnerFinanceTests(TestCase):
         self.client.force_login(self.stranger)
         self.assertEqual(self.client.get(API + self.url, {"kind": "invoice"}).status_code, 404)
 
+    def test_document_number_and_status_filter_current_revisions_before_paging(self):
+        self.grant()
+        self.client.force_login(self.finance)
+        for response in (
+            self.upload(1, number="ORD-01"),
+            self.upload(2, "withdrawn", pdf=False, number="ORD-01"),
+            self.upload(1, external_id="other", number="ORD-02"),
+            self.upload(1, external_id="third", number="ORD-03"),
+            self.upload(1, external_id="unrelated", number="DOC-04"),
+        ):
+            self.assertEqual(response.status_code, 200, response.content)
+        filters = {"kind": "invoice", "status": "available", "q": " ord- ", "limit": 1}
+        first = self.client.get(API + self.url, filters).json()
+        self.assertEqual(first["next_offset"], 1)
+        second = self.client.get(API + self.url, {**filters, "offset": 1}).json()
+        self.assertIsNone(second["next_offset"])
+        self.assertCountEqual([row["number"] for row in first["documents"] + second["documents"]],
+                              ["ORD-02", "ORD-03"])
+        self.assertEqual(self.client.get(API + self.url, {"status": "unknown"}).status_code, 400)
+
+        web = self.client.get("/business/account/finance/", {**filters, "site": self.site.pk})
+        self.assertContains(web, 'name="q" value="ord-"')
+        self.assertContains(web, 'value="available" selected')
+        self.assertContains(web, 'q=ord-&amp;status=available&amp;kind=invoice&amp;offset=1')
+        self.assertNotContains(web, "ORD-01")
+        self.assertNotContains(web, "DOC-04")
+
     def test_web_shows_som_freshness_and_separate_pdf_status(self):
         self.grant()
         self.importer(self.snapshot, self.report | {"as_of": "2026-11-19T04:00:00Z", "credit_limit_minor": None})
