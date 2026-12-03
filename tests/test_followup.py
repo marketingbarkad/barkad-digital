@@ -123,6 +123,7 @@ class ExceptionFlowTests(TestCase):
         order = self.direct_order(partner=True)
         older = Cancellation.objects.create(order=order, user=order.user, reason="Older cancellation",
                                             idempotency_key="older-cancel")
+        Cancellation.objects.filter(pk=older.pk).update(created_at=timezone.now() - timedelta(days=1))
         for index in range(60):
             order = self.direct_order(partner=True, key=f"order-{index}")
             Cancellation.objects.create(order=order, user=order.user, reason="Newer cancellation",

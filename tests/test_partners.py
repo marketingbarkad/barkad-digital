@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from commerce.models import Company, Membership, Order, OrderLine, PartnerApplication, Product, Site, SitePrice, StaffProfile
 
@@ -129,13 +132,15 @@ class PartnersTests(TestCase):
         self.assertNotIn(f'data-repeat="{self.order.pk}"', wrong_site.content.decode())
 
     def test_older_partner_order_preserves_history_context_and_repeats_at_current_price(self):
+        Order.objects.filter(pk=self.order.pk).update(created_at=timezone.now() - timedelta(days=1))
         orders = Order.objects.bulk_create([
-            Order(user=self.client_a, site=self.site_a, total_minor=20000, idempotency_key=f"history-{index}")
+            Order(user=self.client_a, site=self.site_a, total_minor=20000, status="fulfilled",
+                  idempotency_key=f"history-{index}")
             for index in range(30)
         ])
         OrderLine.objects.bulk_create([
             OrderLine(order=order, product=self.product, sku=self.product.sku, name=self.product.name,
-                      unit="уп.", unit_price_minor=10000, quantity=2) for order in orders
+                      unit="уп.", unit_price_minor=10000, quantity=2, held=False) for order in orders
         ])
         self.client.force_login(self.client_a)
         url = "/business/account/"

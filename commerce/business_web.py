@@ -4,7 +4,7 @@ from urllib.parse import urlencode
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -15,7 +15,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural
-from .models import GoPayPayment, PartnerApplication
+from .models import GoPayPayment, OrderLine, PartnerApplication
 
 
 @never_cache
@@ -94,6 +94,32 @@ def partner_navigation(user, selected_site):
     return links
 
 
+def partner_history_query(params):
+    query = {}
+    for key in ("q", "order_q"):
+        value = params.get(key, "").strip()[:100]
+        if value:
+            query[key] = value
+    for key in ("orders_page", "claims_page"):
+        value = params.get(key, "")
+        if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
+            query[key] = int(value)
+    return query
+
+
+def search_partner_orders(rows, query):
+    if not query:
+        return rows
+    lines = OrderLine.objects.filter(order_id=OuterRef("pk")).filter(
+        Q(sku__icontains=query) | Q(name__icontains=query),
+    )
+    try:
+        order_id = uuid.UUID(query)
+    except ValueError:
+        return rows.filter(Exists(lines))
+    return rows.filter(Q(pk=order_id) | Exists(lines))
+
+
 @never_cache
 @login_required(login_url="partner_login")
 @ensure_csrf_cookie
@@ -119,12 +145,18 @@ def cabinet(request):
             return redirect(target + "#partner-notifications")
     except Problem as error:
         return render(request, "commerce/partner_cabinet.html", {"error": str(error)}, status=error.status)
-    query = request.GET.get("q", "")[:100]
+    history = partner_history_query(request.GET)
+    query, order_query = history.get("q", ""), history.get("order_q", "")
     product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
+    orders_page = Paginator(search_partner_orders(rows, order_query), 30).get_page(history.get("orders_page"))
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
-    claims_page = Paginator(claims_feed, 30).get_page(request.GET.get("claims_page"))
-    params = {"site": site.pk, "q": query}
+    claims_page = Paginator(claims_feed, 30).get_page(history.get("claims_page"))
+    params = {"site": site.pk, "q": query} | history
+    prev_order_query = (urlencode(params | {"orders_page": orders_page.previous_page_number()})
+                        if orders_page.has_previous() else "")
+    next_order_query = (urlencode(params | {"orders_page": orders_page.next_page_number()})
+                        if orders_page.has_next() else "")
     prev_claim_query = (urlencode(params | {"claims_page": claims_page.previous_page_number()})
                         if claims_page.has_previous() else "")
     next_claim_query = (urlencode(params | {"claims_page": claims_page.next_page_number()})
@@ -132,8 +164,13 @@ def cabinet(request):
     return render(request, "commerce/partner_cabinet.html", {
         "site": site, "memberships": memberships, "products": product_feed["items"],
         "partner_nav": partner_navigation(request.user, site.pk),
-        "orders": rows[:30], "claims": claims_page, "q": query,
+        "orders": orders_page, "claims": claims_page, "q": query, "order_q": order_query,
         "prev_claim_query": prev_claim_query, "next_claim_query": next_claim_query,
+        "prev_order_query": prev_order_query, "next_order_query": next_order_query,
+        "order_context": urlencode(history | {"orders_page": orders_page.number}),
+        "reset_order_query": urlencode({key: value for key, value in params.items()
+                                        if key not in {"order_q", "orders_page"}}),
+        "selected_claims_page": history.get("claims_page"),
         "notifications": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user, site=site)[:30]],
     })
@@ -184,6 +221,8 @@ def customer_order(request, order_id, *, partner):
     order_page_name = "partner_order" if partner else "buyer_order"
     cabinet_url = reverse("partner_cabinet" if partner else "buyer_account")
     payment, can_pay, payment_available = None, False, False
+    order_context = partner_history_query(request.GET) if partner and request.GET.get("orders_page") else {}
+    order_url = reverse(order_page_name, kwargs={"order_id": order_id}, query=order_context or None)
     try:
         if partner:
             allowed = not (request.user.is_staff or staff_role(request.user)) and sites_for(request.user).exists()
@@ -196,7 +235,9 @@ def customer_order(request, order_id, *, partner):
             details = None
             raise missing()
         if partner:
-            cabinet_url += "?site=" + details["site_id"]
+            cabinet_url += "?" + urlencode({"site": details["site_id"]} | order_context)
+            if order_context:
+                cabinet_url += "#partner-orders"
         claim_rows = claim_photos.with_photos(
             claims.visible_claims(request.user).filter(line__order_id=order_id), request.user,
         )
@@ -234,12 +275,12 @@ def customer_order(request, order_id, *, partner):
                 claim_photos.add_photo(request.user, claim_id, request.FILES.get("file"), order_id=order_id)
                 if partner:
                     return redirect(reverse(order_page_name, kwargs={"order_id": order_id},
-                                            query={"claim": claim_id}, fragment=f"claim-{claim_id}"))
-                return redirect(order_page_name, order_id=order_id)
+                                            query=order_context | {"claim": claim_id}, fragment=f"claim-{claim_id}"))
+                return redirect(order_url)
             if flow in {"payment_start", "payment_refresh"}:
                 action = gopay.start if flow == "payment_start" else gopay.refresh
                 action(request.user, order_id)
-                return redirect(order_page_name, order_id=order_id)
+                return redirect(order_url)
             if flow not in {"claim", "cancel"}:
                 raise bad_input("flow")
             field = "quantity" if flow == "claim" else "version"
@@ -251,7 +292,7 @@ def customer_order(request, order_id, *, partner):
                 claims.create_claim(request.user, data | {"order_id": str(order_id)}, key)
             else:
                 operations.request_cancellation(request.user, order_id, data, key)
-            return redirect(order_page_name, order_id=order_id)
+            return redirect(order_url)
     except Problem as problem:
         error, status = retail_ui.error_text(language, str(problem)), problem.status
     lines = [] if details is None else [

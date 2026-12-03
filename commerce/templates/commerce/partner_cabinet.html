@@ -76,7 +76,15 @@
     </aside>
   </div>
   <section class="work-item" id="partner-orders" aria-labelledby="partner-orders-title">
-    <h2 id="partner-orders-title">Последние заказы</h2>
+    <h2 id="partner-orders-title">История заказов</h2>
+    <form method="get" action="{% url 'partner_cabinet' %}#partner-orders" class="filters">
+      <input type="hidden" name="site" value="{{ site.pk }}">
+      {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+      {% if selected_claims_page %}<input type="hidden" name="claims_page" value="{{ selected_claims_page|unlocalize }}">{% endif %}
+      <label>ID заказа, название или артикул товара <input type="search" name="order_q" value="{{ order_q }}" maxlength="100"></label>
+      <button type="submit">Найти</button>
+      {% if order_q %}<a href="?{{ reset_order_query }}#partner-orders">Сбросить поиск</a>{% endif %}
+    </form>
     <ul class="retail-history partner-orders-list">
       {% for row in orders %}
       <li>
@@ -85,11 +93,18 @@
           {% with retail_ui=True language="ru" %}<span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>{% endwith %}
         </div>
         <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
-        <a href="{% url 'partner_order' row.pk %}">{{ row.pk }}</a>
+        <a href="{% url 'partner_order' row.pk %}?{{ order_context }}">{{ row.pk }}</a>
         <button type="button" data-repeat="{{ row.pk }}">Заменить корзину этим заказом</button>
       </li>
-      {% empty %}<li>Заказов пока нет.</li>{% endfor %}
+      {% empty %}<li>{% if order_q %}По заданному запросу заказов нет.{% else %}Заказов пока нет.{% endif %}</li>{% endfor %}
     </ul>
+    {% if prev_order_query or next_order_query %}
+    <nav aria-label="Страницы истории заказов">
+      {% if prev_order_query %}<a href="?{{ prev_order_query }}#partner-orders">Назад</a>{% endif %}
+      <span>Страница {{ orders.number }} из {{ orders.paginator.num_pages }}</span>
+      {% if next_order_query %}<a href="?{{ next_order_query }}#partner-orders">Далее</a>{% endif %}
+    </nav>
+    {% endif %}
   </section>
   <section class="work-item" id="partner-notifications" aria-labelledby="partner-notifications-title">
     <h2 id="partner-notifications-title">Уведомления</h2>
