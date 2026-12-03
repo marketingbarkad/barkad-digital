@@ -33,6 +33,50 @@ class ManagerSalesScopeTests(TestCase):
             OrderLine.objects.create(order=order, product=product, sku=sku, name=sku, unit=product.unit,
                                      quantity=1, unit_price_minor=order.total_minor)
 
+    def test_crm_searches_company_phone_within_manager_scope(self):
+        Company.objects.filter(pk__in=(self.north.pk, self.south.pk)).update(phone='+996555990099')
+        get_user_model().objects.create_user('customer:+996555990099')
+        url = reverse('crm_office')
+        self.client.force_login(self.first)
+        page = self.client.get(url, {'q': '555990099'})
+        self.assertIn(self.north.name, page.content.decode())
+        self.assertNotIn(self.south.name, page.content.decode())
+        self.assertContains(page, '+996555990099')
+        self.client.force_login(self.director)
+        self.assertContains(self.client.get(url, {'q': '555990099'}), self.south.name)
+
+    def test_crm_paginates_both_lists_and_retains_context_after_note_and_transfer(self):
+        Company.objects.bulk_create([
+            Company(name=f'page-match {index:02d}', manager=self.first) for index in range(60)
+        ])
+        company = Company.objects.create(name='page-match last company', manager=self.first)
+        users = get_user_model().objects
+        users.bulk_create([users.model(username=f'customer:page-match-{index:02d}') for index in range(60)])
+        users.create_user('customer:page-match-last-buyer')
+        url = reverse('crm_office')
+        self.client.force_login(self.first)
+        first = self.client.get(url, {'q': 'page-match'})
+        self.assertNotIn(company.name, first.content.decode())
+        self.assertIn('?q=page-match&amp;companies_page=2#crm-companies', first.content.decode())
+        self.assertIn('?q=page-match&amp;customers_page=2#crm-customers', first.content.decode())
+        companies = self.client.get(url, {'q': 'page-match', 'companies_page': 2})
+        self.assertContains(companies, company.name)
+        self.assertNotIn('page-match-last-buyer', companies.content.decode())
+        params = 'q=page-match&companies_page=2&customers_page=2'
+        last = self.client.get(f'{url}?{params}')
+        self.assertContains(last, 'page-match-last-buyer')
+        company_query = f'{params}&company={company.pk}'
+        self.assertContains(last, f'?{company_query.replace("&", "&amp;")}')
+        detail = f'{url}?{company_query}'
+        note = {'action': 'note', 'company': company.pk, 'text': 'Согласовали объём закупок'}
+        self.assertRedirects(self.client.post(detail, note), detail)
+        self.assertContains(self.client.get(detail), note['text'])
+        transfer = {'action': 'transfer', 'company': company.pk, 'version': 1, 'manager_id': self.second.pk,
+                    'reason': 'Смена зоны обслуживания'}
+        self.assertRedirects(self.client.post(detail, transfer), f'{url}?{params}')
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertContains(self.client.get(f'{url}?{params}'), 'page-match-last-buyer')
+
     def test_registry_reports_and_export_follow_the_same_scope(self):
         all_orders = (self.north_order, self.south_order, self.queued_order, self.retail_order)
         for actor, excluded in ((self.first, self.south_order), (self.second, self.north_order),
