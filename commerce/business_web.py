@@ -1,6 +1,7 @@
 import uuid
 from urllib.parse import urlencode
 
+from django import forms
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -12,7 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, sales
+from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, retail_ui, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural
 from .models import GoPayPayment, OrderLine, PartnerApplication
@@ -94,12 +95,49 @@ def partner_navigation(user, selected_site):
     return links
 
 
-def partner_history_query(params):
+class PartnerOrderFilters(forms.Form):
+    order_status = forms.ChoiceField(
+        label="Статус заказа", required=False,
+        choices=[("", "Все статусы"), *retail_ui.ORDER_STATES.items()],
+        error_messages={"invalid_choice": "Выберите статус из списка."},
+    )
+    order_from = forms.DateField(
+        label="Дата с", required=False, input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
+        error_messages={"invalid": "Укажите корректную дату."},
+    )
+    order_to = forms.DateField(
+        label="Дата по", required=False, input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
+        error_messages={"invalid": "Укажите корректную дату."},
+    )
+
+    def clean(self):
+        values = super().clean()
+        start, end = values.get("order_from"), values.get("order_to")
+        if start and end and end < start:
+            self.add_error("order_to", "Дата окончания должна быть не раньше даты начала.")
+        return values
+
+    def apply(self, rows):
+        if not self.is_valid():
+            return rows.none()
+        for key, lookup in (("order_status", "status"), ("order_from", "created_at__date__gte"),
+                            ("order_to", "created_at__date__lte")):
+            value = self.cleaned_data[key]
+            if value:
+                rows = rows.filter(**{lookup: value})
+        return rows
+
+
+def partner_history_query(params, order_filters):
     query = {}
     for key in ("q", "order_q"):
         value = params.get(key, "").strip()[:100]
         if value:
             query[key] = value
+    if order_filters.is_valid():
+        query.update({key: value for key, value in order_filters.cleaned_data.items() if value})
     for key in ("orders_page", "claims_page"):
         value = params.get(key, "")
         if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
@@ -145,11 +183,13 @@ def cabinet(request):
             return redirect(target + "#partner-notifications")
     except Problem as error:
         return render(request, "commerce/partner_cabinet.html", {"error": str(error)}, status=error.status)
-    history = partner_history_query(request.GET)
+    order_filters = PartnerOrderFilters(request.GET)
+    history = partner_history_query(request.GET, order_filters)
     query, order_query = history.get("q", ""), history.get("order_q", "")
     product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
-    orders_page = Paginator(search_partner_orders(rows, order_query), 30).get_page(history.get("orders_page"))
+    rows = search_partner_orders(order_filters.apply(rows), order_query)
+    orders_page = Paginator(rows, 30).get_page(history.get("orders_page"))
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
     claims_page = Paginator(claims_feed, 30).get_page(history.get("claims_page"))
     params = {"site": site.pk, "q": query} | history
@@ -167,9 +207,10 @@ def cabinet(request):
         "orders": orders_page, "claims": claims_page, "q": query, "order_q": order_query,
         "prev_claim_query": prev_claim_query, "next_claim_query": next_claim_query,
         "prev_order_query": prev_order_query, "next_order_query": next_order_query,
+        "order_filters": order_filters,
         "order_context": urlencode(history | {"orders_page": orders_page.number}),
         "reset_order_query": urlencode({key: value for key, value in params.items()
-                                        if key not in {"order_q", "orders_page"}}),
+                                        if key not in {"order_q", "orders_page", *order_filters.fields}}),
         "selected_claims_page": history.get("claims_page"),
         "notifications": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user, site=site)[:30]],
@@ -212,8 +253,6 @@ def order_page(request, order_id):
 
 
 def customer_order(request, order_id, *, partner):
-    from . import retail_ui
-
     language = "ru" if partner else retail_ui.browser_language(request)
     error, status, details, cases = "", 200, None, []
     focused_claim = None
@@ -221,7 +260,9 @@ def customer_order(request, order_id, *, partner):
     order_page_name = "partner_order" if partner else "buyer_order"
     cabinet_url = reverse("partner_cabinet" if partner else "buyer_account")
     payment, can_pay, payment_available = None, False, False
-    order_context = partner_history_query(request.GET) if partner and request.GET.get("orders_page") else {}
+    order_context = {}
+    if partner and request.GET.get("orders_page"):
+        order_context = partner_history_query(request.GET, PartnerOrderFilters(request.GET))
     order_url = reverse(order_page_name, kwargs={"order_id": order_id}, query=order_context or None)
     try:
         if partner:
