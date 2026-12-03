@@ -584,3 +584,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_partners tests.test_followup tests.test_claim_photos tests.test_release` — 41 тест прошёл. История и API повтора проверены через тестовый клиент Django.
 
 `coverage run manage.py test tests` — 338 тестов прошли, один пропущен. Покрытие `commerce/business_web.py` — 90%.
+
+## Фильтры истории заказов партнёра (B2B-004)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск сочетается со статусом и периодом, включая обе границы дня в Бишкеке. Возврат из карточки восстанавливает фильтры | `test_order_history_combines_search_status_and_inclusive_local_dates` | `e708eac` — в выдаче оставались заказы за пределами фильтров | `8f26740` — пройден |
+| Некорректные статус, дата и порядок границ получают пояснение рядом с полем | `test_order_history_explains_invalid_status_and_date_filters` | `e708eac` — все три проверки сообщений упали | `8f26740` — пройден |
+
+`manage.py test tests.test_partners tests.test_followup tests.test_claim_photos tests.test_release` — 43 теста прошли через тестовый клиент Django.
+
+`coverage run manage.py test tests` — 340 тестов прошли, один пропущен. Покрытие `commerce/business_web.py` — 90%.
