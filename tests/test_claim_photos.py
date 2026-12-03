@@ -108,9 +108,10 @@ class ClaimPhotoTests(TestCase):
         membership = Membership.objects.create(user=self.owner, site=site)
         Membership.objects.create(user=self.other, site=site)
         order_url = reverse("partner_order", args=(self.order.pk,))
-        self.assertEqual(self.browser.post(order_url, {
+        uploaded = self.browser.post(order_url, {
             "flow": "claim_photo", "claim_id": self.claim_id, "file": photo(),
-        }).status_code, 302)
+        })
+        self.assertRedirects(uploaded, f"{order_url}?claim={self.claim_id}#claim-{self.claim_id}")
         mobile = Client()
         url = mobile.get(self.photos_url, **self.token).json()["items"][0]["url"]
         colleague = Client()

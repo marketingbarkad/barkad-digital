@@ -116,7 +116,7 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(replay.json()["id"], opened.json()["id"])
         self.assertEqual(replay.json()["claim_eligible_lines"], {self.product.sku: 1})
         self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-2").json()["code"], "claim_quantity")
-        last = self.post("/claims", draft | {"quantity": 1}, HTTP_IDEMPOTENCY_KEY="claim-last")
+        last = self.post("/claims", draft | {"quantity": 1, "reason": "Недовес"}, HTTP_IDEMPOTENCY_KEY="claim-last")
         self.assertEqual(last.status_code, 201)
         self.assertEqual(last.json()["claim_eligible_lines"], {})
         replay = self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-1")
@@ -160,8 +160,14 @@ class ExceptionFlowTests(TestCase):
         self.assertContains(cabinet, f'href="{web_path}?claim={claim_id}#claim-{claim_id}"')
         self.assertNotContains(page, ' open>')
         focused = self.client.get(web_path, {"claim": claim_id})
-        self.assertContains(focused, f'<details id="claim-{claim_id}" open>')
-        self.assertNotContains(focused, f'<details id="claim-{last.json()["id"]}" open>')
+        self.assertContains(focused, f'<li id="claim-{claim_id}" tabindex="-1">')
+        self.assertContains(focused, '<details open>', count=1)
+        other_claim_id = last.json()["id"]
+        self.assertContains(cabinet, f'<a href="{web_path}?claim={other_claim_id}#claim-{other_claim_id}">Недовес</a>',
+                            html=True)
+        open_claim = self.client.get(web_path, {"claim": other_claim_id})
+        self.assertContains(open_claim, f'<li id="claim-{other_claim_id}" tabindex="-1">')
+        self.assertNotContains(open_claim, '<details open>')
 
         unrelated_order = self.direct_order(partner=True, key="other-order")
         stale_notice = Audit.objects.create(order=unrelated_order, action="claim_reject", reason=f"claim_id={claim_id}")
