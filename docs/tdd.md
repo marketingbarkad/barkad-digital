@@ -562,3 +562,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `manage.py test tests.test_partners tests.test_manager_sales_scope tests.test_release` — 28 тестов прошли. Интерфейс проверен через тестовый клиент Django.
 
 `coverage run manage.py test tests` — 334 теста прошли, один пропущен. Покрытие `commerce/business_web.py` — 89%.
+
+## Поиск и страницы реестра клиентов (CRM-001 / CRM-003)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Поиск по телефону находит компании и розничных покупателей в разрешённом для сотрудника списке | `test_crm_searches_company_phone_within_manager_scope` | `6e5b663` — компания с нужным телефоном не найдена | `dafe614` — пройден |
+| У компаний и покупателей свои страницы. Контекст сохраняется после заметки и смены менеджера | `test_crm_paginates_both_lists_and_retains_context_after_note_and_transfer` | `6e5b663` — ссылки на следующую страницу не было | `dafe614` — пройден |
+
+`manage.py test tests.test_manager_sales_scope tests.test_director_office tests.test_operations_settings tests.test_office_navigation` — 29 тестов прошли. Интерфейс проверен через тестовый клиент Django.
+
+`coverage run manage.py test tests` — 336 тестов прошли, один пропущен. Покрытие `commerce/registry_web.py` — 80%.
