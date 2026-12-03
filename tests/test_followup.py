@@ -129,11 +129,29 @@ class ExceptionFlowTests(TestCase):
         office_path = "/office/support/"
         self.assertContains(self.client.get(office_path), draft["reason"])
         decision = {"id": opened.json()["id"], "flow": "claim", "version": 1,
-                    "action": "reject", "reason": "Проверили упаковку"}
+                    "action": "review", "reason": "Запросили фото"}
+        self.assertRedirects(self.client.post(office_path, decision), office_path)
+        decision |= {"version": 2, "action": "reject", "reason": "Проверили упаковку"}
         self.assertRedirects(self.client.post(office_path, decision), office_path)
         self.assertEqual(self.client.get(API + claim_path).json()["status"], "rejected")
         self.client.force_login(self.partner)
         self.assertEqual(self.client.get(details_path).json()["claim_eligible_lines"], {self.product.sku: 2})
-        self.assertContains(self.client.get(web_path), "Доступно для претензии: 2")
+        page = self.client.get(web_path)
+        self.assertContains(page, "Доступно для претензии: 2")
+        self.assertContains(page, "История рассмотрения")
+        self.assertContains(page, "Запросили фото")
+        self.assertContains(page, "Проверили упаковку")
+        self.assertContains(page, "Отклонена")
+        self.assertNotContains(page, self.manager.username)
+        order_cases = self.client.get(details_path).json()["claim_cases"]
+        decided = next(case for case in order_cases if case["id"] == opened.json()["id"])
+        self.assertEqual((decided["sku"], decided["quantity"], decided["status"]), (self.product.sku, 2, "rejected"))
+        self.assertEqual([(event["state"], event["reason"]) for event in decided["history"]], [
+            ("reviewing", "Запросили фото"), ("rejected", "Проверили упаковку"),
+        ])
+        self.assertTrue(all(set(event) == {"state", "reason", "created_at"} for event in decided["history"]))
+        notices = self.client.get(API + "/notifications").json()["items"]
+        self.assertTrue(any(row["event"] == "claim_reject" and row["order_id"] == str(order.pk) for row in notices))
         self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(details_path).status_code, 404)
         self.assertEqual(self.post("/claims", draft, HTTP_IDEMPOTENCY_KEY="claim-3").status_code, 404)

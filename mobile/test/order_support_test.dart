@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:barkad_digital/inbox.dart';
 import 'package:barkad_digital/main.dart';
 import 'package:barkad_digital/order_details.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
@@ -142,6 +143,74 @@ void main() {
     expect(open, findsNothing);
     expect(find.text('Фото претензии · TEST'), findsNWidgets(2));
     expect(orderReads, 1);
+  });
+
+  testWidgets('partner opens the claim decision history from a notification',
+      (tester) async {
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/notifications':
+          return respond({
+            'items': [
+              {
+                'id': 9,
+                'order_id': 'partner-order',
+                'event': 'claim_reject',
+                'label': 'Претензия отклонена',
+                'read': false
+              },
+            ],
+          });
+        case '/api/v1/notifications/9/read':
+          expect(request.method, 'POST');
+          return respond({'id': 9, 'read': true});
+        case '/api/v1/orders/partner-order':
+          return respond({
+            'address': 'Бишкек',
+            'total_minor': 56000,
+            'lines': [
+              {'sku': 'TEST', 'name': 'Манты', 'quantity': 4}
+            ],
+            'claim_cases': [
+              {
+                'id': 'claim-1',
+                'sku': 'TEST',
+                'name': 'Манты',
+                'quantity': 2,
+                'status': 'rejected',
+                'reason': 'Нарушена упаковка',
+                'history': [
+                  {
+                    'state': 'reviewing',
+                    'reason': 'Запросили фото',
+                    'created_at': '2026-12-02T08:00:00Z'
+                  },
+                  {
+                    'state': 'rejected',
+                    'reason': 'Проверили упаковку',
+                    'created_at': '2026-12-02T09:00:00Z'
+                  },
+                ]
+              },
+            ],
+          });
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(home: InboxScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Претензия отклонена'));
+    await tester.pumpAndSettle();
+    expect(find.text('Претензии по заказу'), findsOneWidget);
+    expect(find.text('Манты × 2'), findsOneWidget);
+    expect(find.text('Нарушена упаковка'), findsOneWidget);
+    expect(find.text('История рассмотрения'), findsOneWidget);
+    expect(find.text('Претензия рассматривается · 02.12.2026 14:00'),
+        findsOneWidget);
+    expect(find.text('Запросили фото'), findsOneWidget);
+    expect(find.text('Претензия отклонена · 02.12.2026 15:00'), findsOneWidget);
+    expect(find.text('Проверили упаковку'), findsOneWidget);
   });
 
   testWidgets('customer can save and remove a favorite', (tester) async {
