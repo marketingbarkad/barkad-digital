@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
@@ -445,7 +446,15 @@ def clients(request):
     error, status = "", 200
     selected = None
     companies, individuals, managers = [], [], []
-    query = request.GET.get("q", "")[:100]
+    query = request.GET.get("q", "").strip()[:100]
+    filters = {"q": query} if query else {}
+    for key in ("companies_page", "customers_page"):
+        value = request.GET.get(key, "")
+        if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
+            filters[key] = value
+    list_query = urlencode(filters)
+    pager = {}
+    url = reverse("crm_office")
     try:
         rows = crm.companies(request.user)
         if request.method == "POST":
@@ -453,7 +462,7 @@ def clients(request):
             cid = identity(data.get("company"))
             if data.get("action") == "note":
                 crm.note(request.user, cid, data)
-                return redirect(reverse("crm_office") + "?company=" + str(cid))
+                return redirect(f"{url}?{urlencode(filters | {'company': str(cid)})}")
             if data.get("action") != "transfer":
                 raise bad_input("action")
             try:
@@ -462,15 +471,24 @@ def clients(request):
             except ValueError:
                 raise bad_input("manager_id") from None
             crm.transfer(request.user, cid, data)
-            return redirect("crm_office")
+            return redirect(f"{url}?{list_query}" if list_query else url)
         if company_id := request.GET.get("company"):
             selected = crm.company_detail(request.user, identity(company_id))
         customers = crm.customers(request.user)
         if query:
-            rows = rows.filter(Q(name__icontains=query) | Q(tax_id__icontains=query))
+            rows = rows.filter(Q(name__icontains=query) | Q(tax_id__icontains=query) | Q(phone__contains=query))
             customers = customers.filter(Q(customer_profile__name__icontains=query) | Q(username__icontains=query))
-        companies = list(rows[:60])
-        individuals = [crm.customer_view(row) for row in customers[:60]]
+        company_page = Paginator(rows, 60).get_page(filters.get("companies_page"))
+        customer_page = Paginator(customers, 60).get_page(filters.get("customers_page"))
+        for key, page in (("companies", company_page), ("customers", customer_page)):
+            page_param = f"{key}_page"
+            pager[key] = {
+                "page": page,
+                "previous": urlencode(filters | {page_param: page.previous_page_number()}) if page.has_previous() else "",
+                "next": urlencode(filters | {page_param: page.next_page_number()}) if page.has_next() else "",
+            }
+        companies = company_page.object_list
+        individuals = [crm.customer_view(row) for row in customer_page]
         if selected and staff_role(request.user) == "manager":
             managers = get_user_model().objects.filter(
                 is_active=True, staff_profile__role="manager",
@@ -480,6 +498,7 @@ def clients(request):
     return render(request, "commerce/crm.html", {
         "error": error, "selected": selected, "companies": companies, "individuals": individuals,
         "query": query, "managers": managers, "can_edit": staff_role(request.user) == "manager",
+        "pager": pager, "list_query": list_query,
     }, status=status)
 
 

@@ -42,14 +42,32 @@
   {% endif %}
   <div class="store-layout">
     <section class="work-item">
-      <h2>Компании</h2>
-      <ul>{% for row in companies %}<li><a href="?company={{ row.pk }}">{{ row.name }}</a></li>
+      <h2 id="crm-companies">Компании</h2>
+      <ul>{% for row in companies %}<li><a href="?{% if list_query %}{{ list_query }}&amp;{% endif %}company={{ row.pk }}">{{ row.name }}</a></li>
       {% empty %}<li>Компании не найдены.</li>{% endfor %}</ul>
+      {% with pagination=pager.companies %}
+      {% if pagination.previous or pagination.next %}
+      <nav aria-label="Страницы списка компаний">
+        {% if pagination.previous %}<a href="?{{ pagination.previous }}#crm-companies">Назад</a>{% endif %}
+        <span>Страница {{ pagination.page.number }} из {{ pagination.page.paginator.num_pages }}</span>
+        {% if pagination.next %}<a href="?{{ pagination.next }}#crm-companies">Далее</a>{% endif %}
+      </nav>
+      {% endif %}
+      {% endwith %}
     </section>
     <section class="work-item">
-      <h2>Покупатели</h2>
+      <h2 id="crm-customers">Покупатели</h2>
       <ul>{% for row in individuals %}<li>{{ row.name|default:"Без имени" }} {{ row.phone|default:"" }} · заказов {{ row.retail_orders }}</li>
       {% empty %}<li>Покупатели не найдены.</li>{% endfor %}</ul>
+      {% with pagination=pager.customers %}
+      {% if pagination.previous or pagination.next %}
+      <nav aria-label="Страницы списка покупателей">
+        {% if pagination.previous %}<a href="?{{ pagination.previous }}#crm-customers">Назад</a>{% endif %}
+        <span>Страница {{ pagination.page.number }} из {{ pagination.page.paginator.num_pages }}</span>
+        {% if pagination.next %}<a href="?{{ pagination.next }}#crm-customers">Далее</a>{% endif %}
+      </nav>
+      {% endif %}
+      {% endwith %}
     </section>
   </div>
 </main>
