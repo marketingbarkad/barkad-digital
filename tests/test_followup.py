@@ -96,6 +96,53 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(older.status, "reviewing")
         self.assertNotContains(self.client.get(second_url), older.reason)
 
+    def test_support_filters_cancellations_without_hiding_claims(self):
+        retail = self.direct_order()
+        partner = self.direct_order(partner=True, key="partner-cancel")
+        for order, state, reason in ((retail, "pending_review", "Retail cancellation"),
+                                     (partner, "external_pending", "Partner reconciliation"),
+                                     (partner, "rejected", "Partner rejected cancellation")):
+            Cancellation.objects.create(order=order, user=order.user, reason=reason, status=state,
+                                        idempotency_key=reason)
+        Claim.objects.create(line=retail.lines.get(), user=retail.user, quantity=1,
+                             reason="Separate claim", idempotency_key="separate-claim")
+        self.client.force_login(self.manager)
+        url = reverse("support_office")
+        response = self.client.get(url, {"cancel_q": "Demo company", "cancel_status": "external_pending"})
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn("Partner reconciliation", html)
+        self.assertNotIn("Partner rejected cancellation", html)
+        self.assertNotIn("Retail cancellation", html)
+        self.assertIn("Separate claim", html)
+        response = self.client.get(url, {"cancel_q": str(retail.pk)})
+        self.assertContains(response, "Retail cancellation")
+        self.assertNotIn("Partner reconciliation", response.content.decode())
+
+    def test_support_pages_cancellations_and_retains_both_lists_after_decision(self):
+        order = self.direct_order(partner=True)
+        older = Cancellation.objects.create(order=order, user=order.user, reason="Older cancellation",
+                                            idempotency_key="older-cancel")
+        for index in range(60):
+            order = self.direct_order(partner=True, key=f"order-{index}")
+            Cancellation.objects.create(order=order, user=order.user, reason="Newer cancellation",
+                                        idempotency_key=f"cancel-{index}")
+        self.client.force_login(self.manager)
+        url = reverse("support_office")
+        filters = "claim_q=S-10&cancel_q=Demo+shop&cancel_status=pending_review"
+        first = self.client.get(f"{url}?{filters}")
+        self.assertNotIn(older.reason, first.content.decode())
+        params = f"{filters}&cancellations_page=2"
+        self.assertIn(f'?{params.replace("&", "&amp;")}#support-cancellations', first.content.decode())
+        second = f"{url}?{params}"
+        self.assertContains(self.client.get(second), older.reason)
+        decision = {"flow": "cancellation", "id": older.pk, "version": 1, "action": "reject",
+                    "reason": "Checked by manager"}
+        self.assertRedirects(self.client.post(second, decision), f"{second}#support-cancellations")
+        older.refresh_from_db()
+        self.assertEqual(older.status, "rejected")
+        self.assertNotIn(older.reason, self.client.get(second).content.decode())
+
     def test_b2b_quote_uses_its_own_price_and_multiple(self):
         self.client.force_login(self.partner)
         params = {"site_id": str(self.site.pk)}
