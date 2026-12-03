@@ -292,6 +292,7 @@ class ReleaseTests(TestCase):
             return response.json()
 
         Membership.objects.create(user=self.other, site=self.foreign_site, finance_access=True)
+        Membership.objects.create(user=self.other, site=self.other_site, finance_access=True)
         SitePrice.objects.create(site=self.site, product=self.product, amount_minor=10500, multiple=2)
         self.client.force_login(self.partner)
         quote = checked(self.quote(quantity=2, site=self.site))
@@ -346,7 +347,10 @@ class ReleaseTests(TestCase):
         }, **exchange_headers))
 
         self.client.force_login(self.manager)
-        checked(self.post(order_path + "/actions", confirm))
+        registry_card = reverse("sales_order", args=(order_id,))
+        self.assertContains(self.client.get(registry_card), "Подтвердить и передать на сборку")
+        self.assertRedirects(self.client.post(registry_card, {"version": confirm["version"], "flow": "confirm"}),
+                             registry_card)
         self.client.force_login(self.warehouse)
         picking = f"/picking-tasks/{order_id}/actions"
         lines = [{"sku": self.product.sku, "quantity": 2}]
@@ -380,10 +384,27 @@ class ReleaseTests(TestCase):
         returned = WarehouseReturn.objects.get(delivery=delivery)
         self.assertEqual(returned.expected_lines, {self.product.sku: 1})
         self.client.force_login(self.warehouse)
-        receipt = checked(self.post(f"/warehouse-returns/{returned.pk}/receive", {
-            "version": returned.version, "actual_lines": [{"sku": self.product.sku, "quantity": 1}],
-        }))
-        self.assertEqual(receipt["acceptance"], partial["acceptance"])
+        return_office = reverse("return_office")
+        receipt_form = self.client.get(return_office)
+        self.assertContains(receipt_form, "К возврату")
+        self.assertContains(receipt_form, "Повреждена упаковка")
+        self.assertRedirects(self.client.post(return_office, {
+            "id": returned.pk, "version": returned.version, "quantity": 1, "condition": "damaged",
+            "transport_notes": "Внутренняя отметка склада",
+        }), return_office)
+        returned.refresh_from_db()
+        self.assertEqual((returned.status, returned.actual_lines), ("received", {self.product.sku: 1}))
+
+        director = get_user_model().objects.create_user("pilot-b2b-director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+        director_card = self.client.get(registry_card)
+        self.assertContains(director_card, "Принят на склад")
+        self.assertContains(director_card, f"{self.product.sku} · ожидается 1 · принято 1")
+        dashboard = self.client.get(reverse("office"), {"channel": "b2b"})
+        partial_metric = next(row for row in dashboard.context["delivery_today"]["cards"] if row["code"] == "partial")
+        self.assertEqual(partial_metric["count"], 1)
+        self.assertContains(self.client.get(reverse("delivery_control") + "?" + partial_metric["query"]), order_id)
 
         self.client.force_login(self.partner)
         visible_order = checked(self.client.get(API + order_path))
@@ -397,7 +418,17 @@ class ReleaseTests(TestCase):
         customer_page = reverse("partner_order", args=(order_id,))
         page = self.client.get(customer_page)
         self.assertContains(page, "Заказ принят частично")
-        self.assertNotContains(page, "Айгуль Т.")
+        self.assertIn('aria-labelledby="partner-partial-delivery"', page.content.decode())
+        summary = page.content.decode().split('aria-labelledby="partner-partial-delivery"', 1)[1].split('</section>', 1)[0]
+        for label in ("Отгружено", "Принято", "К возврату"):
+            self.assertIn(label, summary)
+        self.assertInHTML(f"<tr><th scope='row'>{self.product.sku}</th><td>2</td><td>1</td><td>1</td></tr>", summary.split('>', 1)[1])
+        self.assertEqual(visible_order["partial_delivery_lines"], [
+            {"sku": self.product.sku, "shipped": 2, "accepted": 1, "return_due": 1},
+        ])
+        for private in ("Айгуль Т.", "Повреждена упаковка", "Внутренняя отметка склада"):
+            self.assertNotContains(page, private)
+            self.assertNotIn(private, str(visible_order))
         finance_url = f"{API}/partner/sites/{self.site.pk}/finance"
         download = finance_url + f"/documents/{document['id']}/file"
         self.assertEqual(self.client.get(download).status_code, 404)
