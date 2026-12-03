@@ -606,3 +606,14 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `coverage run manage.py test tests` — 341 тест прошёл, один пропущен. Покрытие `commerce/sales.py` — 92%.
 
 `flutter test --no-pub` — 64 теста прошли. `flutter analyze --no-pub` — одно прежнее сообщение об устаревшем импорте Material в `test/delivery_recovery_test.dart`.
+
+## Период истории заказов партнёра во Flutter (B2B-004)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Выбор дат сочетается с поиском и статусом, сохраняется при переходах, сбрасывается отдельно. Слишком длинный период не отправляется | `partner order filters and paging use the selected site` | `b272532` — в истории отсутствовал выбор периода | `be35a1c` — пройден |
+| API включает начало и конец дня по времени Бишкека одновременно с поиском, статусом и торговой точкой | `test_order_api_period_uses_bishkek_day_and_keeps_site_search_and_status` | Проверка существующего серверного контракта | `be35a1c` — пройден |
+
+`flutter test --no-pub` — 64 теста прошли. `flutter analyze --no-pub lib/market.dart test/order_support_test.dart` — замечаний нет.
+
+`manage.py test tests` — 342 теста прошли, один пропущен.
