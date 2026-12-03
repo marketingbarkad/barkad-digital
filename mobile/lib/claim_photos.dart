@@ -32,7 +32,7 @@ class ClaimPhotosScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.claimId,
-    required this.selectPhoto,
+    this.selectPhoto = selectClaimPhoto,
   });
 
   @override

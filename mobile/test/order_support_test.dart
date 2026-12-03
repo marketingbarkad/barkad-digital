@@ -228,10 +228,10 @@ void main() {
     expect(find.text('Запросили фото'), findsOneWidget);
     expect(find.text('Претензия отклонена · 02.12.2026 15:00'), findsOneWidget);
     expect(find.text('Проверили упаковку'), findsOneWidget);
-    final ownCard = find.ancestor(
-        of: find.text('Манты × 2'), matching: find.byType(Card));
-    final colleagueCard = find.ancestor(
-        of: find.text('Манты × 1'), matching: find.byType(Card));
+    final ownCard =
+        find.ancestor(of: find.text('Манты × 2'), matching: find.byType(Card));
+    final colleagueCard =
+        find.ancestor(of: find.text('Манты × 1'), matching: find.byType(Card));
     final photoAction = find.text('Фото претензии');
     expect(find.descendant(of: colleagueCard, matching: photoAction),
         findsNothing);

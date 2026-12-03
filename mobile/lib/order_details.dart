@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'claim_photos.dart';
 import 'gopay_panel.dart';
 import 'order_support.dart';
 import 'retail_strings.dart';
@@ -54,6 +55,15 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             final order = snapshot.data!;
             final cases =
                 (order['claim_cases'] as List?)?.cast<Json>() ?? const <Json>[];
+            final ownedClaimIds = {
+              for (final row
+                  in (order['claim_photo_cases'] as List? ?? []).cast<Json>())
+                row['id'] as String,
+            };
+            final claimIdsWithPhotoActions = {
+              for (final claim in cases)
+                if (ownedClaimIds.contains(claim['id'])) claim['id'] as String,
+            };
             final claimId = widget.claimId;
             final focusedIndex = claimId == null
                 ? -1
@@ -78,11 +88,14 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         [formatSom(bonusPayment['restored_minor'] as int)])),
                 ],
                 if (focusedIndex >= 0)
-                  ...claimWidgets(context, [
-                    cases[focusedIndex],
-                    ...cases.take(focusedIndex),
-                    ...cases.skip(focusedIndex + 1),
-                  ]),
+                  ...claimWidgets(
+                      context,
+                      [
+                        cases[focusedIndex],
+                        ...cases.take(focusedIndex),
+                        ...cases.skip(focusedIndex + 1),
+                      ],
+                      claimIdsWithPhotoActions),
                 if (tracking != null) ...trackingWidgets(context, tracking),
                 for (final line in (order['lines'] as List).cast<Json>())
                   ListTile(
@@ -119,8 +132,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   child: Text(context.tr('Повторить заказ')),
                 ),
                 if (focusedIndex < 0 && cases.isNotEmpty)
-                  ...claimWidgets(context, cases),
-                OrderSupport(api: widget.api, orderId: widget.id, order: order),
+                  ...claimWidgets(context, cases, claimIdsWithPhotoActions),
+                OrderSupport(
+                  api: widget.api,
+                  orderId: widget.id,
+                  order: order,
+                  claimIdsWithPhotoActions: claimIdsWithPhotoActions,
+                ),
                 if (order['payment_method'] == 'gopay')
                   GoPayPanel(
                       api: widget.api,
@@ -132,7 +150,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         ),
       );
 
-  List<Widget> claimWidgets(BuildContext context, List<Json> cases) {
+  List<Widget> claimWidgets(BuildContext context, List<Json> cases,
+      Set<String> claimIdsWithPhotoActions) {
     final headings = Theme.of(context).textTheme;
     return [
       const SizedBox(height: 16),
@@ -163,6 +182,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     Text(event['reason'] as String),
                   ],
                 ],
+                if (claimIdsWithPhotoActions.contains(claim['id']))
+                  TextButton(
+                    onPressed: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ClaimPhotosScreen(
+                          api: widget.api,
+                          claimId: claim['id'] as String,
+                        ),
+                      ),
+                    ),
+                    child: Text(context.tr('Фото претензии')),
+                  ),
               ],
             ),
           ),

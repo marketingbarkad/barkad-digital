@@ -11,6 +11,7 @@ class OrderSupport extends StatefulWidget {
   final BarkadApi api;
   final String orderId;
   final Json order;
+  final Set<String> claimIdsWithPhotoActions;
   final Future<XFile?> Function() selectPhoto;
 
   const OrderSupport(
@@ -18,6 +19,7 @@ class OrderSupport extends StatefulWidget {
       required this.api,
       required this.orderId,
       required this.order,
+      this.claimIdsWithPhotoActions = const {},
       this.selectPhoto = selectClaimPhoto});
 
   @override
@@ -127,7 +129,8 @@ class _OrderSupportState extends State<OrderSupport> {
                   onPressed: busy ? null : () => prepare(line: line),
                   child: Text(
                       context.tr('Подать претензию · {0}', [line['name']]))),
-          for (final entry in photoCases.entries)
+          for (final entry in photoCases.entries.where(
+              (entry) => !widget.claimIdsWithPhotoActions.contains(entry.key)))
             TextButton(
               onPressed: () => Navigator.push<void>(
                 context,
