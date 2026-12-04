@@ -756,6 +756,15 @@ def repeat_order(request, user, data, order_id):
 
 
 @api("GET")
+def partner_terms(request, user, data, site_id):
+    if user.is_staff or access.staff_role(user):
+        raise forbidden()
+    site = sales.scoped_site(user, site_id)
+    return {"company": site.company.name, "site": site.name,
+            "cooperation_terms": site.company.cooperation_terms, "return_terms": site.company.return_terms}
+
+
+@api("GET")
 def partner_site(request, user, data, site_id):
     return partners.site_view(sales.scoped_site(user, site_id))
 

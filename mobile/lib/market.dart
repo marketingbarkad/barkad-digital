@@ -18,6 +18,7 @@ import 'order_details.dart';
 import 'partner_claims.dart';
 import 'partner_finance.dart';
 import 'partner_offers.dart';
+import 'partner_terms.dart';
 import 'product_details.dart';
 import 'rewards.dart';
 
@@ -686,6 +687,14 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                     onPressed: () => openClaims(siteId),
                     icon: const Icon(Icons.assignment_outlined),
                     label: Text(context.tr('Претензии'))),
+              if (site case final String siteId)
+                OutlinedButton.icon(
+                    onPressed: () => openPage(PartnerTermsScreen(
+                          api: widget.api,
+                          siteId: siteId,
+                        )),
+                    icon: const Icon(Icons.article_outlined),
+                    label: const Text('Условия сотрудничества')),
               OutlinedButton.icon(
                   onPressed: inbox,
                   icon: const Icon(Icons.notifications_outlined),
