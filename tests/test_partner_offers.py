@@ -59,7 +59,7 @@ class PartnerOfferTests(TestCase):
         self.assertEqual(self.publish(offer).status_code, 403)
         self.client.force_login(self.publisher)
         self.assertContains(self.client.get(OFFICE, {"page": offer.pk}), "Веб-кабинет партнёра")
-        self.assertEqual(self.publish(offer, channels=["web", "mobile"]).status_code, 400)
+        self.assertEqual(self.publish(offer, channels=["web", "unknown"]).status_code, 400)
         self.assertEqual(self.publish(offer).status_code, 302)
         offer.refresh_from_db()
         self.draft(id=offer.pk, version=offer.version, title="Следующая редакция")
@@ -126,3 +126,37 @@ class PartnerOfferTests(TestCase):
             self.assertEqual(response.status_code, 302)
             self.assertContains(buyer.get(OFFERS), "Активных акций пока нет.")
             self.assertEqual(buyer.get(image["url"]).status_code, 404)
+
+    def test_mobile_feed_and_cover_require_active_partner_access(self):
+        from commerce.access import new_session
+        from commerce.models import ContentImage
+
+        image = ContentImage.objects.create(alt="Обложка", width=8, height=8, body=b"image", uploaded_by=self.publisher)
+        offer = self.draft(image_id=image.pk)
+        self.client.force_login(self.publisher)
+        self.assertEqual(self.publish(offer).status_code, 302)
+        offer.refresh_from_db()
+        path = "/api/v1/partner/offers"
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {new_session(self.buyer)['token']}"}
+        self.assertEqual(Client().get(path).status_code, 401)
+        self.assertEqual(Client().get(path, **auth).json()["items"], [])
+        self.assertEqual(self.publish(offer, channels=["web", "mobile"]).status_code, 302)
+
+        response = Client().get(path, {"limit": 1}, **auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(Client().get(path, {"offset": 1}, **auth).json()["items"], [])
+        item, = response.json()["items"]
+        self.assertEqual(item["title"], offer.title)
+        self.assertIsNone(item["ends_at"])
+        media_path = item["image_url"] + "?channel=mobile"
+        self.assertEqual(Client().get(media_path, **auth).status_code, 200)
+        self.assertEqual(Client().get(media_path).status_code, 404)
+        for user in (self.consumer, self.staff):
+            other_auth = {"HTTP_AUTHORIZATION": f"Bearer {new_session(user)['token']}"}
+            self.assertEqual(Client().get(path, **other_auth).status_code, 403)
+            self.assertEqual(Client().get(media_path, **other_auth).status_code, 404)
+        self.assertEqual(Client().get("/api/v1/content/public", {"channel": "mobile"}, **auth).json()["items"], [])
+        Membership.objects.filter(user=self.buyer).update(active=False)
+        self.assertEqual(Client().get(path, **auth).status_code, 403)
+        self.assertEqual(Client().get(media_path, **auth).status_code, 404)
