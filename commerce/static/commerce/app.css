@@ -215,6 +215,8 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-store-layout { gap: clamp(1rem, 2.8vw, 1.75rem); }
 .partner-catalog-tools { margin-bottom: 1rem; }
 .partner-catalog-tools .filters { margin-bottom: 0; }
+.partner-price-downloads { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-block-start: .5rem; }
+.partner-price-downloads a { display: inline-flex; align-items: center; min-block-size: 2.75rem; font-weight: 650; }
 .partner-workspace .product { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
 .partner-workspace .product p, .partner-workspace .product h3 { margin: 0; }
 .partner-workspace .product-image { width: 100%; aspect-ratio: 4 / 3; border-radius: .65rem; }

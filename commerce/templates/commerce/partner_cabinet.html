@@ -30,6 +30,10 @@
           <label>Название или артикул <input type="search" name="q" maxlength="100" value="{{ q }}"></label>
           <button>Применить</button>
         </form>
+        <div class="partner-price-downloads" role="group" aria-label="Скачать прайс торговой точки">
+          <a href="{% url 'partner_price_list' site.pk 'xlsx' %}">Скачать прайс (Excel)</a>
+          <a href="{% url 'partner_price_list' site.pk 'pdf' %}">Скачать прайс (PDF)</a>
+        </div>
       </div>
       <div class="products">
         {% for item in products %}

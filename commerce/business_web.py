@@ -6,6 +6,7 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -13,7 +14,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance, partners, retail_ui, sales
+from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance
+from . import partner_price_list, partners, retail_ui, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural
 from .models import GoPayPayment, PartnerApplication
@@ -209,6 +211,30 @@ def cabinet(request):
         "notifications": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user, site=site)[:30]],
     })
+
+
+PRICE_LIST_FORMATS = {
+    "xlsx": (partner_price_list.excel_price_list, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    "pdf": (partner_price_list.pdf_price_list, "application/pdf"),
+}
+
+
+@never_cache
+@login_required(login_url="partner_login")
+@require_http_methods(["GET"])
+def download_price_list(request, site_id, file_format):
+    try:
+        if request.user.is_staff or staff_role(request.user):
+            raise forbidden()
+        if file_format not in PRICE_LIST_FORMATS:
+            raise missing()
+        site = sales.scoped_site(request.user, site_id)
+    except Problem as error:
+        return HttpResponse(str(error), status=error.status, content_type="text/plain; charset=utf-8")
+    build, content_type = PRICE_LIST_FORMATS[file_format]
+    response = HttpResponse(build(site), content_type=content_type)
+    response["Content-Disposition"] = f'attachment; filename="barkad-price-list-{site.pk}.{file_format}"'
+    return response
 
 
 @never_cache
