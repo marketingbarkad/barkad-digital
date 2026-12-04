@@ -77,3 +77,38 @@ class PartnerTermsTests(TestCase):
         self.assertEqual(self.save_terms(version="2", cooperation_terms="", return_terms="").status_code, 302)
         self.client.force_login(self.buyer)
         self.assertContains(self.client.get(TERMS), "Условия сотрудничества пока не опубликованы.")
+
+    def test_mobile_terms_follow_publication_and_purchase_membership(self):
+        from django.test import Client
+
+        from commerce.access import new_session
+
+        def token(user):
+            return {"HTTP_AUTHORIZATION": f"Bearer {new_session(user)['token']}"}
+
+        def terms(site):
+            return f"/api/v1/partner/sites/{site.pk}/terms"
+
+        buyer = Client()
+        auth = token(self.buyer)
+        self.assertEqual(buyer.get(terms(self.north)).status_code, 401)
+        response = buyer.get(terms(self.north), **auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["cooperation_terms"], "")
+        self.client.force_login(self.manager)
+        self.assertEqual(self.save_terms().status_code, 302)
+        for site in (self.north, self.south):
+            response = buyer.get(terms(site), **auth)
+            self.assertEqual(response.json(), {
+                "company": self.company.name, "site": site.name,
+                "cooperation_terms": "Поставки по средам.\nУсловия оплаты по договору.",
+                "return_terms": "Возврат согласуется по заказу. <черновик>",
+            })
+            self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(buyer.get(terms(self.foreign_site), **auth).status_code, 404)
+        Membership.objects.create(user=self.manager, site=self.north)
+        self.assertEqual(buyer.get(terms(self.north), **token(self.manager)).status_code, 403)
+        self.assertEqual(self.save_terms(version="2", cooperation_terms="", return_terms="").status_code, 302)
+        self.assertEqual(buyer.get(terms(self.north), **auth).json()["return_terms"], "")
+        Membership.objects.filter(user=self.buyer, site=self.north).update(active=False)
+        self.assertEqual(buyer.get(terms(self.north), **auth).status_code, 404)
