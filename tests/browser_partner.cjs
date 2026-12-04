@@ -49,6 +49,33 @@ async function run() {
     await existingItem.waitFor();
     await page.goto(new URL(repeatPath, base).href);
     await existingItem.waitFor();
+    const repeatEndpoint = '**/api/v1/orders/' + id + '/repeat';
+    await page.route(repeatEndpoint, async (route) => {
+      const response = await route.fetch();
+      assert.ok(response.ok());
+      const draft = await response.json();
+      assert.ok(draft.items.length > 0);
+      draft.items = draft.items.map((item) => ({
+        ...item, available: 0, changes: ['insufficient_stock'],
+      }));
+      await route.fulfill({ response, json: draft });
+    });
+    const cartWrites = [];
+    const trackCartWrite = (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/cart') {
+        cartWrites.push(request);
+      }
+    };
+    page.on('request', trackCartWrite);
+    await page.locator('#confirm-order-repeat').click();
+    await status.filter({ hasText: 'В исходном заказе нет доступных позиций.' }).waitFor();
+    await page.locator('#repeat-items li').filter({ hasText: 'доступно меньше товара' }).waitFor();
+    assert.equal(cartWrites.length, 0, 'An unavailable reorder must not write to the shared cart');
+    await existingItem.waitFor();
+    page.off('request', trackCartWrite);
+    await page.unroute(repeatEndpoint);
+    await page.reload();
+    await existingItem.waitFor();
     await page.locator('#confirm-order-repeat').click();
     await status.filter({ hasText: /Корзина обновлена/ }).waitFor();
     await savedItem.waitFor();
