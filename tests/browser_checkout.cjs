@@ -82,7 +82,9 @@ async function run() {
     await page.locator('#basket').getByText('Корзина пуста.').waitFor();
     assert.deepEqual(errors, []);
     await page.goto(base + '/office/');
-    assert.match(page.url(), /\/admin\/login\//);
+    const login = new URL(page.url());
+    assert.equal(login.pathname, '/office/sign-in/');
+    assert.equal(login.searchParams.get('next'), '/office/');
     console.log('PASS: mobile-width storefront, OTP, quote, checkout and Back Office login guard');
   } finally {
     await browser.close();

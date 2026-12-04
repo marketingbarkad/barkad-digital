@@ -377,6 +377,10 @@ async function useRepeat(draft) {
       changesList.append(row);
     }
   }
+  if (!repeated.size) {
+    status.textContent = t('В исходном заказе нет доступных позиций.');
+    return;
+  }
   if (sharedOwner) {
     await ensureShared();
     await changeShared({ action: 'replace', lines: quantities(repeated) });
@@ -384,7 +388,7 @@ async function useRepeat(draft) {
     items = repeated;
     saveBasket();
   }
-  status.textContent = items.size ? t('Корзина обновлена. Рассчитайте заказ.') : t('В исходном заказе нет доступных позиций.');
+  status.textContent = t('Корзина обновлена. Рассчитайте заказ.');
 }
 
 const repeatDraft = document.querySelector('#repeat-draft');
