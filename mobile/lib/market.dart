@@ -640,23 +640,26 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   Widget partnerHome() {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final siteId = site;
+    final shortcuts = partnerShortcuts(siteId);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Card(
           color: colors.primary,
           child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(16),
+            child: Row(
               children: [
                 Icon(Icons.storefront_outlined, color: colors.onPrimary),
-                const SizedBox(height: 12),
-                Semantics(
-                  header: true,
-                  child: Text('Кабинет партнёра',
-                      style: theme.textTheme.headlineSmall
-                          ?.copyWith(color: colors.onPrimary)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text('Кабинет партнёра',
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(color: colors.onPrimary)),
+                  ),
                 ),
               ],
             ),
@@ -670,49 +673,18 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             children: [
               Text('Торговая точка', style: theme.textTheme.titleSmall),
               sitePicker(),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                  onPressed: () => setState(() => tab = 1),
-                  icon: const Icon(Icons.grid_view_outlined),
-                  label: const Text('Открыть оптовый каталог')),
-              if (site != null)
-                OutlinedButton.icon(
-                    onPressed: () => openPage(PartnerOffersScreen(
-                          api: widget.api,
-                          openCatalog: () => openCatalog(null),
-                        )),
-                    icon: const Icon(Icons.local_offer_outlined),
-                    label: const Text('Акции для партнёров')),
-              if (site case final String siteId)
-                OutlinedButton.icon(
-                    onPressed: () => openClaims(siteId),
-                    icon: const Icon(Icons.assignment_outlined),
-                    label: Text(context.tr('Претензии'))),
-              if (site case final String siteId)
-                OutlinedButton.icon(
-                    onPressed: () => openPage(PartnerTermsScreen(
-                          api: widget.api,
-                          siteId: siteId,
-                        )),
-                    icon: const Icon(Icons.article_outlined),
-                    label: const Text('Условия сотрудничества')),
-              OutlinedButton.icon(
-                  onPressed: inbox,
-                  icon: const Icon(Icons.notifications_outlined),
-                  label: const Text('Уведомления')),
-              OutlinedButton.icon(
-                  onPressed: openPublications,
-                  icon: const Icon(Icons.menu_book_outlined),
-                  label: const Text('Новости и рецепты')),
             ],
           ),
         ),
-        if (site case final String siteId) ...[
-          const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        if (siteId == null)
+          shortcuts
+        else
           PartnerOverview(
             key: ValueKey(siteId),
             api: widget.api,
             siteId: siteId,
+            shortcuts: shortcuts,
             openOrder: (id) async {
               final draft = await Navigator.of(context).push<Json>(
                 MaterialPageRoute(
@@ -723,9 +695,73 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             },
             openOrders: () => setState(() => tab = 3),
           ),
-        ],
       ],
     );
+  }
+
+  Widget partnerShortcuts(String? siteId) {
+    final actions = <(IconData, String, VoidCallback)>[
+      (
+        Icons.grid_view_outlined,
+        'Открыть оптовый каталог',
+        () => setState(() => tab = 1)
+      ),
+      if (siteId != null) ...[
+        (
+          Icons.local_offer_outlined,
+          'Акции для партнёров',
+          () => openPage(PartnerOffersScreen(
+              api: widget.api, openCatalog: () => openCatalog(null)))
+        ),
+        (
+          Icons.assignment_outlined,
+          context.tr('Претензии'),
+          () => openClaims(siteId)
+        ),
+        (
+          Icons.article_outlined,
+          'Условия сотрудничества',
+          () => openPage(PartnerTermsScreen(api: widget.api, siteId: siteId))
+        ),
+      ],
+      (Icons.notifications_outlined, 'Уведомления', inbox),
+      (Icons.menu_book_outlined, 'Новости и рецепты', openPublications),
+    ];
+    const gap = 8.0;
+    return LayoutBuilder(builder: (context, constraints) {
+      final columns = constraints.maxWidth >= 520
+          ? 3
+          : constraints.maxWidth >= 250
+              ? 2
+              : 1;
+      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+      const style = ButtonStyle(
+        padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(vertical: 8, horizontal: 4)),
+        minimumSize: WidgetStatePropertyAll(Size(0, 76)),
+      );
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: actions.indexed.map((entry) {
+          final (index, (icon, label, open)) = entry;
+          final content = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20),
+              const SizedBox(height: 4),
+              Text(label, textAlign: TextAlign.center),
+            ],
+          );
+          return SizedBox(
+            width: width,
+            child: index == 0
+                ? FilledButton(onPressed: open, style: style, child: content)
+                : OutlinedButton(onPressed: open, style: style, child: content),
+          );
+        }).toList(),
+      );
+    });
   }
 
   Widget sitePicker() => DropdownButton<String>(
