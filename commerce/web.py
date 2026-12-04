@@ -536,10 +536,18 @@ def content_office(request):
     if selected:
         translation_sources = translation_sources.filter(kind=selected.kind)
     can_target_banner = can_publish and selected and selected.kind == ContentPage.Kind.BANNER
+    offer_channels = ["web"]
+    if can_publish and selected and selected.kind == ContentPage.Kind.B2B_OFFER:
+        latest = selected.revisions.filter(action="publish").order_by("-version").first()
+        if latest:
+            offer_channels = content.revision_view(latest)["channels"]
+        if request.method == "POST" and request.POST.get("action") == "publish":
+            offer_channels = request.POST.getlist("channels")
     return render(request, "commerce/content_office.html", {
         "selected": selected, "draft": draft, "pages": pages[:200], "can_edit": can_edit,
         "can_publish": can_publish, "errors": errors, "languages": ContentPage.Language.choices,
-        "kinds": ContentPage.Kind.choices,
+        "kinds": ContentPage.Kind.choices, "offer_on_web": "web" in offer_channels,
+        "offer_on_mobile": "mobile" in offer_channels,
         "translation_sources": translation_sources.only("title", "kind", "language", "slug"),
         "audience_segments": AudienceSegment.objects.order_by("name", "pk") if can_target_banner else [],
         "latest_audience_id": content.latest_audience_id(selected) if can_target_banner else None,

@@ -16,6 +16,7 @@ import 'customer.dart';
 import 'inbox.dart';
 import 'order_details.dart';
 import 'partner_claims.dart';
+import 'partner_offers.dart';
 import 'product_details.dart';
 import 'rewards.dart';
 
@@ -651,6 +652,14 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   onPressed: () => setState(() => tab = 1),
                   icon: const Icon(Icons.grid_view_outlined),
                   label: const Text('Открыть оптовый каталог')),
+              if (site != null)
+                OutlinedButton.icon(
+                    onPressed: () => openPage(PartnerOffersScreen(
+                          api: widget.api,
+                          openCatalog: () => openCatalog(null),
+                        )),
+                    icon: const Icon(Icons.local_offer_outlined),
+                    label: const Text('Акции для партнёров')),
               OutlinedButton.icon(
                   onPressed: history,
                   icon: const Icon(Icons.receipt_long_outlined),

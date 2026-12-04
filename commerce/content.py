@@ -183,8 +183,6 @@ def publish(user, page_id, data, *, withdraw=False):
                 any(not isinstance(channel, str) or channel not in CHANNELS for channel in channels) or
                 len(set(channels)) != len(channels)):
             raise bad_input("channels")
-        if page.kind == ContentPage.Kind.B2B_OFFER and channels != ["web"]:
-            raise bad_input("channels")
         starts_at = schedule_value(data, "starts_at", now)
         ends_at = schedule_value(data, "ends_at")
         if ends_at and (ends_at <= starts_at or ends_at <= now):
@@ -247,8 +245,8 @@ def public_queryset(channel, language=None, *, indexable=False, include_targeted
     return queryset.order_by("page__slug", "page__language", "pk")
 
 
-def partner_offers():
-    return _active_publications("web").filter(
+def partner_offers(channel):
+    return _active_publications(channel).filter(
         page__kind=ContentPage.Kind.B2B_OFFER, audience_segment__isnull=True,
     ).order_by("-starts_at", "page__slug", "page__language", "pk")
 

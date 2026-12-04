@@ -678,6 +678,17 @@ def public_homepage(request, user, data):
     return result
 
 
+def serialize_partner_offer(row):
+    return content.public_view(row) | {"ends_at": timezone.localtime(row.ends_at).isoformat() if row.ends_at else None}
+
+
+@api("GET")
+def partner_offers(request, user, data):
+    if not content.can_view_partner_offers(user):
+        raise forbidden()
+    return listing(request, content.partner_offers("mobile"), serialize_partner_offer)
+
+
 @api("GET", public=True)
 def public_content(request, user, data):
     channel = content.query_code(request.GET, "channel", content.CHANNELS, "web")

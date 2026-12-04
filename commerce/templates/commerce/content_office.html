@@ -71,8 +71,8 @@
         <input type="hidden" name="version" value="{{ selected.version }}">
         <h2>Публикация</h2>
         {% if selected.kind == "b2b_offer" %}
-        <input type="hidden" name="channels" value="web">
-        <p>Веб-кабинет партнёра</p>
+        <label class="check"><input type="checkbox" name="channels" value="web"{% if offer_on_web %} checked{% endif %}> Веб-кабинет партнёра</label>
+        <label class="check"><input type="checkbox" name="channels" value="mobile"{% if offer_on_mobile %} checked{% endif %}> Приложение партнёра</label>
         {% else %}
         <label class="check"><input type="checkbox" name="channels" value="web"> Сайт</label>
         <label class="check"><input type="checkbox" name="channels" value="mobile"> Приложение</label>

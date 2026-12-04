@@ -220,7 +220,7 @@ def offers_page(request):
         memberships, site = partner_purchase_site(request)
     except Problem as error:
         return render(request, template, {"error": str(error)}, status=error.status)
-    offers = Paginator(content.partner_offers(), 12).get_page(request.GET.get("page"))
+    offers = Paginator(content.partner_offers("web"), 12).get_page(request.GET.get("page"))
     return render(request, template, {
         "site": site, "memberships": memberships, "offers": offers,
         "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),

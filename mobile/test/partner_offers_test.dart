@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:barkad_digital/partner_offers.dart';
 import 'package:barkad_digital/workspace.dart';
 
 import 'journeys_test.dart' show fakeApi, respond;
@@ -33,7 +34,8 @@ void main() {
         default:
           fail('Unexpected request ${request.url}');
       }
-    })..token = 'partner-test';
+    })
+      ..token = 'partner-test';
     addTearDown(api.close);
     await tester.pumpWidget(MaterialApp(
       home: Workspace(
@@ -65,5 +67,50 @@ void main() {
     expect(find.text('Оптовик · Юг'), findsOneWidget);
     expect(attempts, 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offers request protected artwork and navigate across pages',
+      (tester) async {
+    const imagePath = '/media/content/12345678-1234-1234-1234-123456789abc/';
+    final offsets = <String?>[];
+    var artworkRequests = 0;
+    final api = fakeApi((request) async {
+      expect(request.headers['authorization'], 'Bearer partner-test');
+      if (request.url.path == imagePath) {
+        expect(request.url.queryParameters['channel'], 'mobile');
+        artworkRequests++;
+        return http.Response('', 404);
+      }
+      expect(request.url.path, '/api/v1/partner/offers');
+      final offset = request.url.queryParameters['offset'];
+      offsets.add(offset);
+      return respond(offset == '0'
+          ? {
+              'items': [
+                {
+                  'title': 'Акция',
+                  'body': 'Условия акции',
+                  'image_url': imagePath,
+                  'image_alt': 'Обложка акции',
+                },
+              ],
+              'next_offset': 20,
+            }
+          : {'items': [], 'next_offset': null});
+    })
+      ..token = 'partner-test';
+    addTearDown(api.close);
+    await tester.pumpWidget(
+        MaterialApp(home: PartnerOffersScreen(api: api, openCatalog: () {})));
+    await tester.pumpAndSettle();
+    expect(find.text('Условия акции'), findsOneWidget);
+    expect(artworkRequests, 1);
+    await tester.tap(find.text('Следующая'));
+    await tester.pumpAndSettle();
+    expect(find.text('Активных акций пока нет.'), findsOneWidget);
+    await tester.tap(find.text('Предыдущая'));
+    await tester.pumpAndSettle();
+    expect(find.text('Условия акции'), findsOneWidget);
+    expect(offsets, ['0', '20', '0']);
   });
 }
