@@ -170,8 +170,6 @@ void main() {
     await open('Назад');
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pumpAndSettle();
     await open('Корзина (1)');
     expect(find.text('2'), findsOneWidget);
 

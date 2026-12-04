@@ -427,12 +427,80 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Финансы и документы'));
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Документы'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text('Выберите точку с доступом к документам.'), findsOneWidget);
+    expect(find.text('Накладная · ДЕМО-04'), findsNothing);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Тест · Разрешённая точка').last);
     await tester.pumpAndSettle();
     expect(
         find.text('Данные о задолженности ещё не получены.'), findsOneWidget);
     expect(find.text('Накладная · ДЕМО-04'), findsOneWidget);
     expect(find.text('Ошибка формирования'), findsOneWidget);
     expect(find.text('Закупки'), findsNothing);
+  });
+
+  testWidgets('partner tabs keep purchasing scope and open matching documents',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 790);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final reads = <String>[];
+    final api = fakeApi((request) async {
+      reads.add(request.url.path);
+      if (request.url.path == '/api/v1/orders') {
+        expect(request.url.queryParameters['site_id'], 'south');
+        return respond({'items': []});
+      }
+      expect(request.url.path, '/api/v1/partner/sites/south/finance');
+      return respond({'documents': []});
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Workspace(
+        api: api,
+        profile: const {
+          'role': 'partner',
+          'sites': [
+            {'id': 'north', 'name': 'Север', 'company': 'Тест'},
+            {'id': 'south', 'name': 'Юг', 'company': 'Тест'},
+          ],
+          'finance_sites': [
+            {'id': 'north', 'name': 'Север', 'company': 'Тест'},
+            {'id': 'south', 'name': 'Юг', 'company': 'Тест'},
+          ],
+        },
+        logout: () async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(reads, isEmpty);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Тест · Юг').last);
+    await tester.pumpAndSettle();
+
+    Future<void> openTab(String label, int index) async {
+      await tester.tap(find.widgetWithText(NavigationDestination, label));
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<NavigationBar>(find.byType(NavigationBar))
+              .selectedIndex,
+          index);
+    }
+
+    await openTab('Заказы', 3);
+    expect(find.text('Заказов пока нет.'), findsOneWidget);
+    await openTab('Документы', 4);
+    expect(find.text('Тест · Юг'), findsOneWidget);
+    expect(reads, ['/api/v1/orders', '/api/v1/partner/sites/south/finance']);
+    await openTab('Главная', 0);
+    expect(find.text('Тест · Юг'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
