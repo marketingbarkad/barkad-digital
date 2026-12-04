@@ -50,6 +50,8 @@ async function run() {
     await page.goto(new URL(repeatPath, base).href);
     await existingItem.waitFor();
     const repeatEndpoint = '**/api/v1/orders/' + id + '/repeat';
+    const preview = page.getByRole('dialog', { name: 'Позиции повторного заказа' });
+    const replace = preview.getByRole('button', { name: 'Заменить корзину этим заказом' });
     await page.route(repeatEndpoint, async (route) => {
       const response = await route.fetch();
       assert.ok(response.ok());
@@ -68,18 +70,45 @@ async function run() {
     };
     page.on('request', trackCartWrite);
     await page.locator('#confirm-order-repeat').click();
-    await status.filter({ hasText: 'В исходном заказе нет доступных позиций.' }).waitFor();
-    await page.locator('#repeat-items li').filter({ hasText: 'доступно меньше товара' }).waitFor();
-    assert.equal(cartWrites.length, 0, 'An unavailable reorder must not write to the shared cart');
+    await preview.waitFor({ timeout: 5000 });
+    await preview.getByText('В исходном заказе нет доступных позиций.').waitFor();
+    await preview.getByText(/доступно меньше товара/).waitFor();
+    assert.equal(await replace.isDisabled(), true);
+    await page.keyboard.press('Escape');
+    await preview.waitFor({ state: 'hidden' });
+    assert.equal(cartWrites.length, 0);
     await existingItem.waitFor();
-    page.off('request', trackCartWrite);
+    assert.equal(await page.locator('#confirm-order-repeat').evaluate((button) => button === document.activeElement), true);
+
     await page.unroute(repeatEndpoint);
+    await page.route(repeatEndpoint, async (route) => {
+      const response = await route.fetch();
+      assert.ok(response.ok());
+      const draft = await response.json();
+      const [item] = draft.items;
+      draft.items = [
+        { ...item, previous_unit_price_minor: 10000, unit_price_minor: 20000, changes: ['price_changed'] },
+        { ...item, sku: 'TEST-UNAVAILABLE', name: 'Недоступная позиция', available: 0, changes: ['insufficient_stock'] },
+      ];
+      await route.fulfill({ response, json: draft });
+    });
+    await page.locator('#confirm-order-repeat').click();
+    await preview.getByText(/100,00 сом → 200,00 сом/).waitFor();
+    await preview.getByText(/Недоступная позиция/).waitFor();
+    await preview.getByRole('button', { name: 'Отмена' }).click();
+    await preview.waitFor({ state: 'hidden' });
     await page.reload();
     await existingItem.waitFor();
-    await page.locator('#confirm-order-repeat').click();
+    await page.locator(`#partner-orders [data-repeat="${id}"]`).click();
+    await preview.waitFor();
+    await replace.click();
+    await preview.waitFor({ state: 'hidden' });
+    assert.equal(cartWrites.length, 0);
+    page.off('request', trackCartWrite);
     await status.filter({ hasText: /Корзина обновлена/ }).waitFor();
     await savedItem.waitFor();
     assert.equal(await existingItem.count(), 0);
+    assert.equal(await page.locator('#basket li').count(), 1);
     await page.reload();
     await savedItem.waitFor();
     assert.deepEqual(errors, []);
