@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:barkad_digital/workspace.dart';
@@ -57,6 +58,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    const orderId = '398bc5fb-ca73-4014-95c0-ed39348fc46e';
     var southReads = 0;
     final overview = {
       'since': '2026-11-05',
@@ -80,7 +82,7 @@ void main() {
             },
             'recent_orders': [
               {
-                'id': 'recent-south',
+                'id': orderId,
                 'status': 'accepted',
                 'total_minor': 27500,
                 'created_at': '2026-12-04T08:15:00Z'
@@ -90,9 +92,9 @@ void main() {
         case '/api/v1/orders':
           expect(request.url.queryParameters['site_id'], 'south');
           return respond({'items': []});
-        case '/api/v1/orders/recent-south':
+        case '/api/v1/orders/$orderId':
           return respond({
-            'id': 'recent-south',
+            'id': orderId,
             'address': 'Адрес на юге',
             'status': 'accepted',
             'total_minor': 27500,
@@ -105,17 +107,22 @@ void main() {
       ..token = 'partner-test';
     addTearDown(api.close);
     await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: child!,
+            ),
         home: Workspace(
-      api: api,
-      logout: () async {},
-      profile: const {
-        'role': 'partner',
-        'sites': [
-          {'id': 'north', 'company': 'Оптовик', 'name': 'Север'},
-          {'id': 'south', 'company': 'Оптовик', 'name': 'Юг'},
-        ],
-      },
-    )));
+          api: api,
+          logout: () async {},
+          profile: const {
+            'role': 'partner',
+            'sites': [
+              {'id': 'north', 'company': 'Оптовик', 'name': 'Север'},
+              {'id': 'south', 'company': 'Оптовик', 'name': 'Юг'},
+            ],
+          },
+        )));
     await tester.pumpAndSettle();
     expect(find.text('Обзор закупок'), findsOneWidget);
     expect(find.text('05.11.2026 – 04.12.2026'), findsOneWidget);
@@ -130,8 +137,12 @@ void main() {
     await tester.tap(find.text('Повторить'));
     await tester.pumpAndSettle();
     expect(find.text('275,00 сом'), findsOneWidget);
-    final order = find.text('№ recent-south');
+    final order = find.text('№ $orderId');
     await tester.ensureVisible(order);
+    final paragraph = tester.renderObject<RenderParagraph>(order);
+    expect(paragraph.didExceedMaxLines, isFalse,
+        reason: 'Partners must be able to read the complete order number.');
+    expect(order.hitTestable(), findsOneWidget);
     await tester.tap(order);
     await tester.pumpAndSettle();
     expect(find.text('Карточка заказа'), findsOneWidget);
