@@ -6,6 +6,51 @@ import 'package:barkad_digital/workspace.dart';
 import 'journeys_test.dart' show fakeApi, respond;
 
 void main() {
+  testWidgets('purchase figures precede compact shortcuts on a narrow phone',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = fakeApi((request) async {
+      expect(request.url.path, '/api/v1/partner/sites/north/overview');
+      return respond({
+        'since': '2026-11-05',
+        'until': '2026-12-04',
+        'metrics': {
+          'orders': 2,
+          'ordered_total_minor': 27500,
+          'in_progress': 1
+        },
+        'recent_orders': [],
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Workspace(
+        api: api,
+        logout: () async {},
+        profile: const {
+          'role': 'partner',
+          'sites': [
+            {'id': 'north', 'company': 'Оптовик', 'name': 'Север'}
+          ],
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final amount = find.text('275,00 сом');
+    expect(amount.hitTestable(), findsOneWidget);
+    final catalog = find.text('Открыть оптовый каталог');
+    final offers = find.text('Акции для партнёров');
+    await tester.ensureVisible(catalog);
+    expect(tester.getBottomLeft(amount).dy,
+        lessThan(tester.getTopLeft(catalog).dy));
+    expect(tester.getTopLeft(catalog).dy,
+        closeTo(tester.getTopLeft(offers).dy, 12));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('partner home reloads the selected outlet and opens its order',
       (tester) async {
     tester.view.physicalSize = const Size(320, 1100);
