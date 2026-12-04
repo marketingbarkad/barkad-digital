@@ -175,6 +175,12 @@ def cabinet(request):
     query, order_query = history.get("q", ""), history.get("order_q", "")
     product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
+    repeat_order_id = None
+    if requested_repeat := request.GET.get("repeat"):
+        try:
+            repeat_order_id = rows.filter(pk=identity(requested_repeat)).values_list("pk", flat=True).first()
+        except Problem:
+            pass
     rows = sales.search_orders(order_filters.apply(rows), order_query)
     orders_page = Paginator(rows, 30).get_page(history.get("orders_page"))
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
@@ -192,6 +198,7 @@ def cabinet(request):
         "site": site, "memberships": memberships, "products": product_feed["items"],
         "partner_nav": partner_navigation(request.user, site.pk),
         "orders": orders_page, "claims": claims_page, "q": query, "order_q": order_query,
+        "repeat_order_id": repeat_order_id,
         "prev_claim_query": prev_claim_query, "next_claim_query": next_claim_query,
         "prev_order_query": prev_order_query, "next_order_query": next_order_query,
         "order_filters": order_filters,

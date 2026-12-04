@@ -50,6 +50,10 @@
       <h2 id="basket-title" tabindex="-1">Корзина</h2>
       <p id="basket-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
       <ul id="basket"></ul>
+      {% if repeat_order_id %}
+      <p>Повторная закупка заменит текущие позиции корзины доступными товарами из заказа по актуальным ценам.</p>
+      <button type="button" id="confirm-order-repeat" data-repeat="{{ repeat_order_id }}">Заменить корзину этим заказом</button>
+      {% endif %}
       <form id="order-form" novalidate>
         <label for="partner-phone">Телефон для доставки</label>
         <input id="partner-phone" type="tel" autocomplete="tel" value="{{ site.company.phone }}" placeholder="+996…" required>
