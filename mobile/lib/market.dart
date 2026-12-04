@@ -499,7 +499,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       site = target;
       restoreVersion++;
       restoringCart = false;
-      if (buyer) tab = 2;
+      if (buyer || partner) tab = 2;
       cart.clear();
       products.clear();
       for (final row in jsonItems(draft).where(canRepeat)) {

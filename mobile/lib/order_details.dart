@@ -361,6 +361,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         builder: (context, snapshot) {
           final draft = snapshot.data;
           final items = draft == null ? <Json>[] : jsonItems(draft);
+          final hasAvailableItems = items.any(canRepeat);
           return AlertDialog(
             title: Text(context.tr('Позиции повторного заказа')),
             scrollable: true,
@@ -372,12 +373,20 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   const CircularProgressIndicator(),
                 if (snapshot.hasError)
                   Text(context.retailError(snapshot.error!)),
+                if (draft != null && !hasAvailableItems)
+                  Text(context.tr('В исходном заказе нет доступных позиций.')),
                 for (final row in items) ...[
                   Text('${row['name']} × ${row['quantity']}'),
                   if (row['unit_price_minor'] case final int price)
-                    Text(formatSom(price)),
+                    Text(switch (row['previous_unit_price_minor']) {
+                      final int previous when previous != price => context.tr(
+                          'Цена: {0} → {1}',
+                          [formatSom(previous), formatSom(price)]),
+                      _ => formatSom(price),
+                    }),
                   for (final change in (row['changes'] as List))
                     Text(context.tr(labels[change] ?? 'Статус обновляется')),
+                  if (!canRepeat(row)) Text(context.tr('Не попадёт в корзину')),
                 ],
               ],
             ),
@@ -386,7 +395,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   onPressed: () => Navigator.pop(context),
                   child: Text(context.tr('Назад'))),
               FilledButton(
-                onPressed: items.any(canRepeat)
+                onPressed: hasAvailableItems
                     ? () => Navigator.pop(context, draft)
                     : null,
                 child: Text(context.tr('Заменить корзину')),

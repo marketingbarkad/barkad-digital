@@ -129,8 +129,9 @@ class CatalogProductCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (photo != null) photo,
-            Text((product['category_label'] ?? product['category']) as String,
-                style: theme.textTheme.labelMedium),
+            if ((product['category_label'] ?? product['category'])
+                case final String category when category.isNotEmpty)
+              Text(category, style: theme.textTheme.labelMedium),
             if (onOpen == null)
               Text(product['name'] as String,
                   style: theme.textTheme.titleMedium)
