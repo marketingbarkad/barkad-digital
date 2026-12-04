@@ -756,6 +756,21 @@ def repeat_order(request, user, data, order_id):
 
 
 @api("GET")
+def partner_overview(request, user, data, site_id):
+    if user.is_staff or access.staff_role(user):
+        raise forbidden()
+    site = sales.scoped_site(user, site_id)
+    overview = sales.partner_purchase_overview(user, site)
+    return overview | {
+        "recent_orders": [
+            {"id": str(order.pk), "created_at": order.created_at.isoformat(),
+             "status": order.status, "total_minor": order.total_minor}
+            for order in overview["recent_orders"]
+        ],
+    }
+
+
+@api("GET")
 def partner_terms(request, user, data, site_id):
     if user.is_staff or access.staff_role(user):
         raise forbidden()

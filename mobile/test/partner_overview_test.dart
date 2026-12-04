@@ -42,6 +42,9 @@ void main() {
               },
             ],
           });
+        case '/api/v1/orders':
+          expect(request.url.queryParameters['site_id'], 'south');
+          return respond({'items': []});
         case '/api/v1/orders/recent-south':
           return respond({
             'id': 'recent-south',
@@ -81,12 +84,20 @@ void main() {
     expect(find.text('Не удалось загрузить обзор закупок.'), findsOneWidget);
     await tester.tap(find.text('Повторить'));
     await tester.pumpAndSettle();
+    expect(find.text('275,00 сом'), findsOneWidget);
     final order = find.text('№ recent-south');
     await tester.ensureVisible(order);
     await tester.tap(order);
     await tester.pumpAndSettle();
     expect(find.text('Карточка заказа'), findsOneWidget);
     expect(find.text('Адрес на юге'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final history = find.text('Вся история заказов');
+    await tester.ensureVisible(history);
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.text('Заказов пока нет.'), findsOneWidget);
     expect(southReads, 2);
     expect(tester.takeException(), isNull);
   });

@@ -18,6 +18,7 @@ import 'order_details.dart';
 import 'partner_claims.dart';
 import 'partner_finance.dart';
 import 'partner_offers.dart';
+import 'partner_overview.dart';
 import 'partner_terms.dart';
 import 'product_details.dart';
 import 'rewards.dart';
@@ -706,6 +707,23 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             ],
           ),
         ),
+        if (site case final String siteId) ...[
+          const SizedBox(height: 16),
+          PartnerOverview(
+            key: ValueKey(siteId),
+            api: widget.api,
+            siteId: siteId,
+            openOrder: (id) async {
+              final draft = await Navigator.of(context).push<Json>(
+                MaterialPageRoute(
+                    builder: (_) =>
+                        OrderDetailsScreen(api: widget.api, id: id)),
+              );
+              await applyRepeat(draft);
+            },
+            openOrders: () => setState(() => tab = 3),
+          ),
+        ],
       ],
     );
   }
@@ -1528,14 +1546,6 @@ class _OrderHistoryState extends State<OrderHistory> {
 
   @override
   Widget build(BuildContext context) {
-    const labels = {
-      'accepted': 'Принят',
-      'confirmed': 'Подтверждён',
-      'in_progress': 'В работе',
-      'fulfilled': 'Выполнен',
-      'exception': 'Исключение',
-      'cancelled': 'Отменён',
-    };
     final range = period;
     final dates = MaterialLocalizations.of(context);
     return Scaffold(
@@ -1571,7 +1581,7 @@ class _OrderHistoryState extends State<OrderHistory> {
                   items: [
                     const DropdownMenuItem(
                         value: '', child: Text('Все статусы')),
-                    for (final entry in labels.entries)
+                    for (final entry in orderStatusLabels.entries)
                       DropdownMenuItem(
                           value: entry.key, child: Text(entry.value)),
                   ],
@@ -1663,7 +1673,7 @@ class _OrderHistoryState extends State<OrderHistory> {
                             runSpacing: 4,
                             children: [
                               Text(
-                                  context.tr(labels[row['status']] ??
+                                  context.tr(orderStatusLabels[row['status']] ??
                                       'Статус обновляется'),
                                   style: theme.textTheme.titleSmall?.copyWith(
                                       color: theme.colorScheme.primary)),

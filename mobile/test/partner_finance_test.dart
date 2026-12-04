@@ -452,6 +452,14 @@ void main() {
     final reads = <String>[];
     final api = fakeApi((request) async {
       reads.add(request.url.path);
+      if (request.url.path.endsWith('/overview')) {
+        return respond({
+          'since': '2026-11-05',
+          'until': '2026-12-04',
+          'metrics': {'orders': 0, 'ordered_total_minor': 0, 'in_progress': 0},
+          'recent_orders': [],
+        });
+      }
       if (request.url.path == '/api/v1/orders') {
         expect(request.url.queryParameters['site_id'], 'south');
         return respond({'items': []});
@@ -478,7 +486,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(reads, isEmpty);
+    expect(reads, ['/api/v1/partner/sites/north/overview']);
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Тест · Юг').last);
@@ -498,7 +506,12 @@ void main() {
     expect(find.text('Заказов пока нет.'), findsOneWidget);
     await openTab('Документы', 4);
     expect(find.text('Тест · Юг'), findsOneWidget);
-    expect(reads, ['/api/v1/orders', '/api/v1/partner/sites/south/finance']);
+    expect(reads, [
+      '/api/v1/partner/sites/north/overview',
+      '/api/v1/partner/sites/south/overview',
+      '/api/v1/orders',
+      '/api/v1/partner/sites/south/finance',
+    ]);
     await openTab('Главная', 0);
     expect(find.text('Тест · Юг'), findsOneWidget);
     expect(tester.takeException(), isNull);

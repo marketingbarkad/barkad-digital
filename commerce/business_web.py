@@ -1,16 +1,14 @@
 import uuid
-from datetime import timedelta
 from urllib.parse import urlencode
 
 from django import forms
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, Q, Sum
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -181,17 +179,9 @@ def overview(request):
     except Problem as error:
         return render(request, template, {"error": str(error)}, status=error.status)
 
-    until = timezone.localdate()
-    since = until - timedelta(days=29)
-    rows = sales.visible_orders(request.user).filter(site=site, created_at__date__range=(since, until))
-    metrics = rows.aggregate(
-        orders=Count("pk"),
-        ordered_total_minor=Sum("total_minor", filter=~Q(status="cancelled"), default=0),
-        in_progress=Count("pk", filter=~Q(status__in=("fulfilled", "cancelled"))),
-    )
     return render(request, template, {
-        "site": site, "memberships": memberships, "since": since, "until": until, "metrics": metrics,
-        "recent_orders": rows.order_by("-created_at", "pk")[:5],
+        "site": site, "memberships": memberships,
+        **sales.partner_purchase_overview(request.user, site),
         "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),
     })
 

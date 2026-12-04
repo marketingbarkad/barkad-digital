@@ -1,12 +1,13 @@
 import hashlib
 import json
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Exists, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sales_companies, sites_for, staff_role
@@ -240,6 +241,19 @@ def visible_orders(user):
     if has_partner_access(user):
         return Order.objects.filter(site_id__in=sites_for(user).values("site_id"))
     return Order.objects.filter(user=user, site__isnull=True)
+
+
+def partner_purchase_overview(user, site):
+    until = timezone.localdate()
+    since = until - timedelta(days=29)
+    rows = visible_orders(user).filter(site=site, created_at__date__range=(since, until))
+    metrics = rows.aggregate(
+        orders=Count("pk"),
+        ordered_total_minor=Sum("total_minor", filter=~Q(status="cancelled"), default=0),
+        in_progress=Count("pk", filter=~Q(status__in=("fulfilled", "cancelled"))),
+    )
+    return {"since": since, "until": until, "metrics": metrics,
+            "recent_orders": rows.order_by("-created_at", "pk")[:5]}
 
 
 def search_orders(rows, query):

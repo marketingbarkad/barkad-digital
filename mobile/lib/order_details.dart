@@ -9,6 +9,15 @@ import 'order_support.dart';
 import 'partner_finance.dart';
 import 'retail_strings.dart';
 
+const orderStatusLabels = {
+  'accepted': 'Принят',
+  'confirmed': 'Подтверждён',
+  'in_progress': 'В работе',
+  'fulfilled': 'Выполнен',
+  'exception': 'Исключение',
+  'cancelled': 'Отменён',
+};
+
 String claimStatusLabel(Object? status) => switch (status) {
       'open' => 'Претензия зарегистрирована.',
       'reviewing' => 'Претензия рассматривается',
