@@ -373,3 +373,12 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 
 .delivery-summary .operations-panel { margin-block: 1rem; }
 .delivery-progress { display: block; inline-size: 5.5rem; max-inline-size: 100%; accent-color: var(--red); }
+
+.repeat-preview {
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1rem;
+  border: 1px solid #dbc6cc;
+  border-radius: .75rem;
+}
+.repeat-preview::backdrop { background: rgb(36 19 24 / 50%); }

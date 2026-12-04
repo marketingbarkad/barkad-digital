@@ -51,8 +51,7 @@
       <p id="basket-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
       <ul id="basket"></ul>
       {% if repeat_order_id %}
-      <p>Повторная закупка заменит текущие позиции корзины доступными товарами из заказа по актуальным ценам.</p>
-      <button type="button" id="confirm-order-repeat" data-repeat="{{ repeat_order_id }}">Заменить корзину этим заказом</button>
+      <button type="button" id="confirm-order-repeat" data-repeat="{{ repeat_order_id }}" aria-haspopup="dialog">Посмотреть позиции повторного заказа</button>
       {% endif %}
       <form id="order-form" novalidate>
         <label for="partner-phone">Телефон для доставки</label>
@@ -77,6 +76,15 @@
       </form>
       <p id="status" role="status" aria-live="polite"></p>
       <ul id="repeat-items" aria-label="Изменения в повторном заказе"></ul>
+      <dialog id="repeat-preview" class="repeat-preview" aria-labelledby="repeat-preview-title">
+        <h2 id="repeat-preview-title">Позиции повторного заказа</h2>
+        <ul></ul>
+        <p data-repeat-empty hidden>В исходном заказе нет доступных позиций.</p>
+        <form method="dialog" class="filters">
+          <button value="cancel" autofocus>Отмена</button>
+          <button value="replace">Заменить корзину этим заказом</button>
+        </form>
+      </dialog>
     </aside>
   </div>
   <section class="work-item" id="partner-orders" aria-labelledby="partner-orders-title">
@@ -99,7 +107,7 @@
         </div>
         <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
         <a href="{% url 'partner_order' row.pk %}?{{ order_context }}">{{ row.pk }}</a>
-        <button type="button" data-repeat="{{ row.pk }}">Заменить корзину этим заказом</button>
+        <button type="button" data-repeat="{{ row.pk }}" aria-haspopup="dialog">Повторить заказ</button>
       </li>
       {% empty %}<li>{% if order_filters.errors %}Исправьте условия поиска.{% elif order_q or order_filters.has_changed %}По заданным условиям заказов нет.{% else %}Заказов пока нет.{% endif %}</li>{% endfor %}
     </ul>

@@ -99,8 +99,10 @@ async function run() {
     await preview.waitFor({ state: 'hidden' });
     await page.reload();
     await existingItem.waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(`#partner-orders [data-repeat="${id}"]`).click();
     await preview.waitFor();
+    assert.ok(await preview.evaluate((dialog) => dialog.getBoundingClientRect().width < innerWidth));
     await replace.click();
     await preview.waitFor({ state: 'hidden' });
     assert.equal(cartWrites.length, 0);

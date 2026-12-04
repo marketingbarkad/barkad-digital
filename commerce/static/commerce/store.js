@@ -357,22 +357,28 @@ const changeLabels = {
   insufficient_stock: t('доступно меньше товара'),
 };
 
+function canRepeat(item) {
+  return item.unit_price_minor !== null && item.quantity <= item.available && item.quantity % item.multiple === 0;
+}
+
+function repeatChange(item, code) {
+  if (code === 'price_changed' && Number.isInteger(item.previous_unit_price_minor)) {
+    return t('цена') + ' ' + som(item.previous_unit_price_minor) + ' → ' + som(item.unit_price_minor);
+  }
+  return changeLabels[code] || code;
+}
+
 async function useRepeat(draft) {
   if ((site || null) !== draft.site_id) throw new Error(t('Выберите торговую точку исходного заказа.'));
   const repeated = new Map();
   changesList.replaceChildren();
   for (const item of draft.items) {
-    if (item.unit_price_minor !== null && item.quantity <= item.available && item.quantity % item.multiple === 0) {
+    if (canRepeat(item)) {
       repeated.set(item.sku, { name: item.name, quantity: item.quantity, step: item.multiple });
     }
     if (item.changes.length) {
       const row = document.createElement('li');
-      const labels = item.changes.map((code) => {
-        if (code === 'price_changed' && Number.isInteger(item.previous_unit_price_minor)) {
-          return t('цена') + ' ' + som(item.previous_unit_price_minor) + ' → ' + som(item.unit_price_minor);
-        }
-        return changeLabels[code] || code;
-      });
+      const labels = item.changes.map((code) => repeatChange(item, code));
       row.textContent = item.name + ' · ' + labels.join(', ');
       changesList.append(row);
     }
@@ -409,10 +415,41 @@ if (repeatDraft) {
   pollShared();
 }
 
-for (const button of document.querySelectorAll('[data-repeat]')) {
-  button.addEventListener('click', () => act(async () => {
-    if (!submission) await useRepeat(await request('/orders/' + button.dataset.repeat + '/repeat'));
-  }));
+const repeatPreview = document.querySelector('#repeat-preview');
+if (repeatPreview) {
+  const previewItems = repeatPreview.querySelector('ul');
+  const noRepeatItems = repeatPreview.querySelector('[data-repeat-empty]');
+  const replace = repeatPreview.querySelector('[value="replace"]');
+  let draft;
+
+  for (const button of document.querySelectorAll('[data-repeat]')) {
+    button.addEventListener('click', () => act(async () => {
+      if (submission) return;
+      draft = await request('/orders/' + button.dataset.repeat + '/repeat');
+      previewItems.replaceChildren();
+      for (const item of draft.items) {
+        const row = document.createElement('li');
+        const priceChanged = item.changes.includes('price_changed');
+        const details = [item.name + ' × ' + item.quantity];
+        if (item.unit_price_minor !== null && !priceChanged) details.push(som(item.unit_price_minor));
+        details.push(...item.changes.map((code) => repeatChange(item, code)));
+        if (!canRepeat(item)) details.push('Не попадёт в корзину');
+        row.textContent = details.join(' · ');
+        previewItems.append(row);
+      }
+      replace.disabled = !draft.items.some(canRepeat);
+      noRepeatItems.hidden = !replace.disabled;
+      repeatPreview.returnValue = '';
+      repeatPreview.showModal();
+    }));
+  }
+
+  repeatPreview.addEventListener('close', () => {
+    const confirmed = repeatPreview.returnValue === 'replace';
+    const selection = draft;
+    draft = null;
+    if (confirmed && selection) act(() => useRepeat(selection));
+  });
 }
 
 phoneForm?.addEventListener('submit', (event) => {
