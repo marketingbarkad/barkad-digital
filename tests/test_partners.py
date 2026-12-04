@@ -71,7 +71,7 @@ class PartnersTests(TestCase):
     def test_cabinet_uses_session_and_hides_other_tenant(self):
         self.assertEqual(self.client.get("/business/account/").status_code, 302)
         login = self.client.post("/business/sign-in/", {"username": "company-a", "password": "test-company-secret"})
-        self.assertRedirects(login, "/business/account/")
+        self.assertRedirects(login, "/business/account/overview/")
         page = self.client.get("/business/account/", {"site": self.site_a.pk})
         self.assertContains(page, "Оптовик А")
         self.assertContains(page, "Манты")

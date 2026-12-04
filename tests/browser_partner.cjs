@@ -14,7 +14,8 @@ async function run() {
     await page.getByLabel('Логин').fill('demo-partner');
     await page.getByLabel('Пароль').fill(password);
     await page.getByRole('button', { name: 'Войти' }).click();
-    await page.waitForURL('**/business/account/');
+    await page.waitForURL('**/business/account/overview/');
+    await page.getByRole('heading', { name: 'Обзор закупок' }).waitFor();
     await page.getByRole('navigation', { name: 'Разделы кабинета' }).getByRole('link', { name: 'Оптовый каталог' }).click();
     await page.getByText('Арт. TEST-MANTI', { exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

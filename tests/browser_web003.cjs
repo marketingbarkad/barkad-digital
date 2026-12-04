@@ -159,7 +159,10 @@ async function businessEntry(page, options) {
   await fits(page);
   await secret.fill(password);
   await secret.press('Enter');
-  await page.waitForURL('**/business/account/');
+  await page.waitForURL('**/business/account/overview/');
+  await page.getByRole('heading', { name: 'Обзор закупок' }).waitFor();
+  await fits(page);
+  await page.getByRole('navigation', { name: 'Разделы кабинета' }).getByRole('link', { name: 'Оптовый каталог' }).click();
   await page.getByRole('heading', { name: 'Оптовый каталог' }).waitFor();
   await fits(page);
 }
