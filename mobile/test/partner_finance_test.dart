@@ -118,6 +118,7 @@ void main() {
     await tester.tap(orderLink);
     await tester.pumpAndSettle();
     expect(find.text('Бишкек, склад 1'), findsOneWidget);
+    expect(find.text('Повторить заказ'), findsNothing);
     expect(requests,
         ['/api/v1/partner/sites/site-a/finance', '/api/v1/orders/order-a']);
     await tester.pageBack();
