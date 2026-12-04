@@ -139,6 +139,7 @@ void main() {
     expect(find.text('275,00 сом'), findsOneWidget);
     final order = find.text('№ $orderId');
     await tester.ensureVisible(order);
+    await tester.pumpAndSettle();
     final paragraph = tester.renderObject<RenderParagraph>(order);
     expect(paragraph.didExceedMaxLines, isFalse,
         reason: 'Partners must be able to read the complete order number.');

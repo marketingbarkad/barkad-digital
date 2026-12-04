@@ -132,8 +132,7 @@ class _PartnerOverviewState extends State<PartnerOverview> {
               for (final order in orders)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('№ ${order['id']}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title: Text('№ ${order['id']}'),
                   subtitle: Text(
                       '${orderEventTime(order['created_at'] as String)}\n'
                       '${orderStatusLabels[order['status']] ?? 'Статус обновляется'} · '
