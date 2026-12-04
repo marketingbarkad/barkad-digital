@@ -1,0 +1,121 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:barkad_digital/workspace.dart';
+
+import 'journeys_test.dart' show fakeApi, respond;
+
+void main() {
+  testWidgets(
+      'wholesale catalog pages scoped results and keeps controls on return',
+      (tester) async {
+    final requests = <Map<String, String>>[];
+    final api = fakeApi((request) async {
+      final params = request.url.queryParameters;
+      final secondPage = params['offset'] != null;
+      const item = {
+        'id': 'manty',
+        'sku': 'B2B-101',
+        'name': 'Манты',
+        'category': 'Заморозка',
+        'unit': 'уп.',
+        'unit_price_minor': 21000,
+        'multiple': 3,
+        'available': 9,
+      };
+      switch (request.url.path) {
+        case '/api/v1/partner/sites/north/overview':
+          return respond({
+            'since': '2026-11-05',
+            'until': '2026-12-04',
+            'metrics': {'orders': 0, 'ordered_total_minor': 0, 'in_progress': 0},
+            'recent_orders': [],
+          });
+        case '/api/v1/catalog/products/manty':
+          expect(params['site_id'], 'north');
+          return respond(item);
+        case '/api/v1/catalog/products':
+          requests.add(params);
+          return respond({
+            'items': [
+              if (secondPage) item else {...item, 'name': 'Пельмени'},
+            ],
+            'next_offset': secondPage ? null : int.parse(params['limit']!),
+          });
+        default:
+          throw StateError('Unexpected request: ${request.url}');
+      }
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Workspace(
+        api: api,
+        profile: const {
+          'role': 'partner',
+          'sites': [
+            {'id': 'north', 'company': 'Оптовик', 'name': 'Север'},
+            {'id': 'south', 'company': 'Оптовик', 'name': 'Юг'},
+          ],
+        },
+        logout: () async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Открыть оптовый каталог'));
+    await tester.pumpAndSettle();
+    final pageSize = requests.single['limit'];
+    expect(requests.single['site_id'], 'north');
+    expect(find.text('Пельмени'), findsOneWidget);
+
+    final next = find.text('Следующие товары');
+    final previous = find.text('Предыдущие товары');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(requests.last['offset'], pageSize);
+    expect(find.text('Манты'), findsOneWidget);
+    expect(next, findsNothing);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'В наличии'));
+    await tester.pumpAndSettle();
+    expect(requests.last['in_stock'], '1');
+    expect(requests.last['offset'], isNull);
+    await tester.tap(find.text('По умолчанию'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сначала дешевле').last);
+    await tester.pumpAndSettle();
+    expect(requests.last['sort'], 'price_asc');
+    expect(requests.last['site_id'], 'north');
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Манты'));
+    await tester.pumpAndSettle();
+    expect(find.text('Карточка товара'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Манты'), findsOneWidget);
+    expect(find.text('Сначала дешевле'), findsOneWidget);
+    expect(tester.widget<FilterChip>(find.byType(FilterChip)).selected, isTrue);
+    expect(requests.last['offset'], pageSize);
+    expect(requests.last['in_stock'], '1');
+    expect(requests.last['sort'], 'price_asc');
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(requests.last['offset'], isNull);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Оптовик · Север'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Оптовик · Юг').last);
+    await tester.pumpAndSettle();
+    expect(requests.last, containsPair('site_id', 'south'));
+    expect(requests.last['offset'], isNull);
+    expect(requests.last['in_stock'], '1');
+    expect(requests.last['sort'], 'price_asc');
+    expect(previous, findsNothing);
+    expect(find.text('Пельмени'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
