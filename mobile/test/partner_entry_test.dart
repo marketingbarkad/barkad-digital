@@ -17,22 +17,31 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final sites = <String>[];
+    final detailSites = <String>[];
     final api = fakeApi((request) async {
-      expect(request.url.path, '/api/v1/catalog/products');
       final site = request.url.queryParameters['site_id']!;
+      final product = {
+        'id': 'manty',
+        'sku': 'B2B-01',
+        'name': 'Манты',
+        'category': 'Заморозка',
+        'unit': 'уп.',
+        'unit_price_minor': site == 'north' ? 18000 : 21000,
+        'multiple': site == 'north' ? 2 : 3,
+        'available': 8,
+      };
+      if (request.url.path == '/api/v1/catalog/products/manty') {
+        detailSites.add(site);
+        return respond({
+          ...product,
+          'description': 'Для приготовления на пару.',
+          'characteristics': {'package': '450 г'},
+        });
+      }
+      expect(request.url.path, '/api/v1/catalog/products');
       sites.add(site);
       return respond({
-        'items': [
-          {
-            'sku': 'B2B-01',
-            'name': 'Манты',
-            'category': 'Заморозка',
-            'unit': 'уп.',
-            'unit_price_minor': site == 'north' ? 18000 : 21000,
-            'multiple': site == 'north' ? 2 : 3,
-            'available': 12,
-          }
-        ]
+        'items': [product]
       });
     });
     addTearDown(api.close);
@@ -63,12 +72,31 @@ void main() {
     expect(sites, ['north', 'south']);
     expect(find.text('210,00 сом / уп.'), findsOneWidget);
     expect(find.text('180,00 сом / уп.'), findsNothing);
-    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.tap(find.text('Манты'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Корзина (1)'));
+    expect(find.text('Карточка товара'), findsOneWidget);
+    expect(detailSites, ['south']);
+    expect(find.text('210,00 сом / уп.'), findsOneWidget);
+    expect(find.text('Количество: 3'), findsOneWidget);
+    final increase = find.byTooltip('Увеличить количество');
+    await tester.tap(increase);
+    await tester.pumpAndSettle();
+    expect(find.text('Количество: 6'), findsOneWidget);
+    expect(tester.widget<IconButton>(increase).onPressed, isNull);
+    await tester.tap(find.widgetWithText(FilledButton, 'Добавить в корзину'));
+    await tester.pumpAndSettle();
+    expect(find.text('В корзине: 6'), findsOneWidget);
+    expect(find.text('450 г'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Добавить в корзину'))
+            .onPressed,
+        isNull);
+    await tester.tap(find.text('Перейти в корзину'));
     await tester.pumpAndSettle();
     expect(find.text('Манты'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
+    expect(find.text('6'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

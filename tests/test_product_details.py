@@ -4,7 +4,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from commerce.access import new_session
-from commerce.models import Product
+from commerce.models import Company, Membership, Product, Site, SitePrice
 
 
 class ProductDetailsTests(TestCase):
@@ -100,3 +100,41 @@ class ProductDetailsTests(TestCase):
                                      content_type="application/json", **auth).json()["code"], "out_of_stock")
         self.assertEqual(mobile.get("/api/v1/cart", **auth).json()["lines"],
                          [{"sku": self.product.sku, "name": "Манты", "quantity": 2}])
+
+    def test_wholesale_card_uses_only_prices_and_related_products_of_selected_site(self):
+        self.publish("source", package="450 г")
+        user = get_user_model().objects.create_user("wholesale-card")
+        company = Company.objects.create(name="Оптовый покупатель")
+        north = Site.objects.create(company=company, name="Север")
+        south = Site.objects.create(company=company, name="Юг")
+        foreign = Site.objects.create(company=company, name="Чужая точка")
+        for site in (north, south):
+            Membership.objects.create(site=site, user=user)
+        SitePrice.objects.create(site=north, product=self.product, amount_minor=18000, multiple=2)
+        SitePrice.objects.create(site=south, product=self.product, amount_minor=21000, multiple=3)
+        related = Product.objects.create(
+            external_id="details-related-wholesale", sku="DETAIL-2", name="Пельмени",
+            category=self.product.category, unit="уп.", retail_price_minor=50000, available=12,
+        )
+        SitePrice.objects.create(site=north, product=related, amount_minor=25000, multiple=4)
+        headers = {"Authorization": f"Bearer {new_session(user)['token']}"}
+        client = Client()
+
+        def read(site, path=self.api_card):
+            return client.get(path, {"site_id": site.pk}, headers=headers)
+
+        self.assertEqual(client.get(self.api_card, {"site_id": north.pk}).status_code, 401)
+        self.assertEqual(read(foreign).status_code, 404)
+        north_card = read(north)
+        self.assertEqual(north_card.status_code, 200)
+        self.assertIn("no-store", north_card["Cache-Control"])
+        card = north_card.json()
+        self.assertEqual((card["unit_price_minor"], card["multiple"], card["available"]), (18000, 2, 2))
+        self.assertEqual(card["characteristics"]["package"], "450 г")
+        self.assertEqual([(item["id"], item["unit_price_minor"], item["multiple"])
+                          for item in card["related_products"]], [(str(related.pk), 25000, 4)])
+        south_card = read(south).json()
+        self.assertEqual((south_card["unit_price_minor"], south_card["multiple"]), (21000, 3))
+        self.assertEqual(south_card["related_products"], [])
+        self.assertEqual(read(south, f"/api/v1/catalog/products/{related.pk}").status_code, 404)
+        self.assertEqual(client.get(self.api_card).json()["unit_price_minor"], 32900)
