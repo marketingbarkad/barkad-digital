@@ -72,6 +72,122 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('partner reviews current prices and opens the confirmed cart',
+      (tester) async {
+    const product = {
+      'sku': 'B2B-01',
+      'name': 'Манты',
+      'unit': 'уп.',
+      'unit_price_minor': 18000,
+      'multiple': 2,
+      'available': 12,
+    };
+    const order = {
+      'id': 'reorder-b2b',
+      'site_id': 'north',
+      'status': 'fulfilled',
+      'total_minor': 56000,
+      'address': 'Бишкек',
+      'lines': [
+        {'name': 'Манты', 'quantity': 4},
+      ],
+    };
+    var available = false;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/catalog/products':
+          return respond({
+            'items': [
+              {...product, 'category': 'Заморозка'}
+            ]
+          });
+        case '/api/v1/orders':
+          expect(request.url.queryParameters['site_id'], 'north');
+          return respond({
+            'items': [order]
+          });
+        case '/api/v1/orders/reorder-b2b':
+          return respond(order);
+        case '/api/v1/orders/reorder-b2b/repeat':
+          return respond({
+            'site_id': 'north',
+            'items': [
+              {
+                ...product,
+                'quantity': 4,
+                'previous_unit_price_minor': 14000,
+                'available': available ? 12 : 0,
+                'changes': [
+                  'price_changed',
+                  if (!available) 'insufficient_stock'
+                ],
+              },
+              {
+                'sku': 'OLD',
+                'name': 'Пельмени',
+                'quantity': 2,
+                'multiple': 1,
+                'available': 0,
+                'unit_price_minor': null,
+                'changes': ['product_unavailable'],
+              },
+            ],
+          });
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Workspace(
+        api: api,
+        profile: const {
+          'role': 'partner',
+          'sites': [
+            {'id': 'north', 'company': 'Оптовик', 'name': 'Север'}
+          ],
+        },
+        logout: () async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    Future<void> open(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await open('Открыть оптовый каталог');
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
+    await open('Главная');
+    await open('Заказы');
+    await open('reorder-b2b');
+    await open('Повторить заказ');
+    final replace = find.widgetWithText(FilledButton, 'Заменить корзину');
+    expect(tester.widget<FilledButton>(replace).onPressed, isNull);
+    expect(
+        find.text('В исходном заказе нет доступных позиций.'), findsOneWidget);
+    expect(find.text('Не попадёт в корзину'), findsNWidgets(2));
+    await open('Назад');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await open('Корзина (1)');
+    expect(find.text('2'), findsOneWidget);
+
+    available = true;
+    await open('Главная');
+    await open('Заказы');
+    await open('reorder-b2b');
+    await open('Повторить заказ');
+    expect(find.text('Цена: 140,00 сом → 180,00 сом'), findsOneWidget);
+    expect(find.text('Не попадёт в корзину'), findsOneWidget);
+    await open('Заменить корзину');
+    expect(find.text('Ваш оптовый заказ'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+    expect(find.text('Пельмени'), findsNothing);
+  });
+
   testWidgets(
       'partner sees delivery and payment separately after refreshing an order',
       (tester) async {
