@@ -348,6 +348,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     }
   }
 
+  int get catalogPageSize => buyer ? 30 : 100;
+
   Future<Json> load() => widget.api.get('/catalog/products', query: {
         if (buyer) 'language': homeLanguage,
         if (buyer) 'channel': 'mobile',
@@ -355,10 +357,10 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         if (query != null) 'q': query!,
         if (category != null) 'category': category!,
         if (buyer && catalogSection.isNotEmpty) 'section': catalogSection,
-        if (buyer && catalogSort.isNotEmpty) 'sort': catalogSort,
-        if (buyer && catalogInStock) 'in_stock': '1',
+        if ((buyer || partner) && catalogSort.isNotEmpty) 'sort': catalogSort,
+        if ((buyer || partner) && catalogInStock) 'in_stock': '1',
         if (catalogOffset > 0) 'offset': '$catalogOffset',
-        'limit': buyer ? '30' : '100',
+        'limit': '$catalogPageSize',
       });
 
   Future<bool> change(Json product, int delta,
@@ -939,6 +941,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                 ],
               ),
               if (buyer) catalogFilters(),
+              if (partner) wholesaleCatalogFilters(),
             ],
           ),
         ),
@@ -960,6 +963,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   : ListView.builder(
                       key: PageStorageKey((
                         'catalog',
+                        site,
                         category,
                         query,
                         catalogSection,
@@ -972,7 +976,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                       itemBuilder: (context, index) =>
                           productCard(items[index]),
                     );
-              if (!buyer ||
+              if (!(buyer || partner) ||
                   catalogOffset == 0 && (next == null || next > 50000)) {
                 return productsList;
               }
@@ -982,7 +986,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   children: [
                     if (catalogOffset > 0)
                       TextButton(
-                        onPressed: () => changeCatalogPage(catalogOffset - 30),
+                        onPressed: () =>
+                            changeCatalogPage(catalogOffset - catalogPageSize),
                         child: Text(context.tr('Предыдущие товары')),
                       ),
                     if (next != null && next <= 50000)
@@ -1037,6 +1042,48 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     );
   }
 
+  static const catalogPriceSorts = {
+    '': 'По умолчанию',
+    'price_asc': 'Сначала дешевле',
+    'price_desc': 'Сначала дороже',
+  };
+
+  Widget catalogAvailabilityFilter() => FilterChip(
+        label: Text(context.tr('В наличии')),
+        selected: catalogInStock,
+        onSelected: (value) => updateCatalog(() => catalogInStock = value),
+      );
+
+  Widget wholesaleCatalogFilters() => Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            catalogAvailabilityFilter(),
+            PopupMenuButton<String>(
+              tooltip: context.tr('Сортировка'),
+              initialValue: catalogSort,
+              onSelected: (value) => updateCatalog(() => catalogSort = value),
+              itemBuilder: (context) => [
+                for (final sort in catalogPriceSorts.entries)
+                  PopupMenuItem(
+                      value: sort.key, child: Text(context.tr(sort.value))),
+              ],
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.sort, size: 18),
+                  const SizedBox(width: 6),
+                  Text(context.tr(catalogPriceSorts[catalogSort]!)),
+                ]),
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget catalogFilters() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1054,12 +1101,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   onSelected: (_) =>
                       updateCatalog(() => catalogSection = section.key),
                 ),
-              FilterChip(
-                label: Text(context.tr('В наличии')),
-                selected: catalogInStock,
-                onSelected: (value) =>
-                    updateCatalog(() => catalogInStock = value),
-              ),
+              catalogAvailabilityFilter(),
             ],
           ),
           Row(
@@ -1074,9 +1116,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                       updateCatalog(() => catalogSort = value ?? ''),
                   items: [
                     for (final sort in const {
-                      '': 'По умолчанию',
-                      'price_asc': 'Сначала дешевле',
-                      'price_desc': 'Сначала дороже',
+                      ...catalogPriceSorts,
                       'popular': 'По популярности'
                     }.entries)
                       DropdownMenuItem(

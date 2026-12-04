@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Order, OrderLine, Product
+from commerce.models import Audit, Company, Membership, Order, OrderLine, Product, Site, SitePrice
 
 
 class CatalogBrowseTests(TestCase):
@@ -83,6 +83,31 @@ class CatalogBrowseTests(TestCase):
                 expected = ["MNT-B", "MNT-A", "MNT-C"] if sort == "price_desc" else ["MNT-A", "MNT-B", "MNT-C"]
                 self.assertEqual([row["sku"] for row in self.items(**(filters | {"sort": sort}))["items"]], expected)
         self.assertEqual(self.client.get(self.endpoint, {"sort": "unknown"}).status_code, 400)
+
+    def test_wholesale_stock_and_price_sort_before_paging_for_selected_site(self):
+        company = Company.objects.create(name="Оптовик")
+        north = Site.objects.create(company=company, name="Север")
+        south = Site.objects.create(company=company, name="Юг")
+        partner = get_user_model().objects.create_user("wholesale-browse")
+        self.client.force_login(partner)
+        for site in (north, south):
+            Membership.objects.create(site=site, user=partner)
+        for site, first_price, second_price in ((north, 27000, 17000), (south, 16000, 24000)):
+            SitePrice.objects.create(site=site, product=self.a, amount_minor=first_price)
+            SitePrice.objects.create(site=site, product=self.b, amount_minor=second_price)
+            SitePrice.objects.create(site=site, product=self.held, amount_minor=1000)
+
+        filters = {"in_stock": 1, "sort": "price_asc", "limit": 1}
+        first = self.items(site_id=north.pk, **filters)
+        self.assertEqual(first["next_offset"], 1)
+        self.assertEqual([row["sku"] for row in first["items"]], [self.b.sku])
+        self.assertEqual(first["items"][0]["unit_price_minor"], 17000)
+        second = self.items(site_id=north.pk, offset=first["next_offset"], **filters)
+        self.assertEqual([row["sku"] for row in second["items"]], [self.a.sku])
+        self.assertIsNone(second["next_offset"])
+        other_site = self.items(site_id=south.pk, **filters)
+        self.assertEqual([row["sku"] for row in other_site["items"]], [self.a.sku])
+        self.assertEqual(other_site["items"][0]["unit_price_minor"], 16000)
 
     def test_sections_use_scheduled_catalog_collections_and_respect_channel(self):
         self.collection("new", ["MNT-A", "MNT-X"])

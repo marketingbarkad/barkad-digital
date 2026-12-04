@@ -10,6 +10,10 @@ void main() {
   testWidgets(
       'wholesale catalog pages scoped results and keeps controls on return',
       (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final requests = <Map<String, String>>[];
     final api = fakeApi((request) async {
       final params = request.url.queryParameters;
@@ -29,7 +33,11 @@ void main() {
           return respond({
             'since': '2026-11-05',
             'until': '2026-12-04',
-            'metrics': {'orders': 0, 'ordered_total_minor': 0, 'in_progress': 0},
+            'metrics': {
+              'orders': 0,
+              'ordered_total_minor': 0,
+              'in_progress': 0
+            },
             'recent_orders': [],
           });
         case '/api/v1/catalog/products/manty':
@@ -62,7 +70,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Открыть оптовый каталог'));
+    await tester.tap(find.text('Каталог'));
     await tester.pumpAndSettle();
     final pageSize = requests.single['limit'];
     expect(requests.single['site_id'], 'north');
