@@ -162,6 +162,25 @@ class PartnersTests(TestCase):
         self.assertEqual(repeated["items"][0]["unit_price_minor"], 18000)
         self.assertEqual(repeated["items"][0]["changes"], ["price_changed"])
 
+    def test_order_detail_opens_a_repeat_confirmation_in_its_site_cart(self):
+        self.client.force_login(self.client_a)
+        Membership.objects.create(user=self.client_a, site=self.site_b)
+        foreign_order = Order.objects.create(user=self.client_b, site=self.site_b, total_minor=10000,
+                                             idempotency_key="other-site-repeat")
+        detail = self.client.get(f"/business/account/orders/{self.order.pk}/")
+        query = f"site={self.site_a.pk}&repeat={self.order.pk}"
+        self.assertContains(detail, f'/business/account/?{query.replace("&", "&amp;")}#basket-title')
+        self.assertContains(detail, "Повторить заказ")
+
+        cart = self.client.get("/business/account/", {"site": self.site_a.pk, "repeat": self.order.pk,
+                                                     "order_q": "no matches"})
+        self.assertContains(cart, f'id="confirm-order-repeat" data-repeat="{self.order.pk}"')
+        self.assertContains(cart, "Заменить корзину этим заказом")
+        self.assertNotContains(cart, 'id="repeat-draft"')
+        for rejected_id in (foreign_order.pk, "invalid"):
+            result = self.client.get("/business/account/", {"site": self.site_a.pk, "repeat": rejected_id})
+            self.assertNotContains(result, 'id="confirm-order-repeat"')
+
     def test_order_history_combines_search_status_and_inclusive_local_dates(self):
         self.client.force_login(self.client_a)
         matching_day = datetime(2026, 6, 1, 18, tzinfo=utc_timezone.utc)

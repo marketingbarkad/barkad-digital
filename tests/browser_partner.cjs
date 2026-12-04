@@ -40,6 +40,21 @@ async function run() {
     await page.getByLabel('Причина отмены').fill('Учебный запрос');
     await page.getByRole('button', { name: 'Запросить отмену' }).click();
     await page.getByText('Запрос на отмену · На рассмотрении').waitFor();
+    const repeatPath = await page.getByRole('link', { name: 'Повторить заказ' }).getAttribute('href');
+    await page.getByRole('link', { name: 'Вернуться в кабинет' }).click();
+    await page.getByRole('button', { name: 'В корзину' }).first().click();
+    await savedItem.waitFor();
+    await page.getByRole('button', { name: 'В корзину' }).first().click();
+    const existingItem = page.locator('#basket li').filter({ hasText: name + ' × ' + (2 * Number(step)) });
+    await existingItem.waitFor();
+    await page.goto(new URL(repeatPath, base).href);
+    await existingItem.waitFor();
+    await page.locator('#confirm-order-repeat').click();
+    await status.filter({ hasText: /Корзина обновлена/ }).waitFor();
+    await savedItem.waitFor();
+    assert.equal(await existingItem.count(), 0);
+    await page.reload();
+    await savedItem.waitFor();
     assert.deepEqual(errors, []);
     console.log('PASS: B2B session, wholesale quote, checkout and cancellation request');
   } finally {
