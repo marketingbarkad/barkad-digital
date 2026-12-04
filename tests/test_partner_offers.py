@@ -1,0 +1,128 @@
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase
+from PIL import Image
+
+from commerce.models import Company, ContentPage, Membership, Site, StaffProfile
+
+
+OFFICE = "/office/content/"
+OFFERS = "/business/account/offers/"
+
+
+class PartnerOfferTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.publisher = users.objects.create_superuser("offer-publisher")
+        cls.editor = users.objects.create_user("offer-editor")
+        cls.editor.user_permissions.add(Permission.objects.get(codename="change_contentpage"))
+        cls.buyer = users.objects.create_user("offer-buyer")
+        cls.consumer = users.objects.create_user("offer-consumer")
+        cls.staff = users.objects.create_user("offer-staff")
+        StaffProfile.objects.create(user=cls.staff, role="manager")
+        company = Company.objects.create(name="Оптовый партнёр")
+        cls.site = Site.objects.create(company=company, name="Торговая точка")
+        Membership.objects.create(user=cls.buyer, site=cls.site)
+        Membership.objects.create(user=cls.staff, site=cls.site)
+        cls.foreign_site = Site.objects.create(company=Company.objects.create(name="Другой партнёр"), name="Чужая точка")
+
+    def buyer_client(self):
+        client = Client()
+        client.force_login(self.buyer)
+        return client
+
+    def draft(self, **fields):
+        self.client.force_login(self.editor)
+        response = self.client.post(OFFICE, {
+            "action": "draft", "kind": "b2b_offer", "language": "ru", "slug": "wholesale-offer",
+            "title": "Предложение для магазинов", "body": "Партия от 50 кг. <Условия>", "indexable": "on",
+        } | fields)
+        self.assertEqual(response.status_code, 302)
+        return ContentPage.objects.get(slug="wholesale-offer")
+
+    def publish(self, offer, **fields):
+        return self.client.post(OFFICE, {
+            "action": "publish", "id": offer.pk, "version": offer.version, "channels": "web",
+        } | fields)
+
+    def test_back_office_publishes_a_snapshot_for_partners(self):
+        offer = self.draft()
+        buyer = self.buyer_client()
+        self.assertContains(buyer.get(OFFERS), "Активных акций пока нет.")
+        self.assertFalse(offer.indexable)
+        self.assertEqual(self.publish(offer).status_code, 403)
+        self.client.force_login(self.publisher)
+        self.assertContains(self.client.get(OFFICE, {"page": offer.pk}), "Веб-кабинет партнёра")
+        self.assertEqual(self.publish(offer, channels=["web", "mobile"]).status_code, 400)
+        self.assertEqual(self.publish(offer).status_code, 302)
+        offer.refresh_from_db()
+        self.draft(id=offer.pk, version=offer.version, title="Следующая редакция")
+        page = buyer.get(OFFERS, {"site": self.site.pk})
+        self.assertContains(page, "Предложение для магазинов")
+        self.assertContains(page, "&lt;Условия&gt;")
+        self.assertNotContains(page, "Следующая редакция")
+        self.assertContains(page, '<meta name="robots" content="noindex">')
+        self.assertContains(page, f'/business/account/?site={self.site.pk}#partner-catalog')
+        self.assertIn("no-store", page["Cache-Control"])
+
+    def test_partner_navigation_checks_role_and_selected_point(self):
+        self.assertEqual(self.client.get(OFFERS).status_code, 302)
+        for user in (self.consumer, self.staff):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(OFFERS).status_code, 403)
+        buyer = self.buyer_client()
+        self.assertContains(buyer.get("/business/account/overview/", {"site": self.site.pk}),
+                            f'href="{OFFERS}?site={self.site.pk}"')
+        self.assertContains(buyer.get(OFFERS), f'href="{OFFERS}?site={self.site.pk}" aria-current="page"')
+        self.assertEqual(buyer.get(OFFERS, {"site": self.foreign_site.pk}).status_code, 404)
+
+    def test_schedule_and_image_follow_partner_visibility(self):
+        self.client.force_login(self.publisher)
+        buffer = BytesIO()
+        Image.new("RGB", (8, 8), "red").save(buffer, format="PNG")
+        image = self.client.post("/api/v1/content/assets", {
+            "file": SimpleUploadedFile("offer.png", buffer.getvalue(), content_type="image/png"),
+            "alt": "Обложка оптовой акции",
+        }).json()
+        offer = self.draft(image_id=image["id"])
+        self.client.force_login(self.publisher)
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        starts = now + timedelta(days=1)
+        ends = starts + timedelta(days=1)
+        buyer = self.buyer_client()
+        guest = Client()
+        with patch("commerce.content.timezone.now", return_value=now):
+            self.assertEqual(self.publish(offer, starts_at=starts.isoformat(), ends_at=ends.isoformat()).status_code, 302)
+            self.assertContains(buyer.get(OFFERS), "Активных акций пока нет.")
+            self.assertEqual(buyer.get(image["url"]).status_code, 404)
+        with patch("commerce.content.timezone.now", return_value=starts):
+            self.assertContains(buyer.get(OFFERS), "Обложка оптовой акции")
+            asset = buyer.get(image["url"])
+            self.assertEqual(asset.status_code, 200)
+            self.assertIn("no-store", asset["Cache-Control"])
+            retail = Client()
+            retail.force_login(self.consumer)
+            for client in (guest, retail, buyer):
+                self.assertEqual(client.get("/pages/ru/wholesale-offer/").status_code, 404)
+                for channel in ("web", "mobile"):
+                    public = client.get("/api/v1/content/public", {"kind": "b2b_offer", "channel": channel})
+                    self.assertEqual(public.json()["items"], [])
+            self.assertNotContains(guest.get("/sitemap.xml"), "wholesale-offer")
+            for client in (guest, retail, self.client):
+                self.assertEqual(client.get(image["url"]).status_code, 404)
+        with patch("commerce.content.timezone.now", return_value=ends):
+            self.assertContains(buyer.get(OFFERS), "Активных акций пока нет.")
+            self.assertEqual(buyer.get(image["url"]).status_code, 404)
+        with patch("commerce.content.timezone.now", return_value=starts + timedelta(hours=1)):
+            offer.refresh_from_db()
+            response = self.client.post(OFFICE, {"action": "withdraw", "id": offer.pk, "version": offer.version,
+                                                 "reason": "Партия закончилась"})
+            self.assertEqual(response.status_code, 302)
+            self.assertContains(buyer.get(OFFERS), "Активных акций пока нет.")
+            self.assertEqual(buyer.get(image["url"]).status_code, 404)
