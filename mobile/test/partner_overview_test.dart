@@ -1,0 +1,93 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:barkad_digital/workspace.dart';
+import 'journeys_test.dart' show fakeApi, respond;
+
+void main() {
+  testWidgets('partner home reloads the selected outlet and opens its order',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var southReads = 0;
+    final overview = {
+      'since': '2026-11-05',
+      'until': '2026-12-04',
+      'metrics': {'orders': 0, 'ordered_total_minor': 0, 'in_progress': 0},
+      'recent_orders': [],
+    };
+    final api = fakeApi((request) async {
+      expect(request.headers['authorization'], 'Bearer partner-test');
+      switch (request.url.path) {
+        case '/api/v1/partner/sites/north/overview':
+          return respond(overview);
+        case '/api/v1/partner/sites/south/overview':
+          if (++southReads == 1) return respond({}, 503);
+          return respond({
+            ...overview,
+            'metrics': {
+              'orders': 1,
+              'ordered_total_minor': 27500,
+              'in_progress': 1
+            },
+            'recent_orders': [
+              {
+                'id': 'recent-south',
+                'status': 'accepted',
+                'total_minor': 27500,
+                'created_at': '2026-12-04T08:15:00Z'
+              },
+            ],
+          });
+        case '/api/v1/orders/recent-south':
+          return respond({
+            'id': 'recent-south',
+            'address': 'Адрес на юге',
+            'status': 'accepted',
+            'total_minor': 27500,
+            'lines': []
+          });
+        default:
+          fail('Unexpected path ${request.url.path}');
+      }
+    })
+      ..token = 'partner-test';
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+        home: Workspace(
+      api: api,
+      logout: () async {},
+      profile: const {
+        'role': 'partner',
+        'sites': [
+          {'id': 'north', 'company': 'Оптовик', 'name': 'Север'},
+          {'id': 'south', 'company': 'Оптовик', 'name': 'Юг'},
+        ],
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Обзор закупок'), findsOneWidget);
+    expect(find.text('05.11.2026 – 04.12.2026'), findsOneWidget);
+    expect(find.text('За этот период заказов нет.'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Оптовик · Юг').last);
+    await tester.pumpAndSettle();
+    expect(find.text('За этот период заказов нет.'), findsNothing);
+    expect(find.text('Не удалось загрузить обзор закупок.'), findsOneWidget);
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    final order = find.text('№ recent-south');
+    await tester.ensureVisible(order);
+    await tester.tap(order);
+    await tester.pumpAndSettle();
+    expect(find.text('Карточка заказа'), findsOneWidget);
+    expect(find.text('Адрес на юге'), findsOneWidget);
+    expect(southReads, 2);
+    expect(tester.takeException(), isNull);
+  });
+}
