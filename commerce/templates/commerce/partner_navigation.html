@@ -11,5 +11,6 @@
   {% if partner_nav.cabinet %}
     <a href="{% if request.resolver_match.url_name != 'partner_cabinet' %}{{ partner_nav.cabinet }}{% endif %}#partner-claims">Претензии</a>
     <a href="{% if request.resolver_match.url_name != 'partner_cabinet' %}{{ partner_nav.cabinet }}{% endif %}#partner-notifications">Уведомления</a>
+    {% if partner_nav.terms %}<a href="{{ partner_nav.terms }}"{% if request.resolver_match.url_name == 'partner_terms' %} aria-current="page"{% endif %}>Условия сотрудничества</a>{% endif %}
   {% endif %}
 </nav>

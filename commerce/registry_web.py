@@ -463,6 +463,13 @@ def clients(request):
             if data.get("action") == "note":
                 crm.note(request.user, cid, data)
                 return redirect(f"{url}?{urlencode(filters | {'company': str(cid)})}")
+            if data.get("action") == "save_terms":
+                try:
+                    data["version"] = int(data.get("version", ""))
+                except ValueError:
+                    raise bad_input("version") from None
+                crm.save_terms(request.user, cid, data)
+                return redirect(f"{url}?{urlencode(filters | {'company': str(cid)})}#company-terms")
             if data.get("action") != "transfer":
                 raise bad_input("action")
             try:

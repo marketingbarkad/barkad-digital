@@ -3,7 +3,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 
 from .access import sales_companies, staff_role
-from .contracts import Problem, check_version, missing, natural, text_field
+from .contracts import Problem, bad_input, check_version, missing, natural, text_field
 from .fulfillment import require_role
 from .models import Site
 
@@ -30,6 +30,7 @@ def company_detail(actor, company_id):
     sites = Site.objects.filter(company=row).annotate(members=Count("membership", filter=Q(membership__active=True)))
     return company_view(row) | {
         "legal_address": row.legal_address, "phone": row.phone, "email": row.email, "contact_name": row.contact_name,
+        "cooperation_terms": row.cooperation_terms, "return_terms": row.return_terms,
         "sites": [{"id": str(site.pk), "name": site.name, "address": site.address, "active": site.active,
                    "members": site.members} for site in sites.order_by("name", "pk")[:100]],
         "notes": [note_view(item) for item in row.notes.select_related("author").order_by("-created_at", "-pk")[:60]],
@@ -49,6 +50,22 @@ def note(actor, company_id, data):
         raise missing()
     message = text_field(data, "text", 1000)
     return note_view(row.notes.create(author=actor, text=message)), 201
+
+
+@transaction.atomic
+def save_terms(actor, company_id, data):
+    require_role(actor, "manager")
+    row = companies(actor).select_for_update().filter(pk=company_id).first()
+    if row is None:
+        raise missing()
+    check_version(row, data)
+    fields = ("cooperation_terms", "return_terms")
+    for field in fields:
+        if field not in data:
+            raise bad_input(field)
+        setattr(row, field, text_field(data, field, 4000, required=False))
+    row.version += 1
+    row.save(update_fields=(*fields, "version"))
 
 
 @transaction.atomic

@@ -215,6 +215,7 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-store-layout { gap: clamp(1rem, 2.8vw, 1.75rem); }
 .partner-overview-content { display: grid; gap: 1rem; }
 .partner-overview-content form { margin: 0; }
+.partner-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .partner-overview-links { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
 .partner-overview-orders { list-style: none; padding: 0; margin: 0; }
 .partner-overview-orders li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding-block: .65rem; border-top: 1px solid var(--line); }

@@ -20,14 +20,7 @@
   <div class="partner-portal-layout">
     {% include "commerce/partner_navigation.html" %}
     <div class="partner-portal-content partner-overview-content">
-      <form method="get" class="work-item filters">
-        <label>Торговая точка <select name="site">
-          {% for link in memberships %}
-            <option value="{{ link.site_id }}"{% if link.site_id == site.pk %} selected{% endif %}>{{ link.site.company.name }} · {{ link.site.name }}</option>
-          {% endfor %}
-        </select></label>
-        <button>Показать</button>
-      </form>
+      {% include "commerce/partner_site_selector.html" %}
       <section class="work-item" aria-labelledby="purchase-metrics-title">
         <h2 id="purchase-metrics-title">За последние 30 дней</h2>
         <p><time datetime="{{ since|date:'Y-m-d' }}">{{ since|date:'d.m.Y' }}</time> – <time datetime="{{ until|date:'Y-m-d' }}">{{ until|date:'d.m.Y' }}</time></p>

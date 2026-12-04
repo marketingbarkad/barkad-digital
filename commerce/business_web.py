@@ -101,6 +101,7 @@ def partner_navigation(user, selected_site, *, finance_current_site_only=False):
             links[key] = reverse(route) + query
             if key == "cabinet":
                 links["overview"] = reverse("partner_overview") + query
+                links["terms"] = reverse("partner_terms") + query
     return links
 
 
@@ -190,6 +191,21 @@ def overview(request):
     return render(request, template, {
         "site": site, "memberships": memberships, "since": since, "until": until, "metrics": metrics,
         "recent_orders": rows.order_by("-created_at", "pk")[:5],
+        "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),
+    })
+
+
+@never_cache
+@login_required(login_url="partner_login")
+@require_http_methods(["GET"])
+def terms_page(request):
+    template = "commerce/partner_terms.html"
+    try:
+        memberships, site = partner_purchase_site(request)
+    except Problem as error:
+        return render(request, template, {"error": str(error)}, status=error.status)
+    return render(request, template, {
+        "site": site, "memberships": memberships,
         "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),
     })
 

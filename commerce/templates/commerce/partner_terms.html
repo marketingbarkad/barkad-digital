@@ -1,0 +1,37 @@
+{% extends "commerce/base.html" %}
+{% block title %}Условия сотрудничества · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
+{% block content %}
+<main class="bound office partner-workspace" id="main-content" tabindex="-1">
+  <header class="partner-account-bar partner-welcome">
+    <div>
+      {% if site %}<p>{{ site.company.name }}</p>{% endif %}
+      <h1>Условия сотрудничества</h1>
+      {% if site %}<p>{{ site.name }}</p>{% endif %}
+    </div>
+    <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  </header>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+    <p><a href="{% url 'partner_overview' %}">Вернуться к обзору</a></p>
+  {% else %}
+  <div class="partner-portal-layout">
+    {% include "commerce/partner_navigation.html" %}
+    <div class="partner-portal-content partner-overview-content">
+      {% include "commerce/partner_site_selector.html" %}
+      <section class="work-item" aria-labelledby="partner-cooperation-title">
+        <h2 id="partner-cooperation-title">Закупки и поставки</h2>
+        <p class="partner-terms-text">{{ site.company.cooperation_terms|default:"Условия сотрудничества пока не опубликованы." }}</p>
+        <a href="{{ partner_nav.cabinet }}#partner-catalog">Открыть оптовый каталог</a>
+      </section>
+      <section class="work-item" aria-labelledby="partner-returns-title">
+        <h2 id="partner-returns-title">Возвраты</h2>
+        <p class="partner-terms-text">{{ site.company.return_terms|default:"Условия возврата пока не опубликованы." }}</p>
+        <a href="{{ partner_nav.cabinet }}#partner-orders">Открыть заказы торговой точки</a>
+      </section>
+    </div>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

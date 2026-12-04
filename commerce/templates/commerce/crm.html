@@ -18,6 +18,23 @@
     <h3>Торговые точки</h3>
     <ul>{% for site in selected.sites %}<li>{{ site.name }} · {{ site.address }} · пользователей {{ site.members }}</li>
     {% empty %}<li>Точек пока нет.</li>{% endfor %}</ul>
+    <h3 id="company-terms">Условия в кабинете партнёра</h3>
+    {% if can_edit %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="company" value="{{ selected.id }}">
+      <input type="hidden" name="version" value="{{ selected.version }}">
+      <p>После сохранения текст доступен партнёрам во всех торговых точках компании. Очистите поле, чтобы снять текст с публикации.</p>
+      <label>Условия сотрудничества <textarea name="cooperation_terms" rows="5" maxlength="4000">{{ selected.cooperation_terms }}</textarea></label>
+      <label>Условия возврата <textarea name="return_terms" rows="5" maxlength="4000">{{ selected.return_terms }}</textarea></label>
+      <button name="action" value="save_terms">Опубликовать условия</button>
+    </form>
+    {% else %}
+      <h4>Условия сотрудничества</h4>
+      <p class="partner-terms-text">{{ selected.cooperation_terms|default:"Пока не опубликованы." }}</p>
+      <h4>Условия возврата</h4>
+      <p class="partner-terms-text">{{ selected.return_terms|default:"Пока не опубликованы." }}</p>
+    {% endif %}
     <h3>Внутренние заметки</h3>
     <ul>{% for note in selected.notes %}<li>{{ note.author }} · {{ note.text }}</li>
     {% empty %}<li>Записей пока нет.</li>{% endfor %}</ul>

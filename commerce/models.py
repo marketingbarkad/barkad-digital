@@ -20,6 +20,8 @@ class Company(Identified):
     phone = models.CharField(max_length=16, blank=True)
     email = models.EmailField(blank=True)
     legal_address = models.CharField(max_length=400, blank=True)
+    cooperation_terms = models.TextField(max_length=4000, blank=True)
+    return_terms = models.TextField(max_length=4000, blank=True)
     manager = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
     version = models.PositiveIntegerField(default=1)
 
