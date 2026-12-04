@@ -53,11 +53,16 @@ def product_view(product, price, available, multiple=1, *, text=None):
     } | (text or {})
 
 
-def product_detail(product, language):
+def product_detail(product, language, *, user=None, site=None):
+    price = SitePrice.objects.filter(site=site, product=product).first() if site is not None else None
+    if site is not None and price is None:
+        raise missing()
     text = catalog_translations.product_texts([product], language)
-    related = catalog(None, category=product.category, in_stock=True, limit=4, language=language,
+    related = catalog(user, site_id=str(site.pk) if site is not None else None, category=product.category,
+                      in_stock=True, limit=4, language=language,
                       exclude_product=product.pk)["items"] if product.category else []
-    return product_view(product, product.retail_price_minor, available_for([product])[product.pk],
+    return product_view(product, price.amount_minor if price else product.retail_price_minor,
+                        available_for([product])[product.pk], multiple=price.multiple if price else 1,
                         text=text.get(product.pk)) | {
         "characteristics": catalog_translations.characteristics(product.pk, language),
         "related_products": related,

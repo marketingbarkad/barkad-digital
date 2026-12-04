@@ -287,17 +287,20 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             : null,
       ));
 
-  void openProduct(String id, String sku, {String? language}) =>
+  void openProduct(String id, String sku, {String? language, String? siteId}) =>
       openPage(ProductDetailsScreen(
         api: widget.api,
         productId: id,
         language: language ?? homeLanguage,
+        siteId: siteId,
         cartQuantity: () => cart[sku] ?? 0,
-        add: (product, amount) =>
-            change(product, amount, checkAvailability: true),
+        add: (product, amount) async {
+          if (siteId != null && siteId != site) return false;
+          return change(product, amount, checkAvailability: true);
+        },
         openRelated: (product) => openProduct(
             product['id'] as String, product['sku'] as String,
-            language: language),
+            language: language, siteId: siteId),
         openCart: () {
           final market = ModalRoute.of(context);
           Navigator.of(context).popUntil((route) => route == market);
@@ -306,27 +309,29 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       ));
 
   CatalogProductCard productCard(Json row,
-          {bool compact = false, bool checkCurrentPrice = false}) =>
-      CatalogProductCard(
-        api: widget.api,
-        product: row,
-        quantity: cart[row['sku']] ?? 0,
-        change: (amount) async {
-          final checkPrice = checkCurrentPrice && amount > 0;
-          final added = await change(row, amount,
-              checkAvailability: checkPrice,
-              expectedPrice:
-                  checkPrice ? row['unit_price_minor'] as int : null);
-          if (checkPrice && !added && mounted) await refreshHome();
-        },
-        updatingCart: updatingCart,
-        wholesale: partner,
-        onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
-        onOpen: buyer && row['id'] is String
-            ? () => openProduct(row['id'] as String, row['sku'] as String)
-            : null,
-        compact: compact,
-      );
+      {bool compact = false, bool checkCurrentPrice = false}) {
+    final productSite = partner ? site : null;
+    return CatalogProductCard(
+      api: widget.api,
+      product: row,
+      quantity: cart[row['sku']] ?? 0,
+      change: (amount) async {
+        final checkPrice = checkCurrentPrice && amount > 0;
+        final added = await change(row, amount,
+            checkAvailability: checkPrice,
+            expectedPrice: checkPrice ? row['unit_price_minor'] as int : null);
+        if (checkPrice && !added && mounted) await refreshHome();
+      },
+      updatingCart: updatingCart,
+      wholesale: partner,
+      onFavorite: sites.isEmpty ? () => saveFavorite(row) : null,
+      onOpen: (buyer || productSite != null) && row['id'] is String
+          ? () => openProduct(row['id'] as String, row['sku'] as String,
+              siteId: productSite)
+          : null,
+      compact: compact,
+    );
+  }
 
   Future<void> saveFavorite(Json row) async {
     try {

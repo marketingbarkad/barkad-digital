@@ -78,7 +78,8 @@ void main() {
     expect(detailSites, ['south']);
     expect(find.text('210,00 сом / уп.'), findsOneWidget);
     expect(find.text('Количество: 3'), findsOneWidget);
-    final increase = find.byTooltip('Увеличить количество');
+    final increase = find.byWidgetPredicate((widget) =>
+        widget is IconButton && widget.tooltip == 'Увеличить количество');
     await tester.tap(increase);
     await tester.pumpAndSettle();
     expect(find.text('Количество: 6'), findsOneWidget);

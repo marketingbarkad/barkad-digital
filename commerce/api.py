@@ -287,10 +287,13 @@ def catalog(request, user, data):
 
 @api("GET", public=True)
 def product_detail(request, user, data, product_id):
+    site = sales.scoped_site(user, request.GET.get("site_id"))
     product = Product.objects.filter(pk=product_id, active=True).select_related("image").defer("image__body").first()
     if product is None:
         raise missing()
-    detail = sales.product_detail(product, catalog_translations.request_language(request))
+    detail = sales.product_detail(product, catalog_translations.request_language(request), user=user, site=site)
+    if site is not None:
+        return detail
     return detail | {"reviews": product_reviews.snapshot(product_id, user)}
 
 

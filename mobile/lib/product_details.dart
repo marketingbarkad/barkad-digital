@@ -24,6 +24,7 @@ class ProductDetailsScreen extends StatefulWidget {
     required this.api,
     required this.productId,
     required this.language,
+    this.siteId,
     required this.cartQuantity,
     required this.add,
     required this.openRelated,
@@ -33,6 +34,7 @@ class ProductDetailsScreen extends StatefulWidget {
   final BarkadApi api;
   final String productId;
   final String language;
+  final String? siteId;
   final int Function() cartQuantity;
   final Future<bool> Function(Json product, int amount) add;
   final ValueChanged<Json> openRelated;
@@ -45,15 +47,18 @@ class ProductDetailsScreen extends StatefulWidget {
 class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   late Future<Json> details = load();
   bool adding = false;
-  int quantity = 1;
+  int? quantity;
 
-  Future<Json> load() => widget.api.get('/catalog/products/${widget.productId}',
-      query: {'language': widget.language});
+  Future<Json> load() =>
+      widget.api.get('/catalog/products/${widget.productId}', query: {
+        'language': widget.language,
+        if (widget.siteId != null) 'site_id': widget.siteId!,
+      });
 
   Future<void> addToCart(Json product, int amount) async {
     setState(() => adding = true);
     try {
-      if (await widget.add(product, amount)) quantity = 1;
+      if (await widget.add(product, amount)) quantity = null;
     } finally {
       if (mounted) setState(() => adding = false);
     }
@@ -92,8 +97,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     final theme = Theme.of(context);
     final stock = product['available'] as int;
     final inCart = widget.cartQuantity();
-    final remaining = max(0, min(stock, CartStorage.maxQuantity) - inCart);
-    final amount = min(quantity, remaining);
+    final step = widget.siteId == null ? 1 : product['multiple'] as int;
+    final capacity = max(0, min(stock, CartStorage.maxQuantity) - inCart);
+    final remaining = capacity - capacity % step;
+    final amount = min(quantity ?? step, remaining);
     final image = catalogImage(widget.api, product['image'], height: 230);
     final description = product['description'] as String? ?? '';
     final characteristics = product['characteristics'] as Json? ?? {};
@@ -119,13 +126,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         Semantics(
             liveRegion: true,
             child: Text(context.tr('В корзине: {0}', [inCart]))),
+        if (widget.siteId != null)
+          Text("Кратность заказа: $step ${product['unit']}"),
         if (remaining > 0)
           Row(children: [
             IconButton(
               tooltip: context.tr('Уменьшить количество'),
-              onPressed: adding || amount <= 1
+              onPressed: adding || amount <= step
                   ? null
-                  : () => setState(() => quantity = amount - 1),
+                  : () => setState(() => quantity = amount - step),
               icon: const Icon(Icons.remove_circle_outline),
             ),
             Text("${context.tr('Количество')}: $amount"),
@@ -133,7 +142,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               tooltip: context.tr('Увеличить количество'),
               onPressed: adding || amount >= remaining
                   ? null
-                  : () => setState(() => quantity = amount + 1),
+                  : () => setState(() => quantity = amount + step),
               icon: const Icon(Icons.add_circle_outline),
             ),
           ]),
