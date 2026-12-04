@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'document_pdf_screen.dart';
-import 'order_details.dart' show orderEventTime, twoDigits;
+import 'order_details.dart' show OrderDetailsScreen, orderEventTime, twoDigits;
 
 class PartnerFinance extends StatefulWidget {
   final BarkadApi api;
@@ -417,6 +417,21 @@ class _PartnerFinanceState extends State<PartnerFinance> {
                   if (metadata.isNotEmpty) Text(metadata.join(' · ')),
                   Text(row['status_label'] as String,
                       style: theme.textTheme.bodySmall),
+                  if (row['order_id'] case final String orderId
+                      when row['order_path'] is String)
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => OrderDetailsScreen(
+                            api: widget.api,
+                            id: orderId,
+                            allowRepeat: false,
+                          ),
+                        ),
+                      ),
+                      child: Text('Открыть заказ',
+                          semanticsLabel: 'Открыть заказ по документу $title'),
+                    ),
                 ],
               ),
             ),

@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
-from .access import financial_sites
+from .access import financial_sites, sites_for
 from .contracts import Problem, bad_input, identity, missing, natural, text_field
 from .models import AccountingDocument, AccountingDocumentRevision, Order, Site
 
@@ -51,11 +51,15 @@ def document_metadata(row):
     }
 
 
-def document_view(row):
-    return document_metadata(row) | {
+def document_view(row, *, can_open_order=False):
+    result = document_metadata(row) | {
         "download_path": reverse("partner_document_download", args=(row.document.site_id, row.document_id))
         if row.status == "available" else None,
     }
+
+    if can_open_order and row.document.order_id:
+        result["order_path"] = reverse("partner_order", args=(row.document.order_id,))
+    return result
 
 
 def issue_date(raw, field):
@@ -95,11 +99,12 @@ def overview(user, site_id, offset, limit, *, kind="", query="", status="", issu
     if end:
         latest = latest.filter(issued_on__lte=end)
     revisions = list(latest.defer("payload")[offset:offset + limit + 1])
+    can_open_order = sites_for(user).filter(site_id=site.pk).exists()
     return {
         "site_id": str(site.pk), "site_name": site.name,
         "balance_status": "last_synced" if balance else "unavailable",
         "balance": balance_view(balance) if balance else None,
-        "documents": [document_view(row) for row in revisions[:limit]],
+        "documents": [document_view(row, can_open_order=can_open_order) for row in revisions[:limit]],
         "document_kinds": [{"value": value, "label": label} for value, label in DOCUMENT_KINDS.items()],
         "document_statuses": [{"value": value, "label": label} for value, label in DOCUMENT_STATES.items()],
         "document_query": query,

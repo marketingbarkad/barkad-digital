@@ -435,7 +435,7 @@ class ReleaseTests(TestCase):
         Membership.objects.filter(user=self.partner, site=self.site).update(finance_access=True)
         financials = checked(self.client.get(finance_url))
         self.assertEqual(financials["balance"]["debt_minor"], 21000)
-        self.assertEqual(financials["documents"], [document])
+        self.assertEqual(financials["documents"], [document | {"order_path": customer_page}])
         self.assertEqual(self.client.get(download).content, pdf)
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(customer_page).status_code, 404)

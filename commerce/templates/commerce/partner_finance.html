@@ -70,6 +70,7 @@
         <div>
           <h3>{{ row.kind_label }} · {{ row.number }}</h3>
           <p class="finance-date">{% if row.issued_on %}<time datetime="{{ row.issued_on|date:'Y-m-d' }}">{{ row.issued_on|date:"d.m.Y" }}</time> · {% endif %}Версия {{ row.version }}</p>
+          {% if row.order_path %}<a href="{{ row.order_path }}" aria-label="Открыть заказ по документу {{ row.number }}">Открыть заказ</a>{% endif %}
         </div>
         <span class="finance-state" data-state="{{ row.status }}">{{ row.status_label }}</span>
         {% if row.download_path %}<a class="finance-download" href="{{ row.download_path }}" aria-label="Скачать PDF: {{ row.kind_label }} {{ row.number }}">Скачать PDF</a>{% endif %}

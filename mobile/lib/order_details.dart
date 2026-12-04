@@ -20,12 +20,14 @@ class OrderDetailsScreen extends StatefulWidget {
   final BarkadApi api;
   final String id;
   final String? claimId;
+  final bool allowRepeat;
 
   const OrderDetailsScreen({
     super.key,
     required this.api,
     required this.id,
     this.claimId,
+    this.allowRepeat = true,
   });
 
   @override
@@ -166,10 +168,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       ),
                     ),
                 ],
-                OutlinedButton(
-                  onPressed: () => showRepeat(context, widget.id),
-                  child: Text(context.tr('Повторить заказ')),
-                ),
+                if (widget.allowRepeat)
+                  OutlinedButton(
+                    onPressed: () => showRepeat(context, widget.id),
+                    child: Text(context.tr('Повторить заказ')),
+                  ),
                 if (focusedIndex < 0 && cases.isNotEmpty)
                   ...claimWidgets(context, cases, claimIdsWithPhotoActions),
                 OrderSupport(
