@@ -13,8 +13,10 @@ class PartnerFinance extends StatefulWidget {
 
   final String? fixedSite;
   final String? orderId;
+  final String? initialSite;
 
-  const PartnerFinance({super.key, required this.api, required this.sites})
+  const PartnerFinance(
+      {super.key, required this.api, required this.sites, this.initialSite})
       : fixedSite = null,
         orderId = null;
 
@@ -24,6 +26,7 @@ class PartnerFinance extends StatefulWidget {
       required String site,
       required String order})
       : fixedSite = site,
+        initialSite = null,
         orderId = order,
         sites = const [];
 
@@ -32,8 +35,20 @@ class PartnerFinance extends StatefulWidget {
 }
 
 class _PartnerFinanceState extends State<PartnerFinance> {
-  late String site = widget.fixedSite ?? widget.sites.first['id'] as String;
-  late Future<Json> page = request(0);
+  late String? site = resolveInitialSite();
+  late Future<Json>? page = switch (site) {
+    final String current => request(current, 0),
+    _ => null,
+  };
+
+  String? resolveInitialSite() {
+    if (widget.fixedSite case final String current) return current;
+    if (widget.initialSite case final String current) {
+      return widget.sites.any((row) => row['id'] == current) ? current : null;
+    }
+    return widget.sites.isEmpty ? null : widget.sites.first['id'] as String;
+  }
+
   int offset = 0;
   final searchController = TextEditingController();
   String documentKind = '';
@@ -43,8 +58,8 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   bool openingDocument = false;
   static const pageSize = 30;
 
-  Future<Json> request(int offset) => widget.api.get(
-        '/partner/sites/${Uri.encodeComponent(site)}/finance',
+  Future<Json> request(String current, int offset) => widget.api.get(
+        '/partner/sites/${Uri.encodeComponent(current)}/finance',
         query: {
           'offset': '$offset',
           'limit': '$pageSize',
@@ -107,15 +122,18 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   }
 
   void load(int next) {
+    final current = site;
+    if (current == null) return;
     setState(() {
       offset = next;
-      page = request(offset);
+      page = request(current, offset);
     });
   }
 
   Future<void> openDocument(
       String documentId, int version, String title) async {
     final documentSite = site;
+    if (documentSite == null) return;
     setState(() => openingDocument = true);
     try {
       final bytes = await widget.api
@@ -145,10 +163,12 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   }
 
   Future<void> openWebCabinet() async {
+    final current = site;
+    if (current == null) return;
     final url = widget.api.base
         .resolve('/business/account/finance/')
         .replace(queryParameters: {
-      'site': site,
+      'site': current,
       ...documentFilters,
     }, fragment: 'finance-documents');
     try {
@@ -192,6 +212,10 @@ class _PartnerFinanceState extends State<PartnerFinance> {
         child: FutureBuilder<Json>(
           future: page,
           builder: (context, snapshot) {
+            if (site == null) {
+              return const Center(
+                  child: Text('Выберите точку с доступом к документам.'));
+            }
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
             }

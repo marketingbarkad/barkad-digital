@@ -52,7 +52,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Баркад · Точка 2').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Заказы'));
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Заказы'));
     await tester.pumpAndSettle();
     expect(queries.single['site_id'], 'site-two');
     await tester.enterText(find.byType(TextField), 'TEST');

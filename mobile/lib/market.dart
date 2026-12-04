@@ -16,6 +16,7 @@ import 'customer.dart';
 import 'inbox.dart';
 import 'order_details.dart';
 import 'partner_claims.dart';
+import 'partner_finance.dart';
 import 'partner_offers.dart';
 import 'product_details.dart';
 import 'rewards.dart';
@@ -47,6 +48,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   final products = <String, Json>{};
   late final List<Json> sites = (widget.profile['sites'] as List).cast<Json>();
   late String? site = sites.isEmpty ? null : sites.first['id'] as String;
+  List<Json> get financeSites =>
+      (widget.profile['finance_sites'] as List? ?? const []).cast<Json>();
   Future<Json>? feed;
   Future<Json>? homeFeed;
   Future<Json>? homeCatalog;
@@ -597,6 +600,19 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         body: switch (tab) {
           1 => catalogPane(),
           2 => cartPane(),
+          3 => OrderHistory(
+              key: ValueKey(site),
+              api: widget.api,
+              siteId: site,
+              onRepeat: applyRepeat,
+              siteSelector: sitePicker(),
+            ),
+          4 => PartnerFinance(
+              key: ValueKey(site),
+              api: widget.api,
+              sites: financeSites,
+              initialSite: site,
+            ),
           _ => partnerHome(),
         },
         bottomNavigationBar: NavigationBar(
@@ -610,6 +626,11 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             NavigationDestination(
                 icon: const Icon(Icons.shopping_basket_outlined),
                 label: 'Корзина (${cart.length})'),
+            const NavigationDestination(
+                icon: Icon(Icons.receipt_long_outlined), label: 'Заказы'),
+            if (financeSites.isNotEmpty)
+              const NavigationDestination(
+                  icon: Icon(Icons.description_outlined), label: 'Документы'),
           ],
         ),
       );
@@ -660,10 +681,6 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                         )),
                     icon: const Icon(Icons.local_offer_outlined),
                     label: const Text('Акции для партнёров')),
-              OutlinedButton.icon(
-                  onPressed: history,
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  label: const Text('Заказы')),
               if (site case final String siteId)
                 OutlinedButton.icon(
                     onPressed: () => openClaims(siteId),
@@ -1404,7 +1421,16 @@ class OrderHistory extends StatefulWidget {
 
   final String? siteId;
 
-  const OrderHistory({super.key, required this.api, this.siteId});
+  final Future<void> Function(Json?)? onRepeat;
+  final Widget? siteSelector;
+
+  const OrderHistory({
+    super.key,
+    required this.api,
+    this.siteId,
+    this.onRepeat,
+    this.siteSelector,
+  });
 
   @override
   State<OrderHistory> createState() => _OrderHistoryState();
@@ -1483,7 +1509,12 @@ class _OrderHistoryState extends State<OrderHistory> {
       builder: (_) =>
           OrderDetailsScreen(api: widget.api, id: row['id'] as String),
     ));
-    if (mounted && draft != null) Navigator.of(context).pop(draft);
+    if (!mounted || draft == null) return;
+    if (widget.onRepeat case final repeat?) {
+      await repeat(draft);
+    } else {
+      Navigator.of(context).pop(draft);
+    }
   }
 
   @override
@@ -1499,7 +1530,9 @@ class _OrderHistoryState extends State<OrderHistory> {
     final range = period;
     final dates = MaterialLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Заказы'))),
+      appBar: widget.onRepeat == null
+          ? AppBar(title: Text(context.tr('Заказы')))
+          : null,
       body: Column(children: [
         if (widget.siteId != null)
           Padding(
@@ -1507,6 +1540,7 @@ class _OrderHistoryState extends State<OrderHistory> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (widget.siteSelector case final selector?) selector,
                 TextField(
                   controller: search,
                   maxLength: 100,

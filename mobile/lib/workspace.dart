@@ -60,19 +60,6 @@ class Workspace extends StatelessWidget {
         _ => 'Barkad Digital',
       }),
       actions: [
-        if (role == 'partner' && finance.isNotEmpty && !financeOnly)
-          IconButton(
-            tooltip: 'Финансы и документы',
-            icon: const Icon(Icons.receipt_long_outlined),
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => Scaffold(
-                  appBar: AppBar(title: const Text('Финансы и документы')),
-                  body: PartnerFinance(api: api, sites: finance),
-                ),
-              ),
-            ),
-          ),
         IconButton(
             onPressed: logout, tooltip: 'Выйти', icon: const Icon(Icons.logout))
       ],
