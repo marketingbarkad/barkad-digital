@@ -1,3 +1,4 @@
+import 'package:barkad_digital/order_details.dart';
 import 'package:barkad_digital/workspace.dart';
 import 'package:barkad_digital/partner_finance.dart';
 // ignore: deprecated_member_use
@@ -125,6 +126,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Документы'), findsOneWidget);
     expect(orderLink, findsOneWidget);
+  });
+
+  testWidgets('order opens only its own documents when finance is permitted',
+      (tester) async {
+    final queries = <Map<String, String>>[];
+    final api = fakeApi((request) async {
+      if (request.url.path.startsWith('/api/v1/orders/')) {
+        return respond({
+          'address': 'Бишкек',
+          'total_minor': 1000,
+          'lines': [],
+          'site_id': 'site-a',
+          if (request.url.path.endsWith('/order-a'))
+            'documents_path':
+                '/business/account/finance/?site=site-a&order_id=order-a',
+        });
+      }
+      expect(request.url.path, '/api/v1/partner/sites/site-a/finance');
+      queries.add(request.url.queryParameters);
+      return respond({
+        'documents': [
+          {
+            'kind_label': 'Счёт',
+            'number': '01',
+            'status_label': 'Копия доступна'
+          },
+        ]
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(
+        MaterialApp(home: OrderDetailsScreen(api: api, id: 'no-finance')));
+    await tester.pumpAndSettle();
+    expect(find.text('Документы заказа'), findsNothing);
+    await tester.pumpWidget(MaterialApp(
+        home: OrderDetailsScreen(
+      key: const ValueKey('order-a'),
+      api: api,
+      id: 'order-a',
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Документы заказа'));
+    await tester.pumpAndSettle();
+    expect(queries.single, containsPair('order_id', 'order-a'));
+    expect(find.text('Счёт · 01'), findsOneWidget);
+    expect(find.text('Взаиморасчёты'), findsNothing);
+    expect(find.text('Торговая точка'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Карточка заказа'), findsOneWidget);
   });
 
   testWidgets('finance changes context and pages without mixing balances',

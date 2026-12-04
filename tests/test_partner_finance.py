@@ -245,6 +245,34 @@ class PartnerFinanceTests(TestCase):
         self.assertNotContains(self.client.get(web_url), order_path)
         self.assertEqual(self.client.get(order_api).status_code, 404)
 
+    def test_order_opens_its_own_document_registry_only_with_finance_access(self):
+        self.assertEqual(self.upload(1).status_code, 200)
+        self.assertEqual(self.upload(1, external_id="unlinked", order_id="", number="NO-LINK").status_code, 200)
+        other_order = Order.objects.create(user=self.buyer, site=self.other_site, address="Бишкек", contact="",
+                                           total_minor=600, payment_method="cash_on_delivery",
+                                           idempotency_key="other-order", request_hash="hash")
+        order_api = f"{API}/orders/{self.order.pk}"
+        order_web = f"/business/account/orders/{self.order.pk}/"
+        registry = f"/business/account/finance/?site={self.site.pk}&order_id={self.order.pk}"
+        self.client.force_login(self.buyer)
+        self.assertIsNone(self.client.get(order_api).json().get("documents_path"))
+        self.assertNotContains(self.client.get(order_web), "Документы заказа")
+        self.assertEqual(self.client.get(registry).status_code, 403)
+
+        self.grant()
+        self.client.force_login(self.finance)
+        self.assertEqual(self.client.get(order_api).json().get("documents_path"), registry)
+        self.assertContains(self.client.get(order_web), registry.replace("&", "&amp;"))
+        archive = self.client.get(registry)
+        self.assertContains(archive, "Документы заказа")
+        self.assertContains(archive, "ДЕМО-32")
+        self.assertNotContains(archive, "NO-LINK")
+        self.assertContains(archive, f'name="order_id" value="{self.order.pk}"')
+        response = self.client.get(API + self.url, {"order_id": self.order.pk})
+        self.assertEqual([row["number"] for row in response.json()["documents"]], ["ДЕМО-32"])
+        self.assertEqual(self.client.get(API + self.url, {"order_id": other_order.pk}).json()["documents"], [])
+        self.assertEqual(self.client.get(API + self.url, {"order_id": "invalid"}).status_code, 400)
+
     def test_finance_only_context_survives_ordering_suspension(self):
         self.grant()
         Site.objects.filter(pk=self.site.pk).update(active=False)
