@@ -36,21 +36,23 @@
         <label>Артикулы товаров для рецепта <textarea name="product_skus" maxlength="800" rows="2">{{ draft.product_skus|default:'' }}</textarea></label>
         <small>До 12 артикулов через пробел или с новой строки. Порядок сохранится при публикации рецепта.</small>
         {% endif %}
+        {% if draft.kind != "b2b_offer" %}
         <label>SEO-описание <input name="seo_description" value="{{ draft.seo_description }}" maxlength="300"></label>
         <fieldset>
           <legend>Поисковая индексация и предпросмотр ссылки</legend>
           {% include "commerce/seo_fields.html" %}
-          {% if not selected or selected.language == 'ky' %}
+        </fieldset>
+        {% endif %}
+        {% if not selected or selected.language == 'ky' %}
           <label>Русская версия для кыргызской страницы <select name="translation_of">
             <option value="">Без связанной версии</option>
             {% for option in translation_sources %}<option value="{{ option.pk }}"{% if draft.translation_of == option.pk|stringformat:"s" %} selected{% endif %}>{{ option.title }} · {{ option.get_kind_display }}</option>{% endfor %}
           </select></label>
-          {% endif %}
-        </fieldset>
+        {% endif %}
         <label>Иллюстрация <select name="image_id"><option value="">Без иллюстрации</option>
           {% for item in assets %}<option value="{{ item.pk }}" {% if item.pk|stringformat:"s" == selected_image_id %}selected{% endif %}>{{ item.alt }}</option>{% endfor %}
         </select></label>
-        <label class="check"><input type="checkbox" name="indexable" {% if draft.indexable %}checked{% endif %}> Включать в карту сайта</label>
+        {% if draft.kind != "b2b_offer" %}<label class="check"><input type="checkbox" name="indexable" {% if draft.indexable %}checked{% endif %}> Включать в карту сайта</label>{% endif %}
         <button>Сохранить черновик</button>
       </form>
       {% endif %}
@@ -68,8 +70,13 @@
         <input type="hidden" name="id" value="{{ selected.pk }}">
         <input type="hidden" name="version" value="{{ selected.version }}">
         <h2>Публикация</h2>
+        {% if selected.kind == "b2b_offer" %}
+        <input type="hidden" name="channels" value="web">
+        <p>Веб-кабинет партнёра</p>
+        {% else %}
         <label class="check"><input type="checkbox" name="channels" value="web"> Сайт</label>
         <label class="check"><input type="checkbox" name="channels" value="mobile"> Приложение</label>
+        {% endif %}
         {% if selected.kind == "banner" %}
         <label>Аудитория <select name="audience_segment_id">
           <option value="">Все посетители</option>

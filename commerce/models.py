@@ -538,6 +538,7 @@ class ContentPage(Identified):
         BANNER = "banner", "Баннер"
         NEWS = "news", "Новость"
         RECIPE = "recipe", "Рецепт"
+        B2B_OFFER = "b2b_offer", "Акция для партнёров"
 
     slug = models.SlugField(max_length=80)
     language = models.CharField(max_length=2, choices=Language.choices)

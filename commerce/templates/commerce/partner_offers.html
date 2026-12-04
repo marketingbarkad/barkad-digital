@@ -1,0 +1,52 @@
+{% extends "commerce/base.html" %}
+{% block title %}Акции для партнёров · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
+{% block content %}
+<main class="bound office partner-workspace" id="main-content" tabindex="-1">
+  <header class="partner-account-bar partner-welcome">
+    <div>
+      {% if site %}<p>{{ site.company.name }}</p>{% endif %}
+      <h1>Акции для партнёров</h1>
+      {% if site %}<p>{{ site.name }}</p>{% endif %}
+    </div>
+    <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
+  </header>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+    <p><a href="{% url 'partner_overview' %}">Вернуться к обзору</a></p>
+  {% else %}
+  <div class="partner-portal-layout">
+    {% include "commerce/partner_navigation.html" %}
+    <div class="partner-portal-content partner-overview-content">
+      {% include "commerce/partner_site_selector.html" %}
+      <p><a href="{{ partner_nav.cabinet }}#partner-catalog">Открыть оптовый каталог</a></p>
+      <div class="partner-offers-grid">
+        {% for offer in offers %}
+        <article class="work-item partner-offer" lang="{{ offer.page.language }}">
+          {% if offer.image_id %}
+          <img class="publication-image" src="{% url 'content_image' offer.image_id %}" alt="{{ offer.image.alt }}"
+               width="{{ offer.image.width }}" height="{{ offer.image.height }}" loading="lazy">
+          {% endif %}
+          <h2>{{ offer.title }}</h2>
+          <div>{{ offer.body|linebreaks }}</div>
+          {% if offer.ends_at %}
+          <p lang="ru">Действует до <time datetime="{{ offer.ends_at|date:'c' }}">{{ offer.ends_at|date:'d.m.Y H:i' }}</time></p>
+          {% endif %}
+        </article>
+        {% empty %}
+        <p class="work-item">Активных акций пока нет.</p>
+        {% endfor %}
+      </div>
+      {% if offers.has_other_pages %}
+      <nav class="inline" aria-label="Страницы акций">
+        {% if offers.has_previous %}<a href="{{ partner_nav.offers }}&amp;page={{ offers.previous_page_number }}">Предыдущая</a>{% endif %}
+        <span>Страница {{ offers.number }} из {{ offers.paginator.num_pages }}</span>
+        {% if offers.has_next %}<a href="{{ partner_nav.offers }}&amp;page={{ offers.next_page_number }}">Следующая</a>{% endif %}
+      </nav>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

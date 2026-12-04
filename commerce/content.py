@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import marketing, seo
+from .access import sites_for, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, text_field
 from .models import AudienceSegment, ContentImage, ContentPage, ContentRevision, ContentRoute, Product
 
@@ -100,6 +101,8 @@ def save_draft(user, data, page_id=None):
     indexable = data.get("indexable", True)
     if type(indexable) is not bool:
         raise bad_input("indexable")
+    if kind == ContentPage.Kind.B2B_OFFER:
+        indexable = False
     if "image_id" in data:
         value = data["image_id"]
         asset = None if value in ("", None) else ContentImage.objects.filter(pk=identity(value)).only("pk").first()
@@ -180,6 +183,8 @@ def publish(user, page_id, data, *, withdraw=False):
                 any(not isinstance(channel, str) or channel not in CHANNELS for channel in channels) or
                 len(set(channels)) != len(channels)):
             raise bad_input("channels")
+        if page.kind == ContentPage.Kind.B2B_OFFER and channels != ["web"]:
+            raise bad_input("channels")
         starts_at = schedule_value(data, "starts_at", now)
         ends_at = schedule_value(data, "ends_at")
         if ends_at and (ends_at <= starts_at or ends_at <= now):
@@ -221,14 +226,18 @@ def revision_view(row):
             "channels": [channel for channel, selected in (("web", row.website), ("mobile", row.mobile)) if selected]}
 
 
-def public_queryset(channel, language=None, *, indexable=False, include_targeted=False):
+def _active_publications(channel):
     now = timezone.now()
     eligible = ContentRevision.objects.filter(page_id=OuterRef("page_id"), starts_at__lte=now).order_by("-version")
-    queryset = ContentRevision.objects.filter(
+    return ContentRevision.objects.filter(
         pk=Subquery(eligible.values("pk")[:1]),
         action="publish",
         **{"website" if channel == "web" else "mobile": True},
     ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now)).select_related("page", "image").defer("image__body")
+
+
+def public_queryset(channel, language=None, *, indexable=False, include_targeted=False):
+    queryset = _active_publications(channel).exclude(page__kind=ContentPage.Kind.B2B_OFFER)
     if language is not None:
         queryset = queryset.filter(page__language=language)
     if indexable:
@@ -236,6 +245,17 @@ def public_queryset(channel, language=None, *, indexable=False, include_targeted
     if not include_targeted:
         queryset = queryset.filter(audience_segment__isnull=True)
     return queryset.order_by("page__slug", "page__language", "pk")
+
+
+def partner_offers():
+    return _active_publications("web").filter(
+        page__kind=ContentPage.Kind.B2B_OFFER, audience_segment__isnull=True,
+    ).order_by("-starts_at", "page__slug", "page__language", "pk")
+
+
+def can_view_partner_offers(user):
+    return bool(user and user.is_authenticated and user.is_active and not user.is_staff
+                and not staff_role(user) and sites_for(user).exists())
 
 
 def visible_banners(channel, user, **filters):

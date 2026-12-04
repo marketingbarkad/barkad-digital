@@ -216,6 +216,10 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-overview-content { display: grid; gap: 1rem; }
 .partner-overview-content form { margin: 0; }
 .partner-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.partner-offers-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.partner-offers-grid > .work-item { margin: 0; }
+.partner-offer { overflow-wrap: anywhere; }
+.partner-offer > img { width: 100%; max-height: 16rem; object-fit: contain; }
 .partner-overview-links { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
 .partner-overview-orders { list-style: none; padding: 0; margin: 0; }
 .partner-overview-orders li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding-block: .65rem; border-top: 1px solid var(--line); }

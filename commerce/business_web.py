@@ -16,7 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claim_photos, claims, fulfillment, gopay, operations, partner_finance
+from . import claim_photos, claims, content, fulfillment, gopay, operations, partner_finance
 from . import partner_price_list, partners, retail_ui, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural
@@ -102,6 +102,7 @@ def partner_navigation(user, selected_site, *, finance_current_site_only=False):
             if key == "cabinet":
                 links["overview"] = reverse("partner_overview") + query
                 links["terms"] = reverse("partner_terms") + query
+                links["offers"] = reverse("partner_offers") + query
     return links
 
 
@@ -206,6 +207,22 @@ def terms_page(request):
         return render(request, template, {"error": str(error)}, status=error.status)
     return render(request, template, {
         "site": site, "memberships": memberships,
+        "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),
+    })
+
+
+@never_cache
+@login_required(login_url="partner_login")
+@require_http_methods(["GET"])
+def offers_page(request):
+    template = "commerce/partner_offers.html"
+    try:
+        memberships, site = partner_purchase_site(request)
+    except Problem as error:
+        return render(request, template, {"error": str(error)}, status=error.status)
+    offers = Paginator(content.partner_offers(), 12).get_page(request.GET.get("page"))
+    return render(request, template, {
+        "site": site, "memberships": memberships, "offers": offers,
         "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),
     })
 
