@@ -1,14 +1,16 @@
 import uuid
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from django import forms
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -68,7 +70,7 @@ def sign_in(request):
                     error = "Введите пароль." if not request.POST.get("password") else "Проверьте пароль."
         else:
             login(request, user)
-            return redirect(target or ("partner_cabinet" if can_order else "partner_finance"))
+            return redirect(target or ("partner_overview" if can_order else "partner_finance"))
     else:
         status = 200
     return render(request, "commerce/partner_login.html", {
@@ -84,16 +86,21 @@ def sign_out(request):
     return redirect("partner_login")
 
 
-def partner_navigation(user, selected_site):
+def partner_navigation(user, selected_site, *, finance_current_site_only=False):
     links = {}
     for key, route, memberships in (
         ("cabinet", "partner_cabinet", sites_for(user).order_by("site__company__name", "site__name", "site_id")),
         ("finance", "partner_finance", financial_sites(user)),
     ):
         site_ids = [str(site_id) for site_id in memberships.values_list("site_id", flat=True)]
+        if key == "finance" and finance_current_site_only and str(selected_site) not in site_ids:
+            continue
         if site_ids:
             site = str(selected_site) if str(selected_site) in site_ids else site_ids[0]
-            links[key] = reverse(route) + "?" + urlencode({"site": site})
+            query = "?" + urlencode({"site": site})
+            links[key] = reverse(route) + query
+            if key == "cabinet":
+                links["overview"] = reverse("partner_overview") + query
     return links
 
 
@@ -147,17 +154,53 @@ def partner_history_query(params, order_filters):
     return query
 
 
+def partner_purchase_site(request):
+    if request.user.is_staff or staff_role(request.user):
+        raise forbidden()
+    memberships = list(sites_for(request.user).order_by("site__company__name", "site__name", "site_id"))
+    if not memberships:
+        raise forbidden()
+    if "site" not in request.GET:
+        return memberships, memberships[0].site
+    selected = identity(request.GET["site"])
+    for membership in memberships:
+        if membership.site_id == selected:
+            return memberships, membership.site
+    raise missing()
+
+
+@never_cache
+@login_required(login_url="partner_login")
+@require_http_methods(["GET"])
+def overview(request):
+    template = "commerce/partner_overview.html"
+    try:
+        memberships, site = partner_purchase_site(request)
+    except Problem as error:
+        return render(request, template, {"error": str(error)}, status=error.status)
+
+    until = timezone.localdate()
+    since = until - timedelta(days=29)
+    rows = sales.visible_orders(request.user).filter(site=site, created_at__date__range=(since, until))
+    metrics = rows.aggregate(
+        orders=Count("pk"),
+        ordered_total_minor=Sum("total_minor", filter=~Q(status="cancelled"), default=0),
+        in_progress=Count("pk", filter=~Q(status__in=("fulfilled", "cancelled"))),
+    )
+    return render(request, template, {
+        "site": site, "memberships": memberships, "since": since, "until": until, "metrics": metrics,
+        "recent_orders": rows.order_by("-created_at", "pk")[:5],
+        "partner_nav": partner_navigation(request.user, site.pk, finance_current_site_only=True),
+    })
+
+
 @never_cache
 @login_required(login_url="partner_login")
 @ensure_csrf_cookie
 @require_http_methods(["GET", "POST"])
 def cabinet(request):
-    memberships = list(sites_for(request.user).order_by("site__company__name", "site__name", "site_id"))
     try:
-        if request.user.is_staff or staff_role(request.user) or not memberships:
-            raise forbidden()
-        requested = request.GET.get("site", str(memberships[0].site_id))
-        site = sales.scoped_site(request.user, requested)
+        memberships, site = partner_purchase_site(request)
         if request.method == "POST":
             if request.POST.get("flow") != "notification_read":
                 raise bad_input("flow")

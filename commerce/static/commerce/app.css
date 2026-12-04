@@ -213,6 +213,12 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 }
 .partner-workspace-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .35rem .8rem; border-radius: .65rem; background: var(--cream); font-weight: 650; text-underline-offset: .2em; }
 .partner-store-layout { gap: clamp(1rem, 2.8vw, 1.75rem); }
+.partner-overview-content { display: grid; gap: 1rem; }
+.partner-overview-content form { margin: 0; }
+.partner-overview-links { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.partner-overview-orders { list-style: none; padding: 0; margin: 0; }
+.partner-overview-orders li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding-block: .65rem; border-top: 1px solid var(--line); }
+.partner-overview-orders li a { overflow-wrap: anywhere; }
 .partner-catalog-tools { margin-bottom: 1rem; }
 .partner-catalog-tools .filters { margin-bottom: 0; }
 .partner-price-downloads { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-block-start: .5rem; }

@@ -1,4 +1,5 @@
 <nav class="partner-workspace-nav" aria-label="Разделы кабинета">
+  {% if partner_nav.overview %}<a href="{{ partner_nav.overview }}"{% if request.resolver_match.url_name == 'partner_overview' %} aria-current="page"{% endif %}>Главная</a>{% endif %}
   {% if partner_nav.cabinet %}
   {% if request.resolver_match.url_name == 'partner_cabinet' %}
     {% include "commerce/partner_purchase_links.html" with destination="" %}

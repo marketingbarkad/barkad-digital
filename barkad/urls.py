@@ -67,6 +67,7 @@ urlpatterns = [
     path("business/sign-in/", business_web.sign_in, name="partner_login"),
     path("business/sign-out/", business_web.sign_out, name="partner_logout"),
     path("business/account/", business_web.cabinet, name="partner_cabinet"),
+    path("business/account/overview/", business_web.overview, name="partner_overview"),
     path("business/account/<uuid:site_id>/price-list/<str:file_format>/",
          business_web.download_price_list, name="partner_price_list"),
     path("business/account/finance/", business_web.finance_page, name="partner_finance"),
