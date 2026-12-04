@@ -660,3 +660,15 @@ RED `1f5a3bf` воспроизвёл отсутствие общего лого�
 `flutter test --no-pub` — 67 тестов прошли. Статический анализ трёх изменённых файлов Flutter прошёл без замечаний.
 
 `coverage run manage.py test tests` — 346 тестов прошли, один пропущен. Покрытие `commerce/partner_finance.py` — 92%.
+
+
+## Документы из карточки заказа (B2B-005 / F039 / мастер-план 5.6)
+
+| Сценарий | Проверка | RED | GREEN |
+|---|---|---|---|
+| Ссылка зависит от финансового доступа к торговой точке. Веб и API показывают документы только выбранного заказа и сохраняют его при фильтрации | `test_order_opens_its_own_document_registry_only_with_finance_access` | `ce00ff8` — ссылка отсутствовала | `dcae3f1` — пройден |
+| Flutter открывает список по торговой точке и заказу, сохраняет параметры и возвращается в карточку | `order opens only its own documents when finance is permitted` | `ce00ff8` — кнопка отсутствовала | `dcae3f1` — пройден |
+
+`flutter test --no-pub` — 68 тестов прошли. Статический анализ изменённых файлов Flutter прошёл без замечаний.
+
+`coverage run manage.py test tests` — 347 тестов прошли, один пропущен. Покрытие `commerce/partner_finance.py` — 92%.
