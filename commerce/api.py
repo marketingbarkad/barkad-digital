@@ -531,6 +531,7 @@ def partner_financials(request, user, data, site_id):
         user, site_id, *paging(request), kind=request.GET.get("kind", ""),
         query=request.GET.get("q", ""), status=request.GET.get("status", ""),
         issued_from=request.GET.get("issued_from", ""), issued_to=request.GET.get("issued_to", ""),
+        order_id=request.GET.get("order_id", ""),
     )
 
 

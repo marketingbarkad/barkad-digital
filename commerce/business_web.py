@@ -222,10 +222,13 @@ def finance_page(request):
         issued_to = request.GET.get("issued_to", "")
         context = partner_finance.overview(request.user, selected, offset, limit, kind=kind,
                                           query=request.GET.get("q", ""), status=status,
-                                          issued_from=issued_from, issued_to=issued_to)
+                                          issued_from=issued_from, issued_to=issued_to,
+                                          order_id=request.GET.get("order_id", ""))
     except Problem as problem:
         return render(request, "commerce/partner_finance.html", {"error": str(problem)}, status=problem.status)
     base_query = {"site": selected}
+    if context["document_order_id"]:
+        base_query["order_id"] = context["document_order_id"]
     if "limit" in request.GET:
         base_query["limit"] = limit
     filters = {key: value for key, value in {"q": context["document_query"], "status": status,

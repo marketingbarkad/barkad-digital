@@ -268,6 +268,8 @@ class PartnerFinanceTests(TestCase):
         self.assertContains(archive, "ДЕМО-32")
         self.assertNotContains(archive, "NO-LINK")
         self.assertContains(archive, f'name="order_id" value="{self.order.pk}"')
+        self.assertContains(archive, f'order_id={self.order.pk}&amp;kind=invoice#finance-documents')
+        self.assertNotContains(archive, 'Взаиморасчёты')
         response = self.client.get(API + self.url, {"order_id": self.order.pk})
         self.assertEqual([row["number"] for row in response.json()["documents"]], ["ДЕМО-32"])
         self.assertEqual(self.client.get(API + self.url, {"order_id": other_order.pk}).json()["documents"], [])

@@ -6,12 +6,13 @@ from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Case, F, Prefetch, Q, Sum, When
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import delivery_review, order_tracking, referrals, retail_rewards
 
-from .access import staff_role
+from .access import financial_sites, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .models import (Claim, ClaimDecision, Delivery, DeliveryActionReceipt, DeliveryHandoff, Order,
                      Picking, PickingCheck, WarehouseReturn)
@@ -548,6 +549,8 @@ def order_details(user, order_id):
         raise missing()
     data = order_view(order)
     data["payment_method"] = order.payment_method
+    if order.site_id and financial_sites(user).filter(site_id=order.site_id).exists():
+        data["documents_path"] = reverse("partner_finance", query={"site": order.site_id, "order_id": order.pk})
     if order.site_id is None and order.user_id == user.pk:
         data["bonus_payment"] = referrals.order_payment(order)
     delivery = Delivery.objects.filter(order=order, is_current=True).first()

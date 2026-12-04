@@ -6,6 +6,7 @@ import 'api.dart';
 import 'claim_photos.dart';
 import 'gopay_panel.dart';
 import 'order_support.dart';
+import 'partner_finance.dart';
 import 'retail_strings.dart';
 
 String claimStatusLabel(Object? status) => switch (status) {
@@ -21,6 +22,7 @@ class OrderDetailsScreen extends StatefulWidget {
   final String id;
   final String? claimId;
   final bool allowRepeat;
+  final bool showOrderDocuments;
 
   const OrderDetailsScreen({
     super.key,
@@ -28,6 +30,7 @@ class OrderDetailsScreen extends StatefulWidget {
     required this.id,
     this.claimId,
     this.allowRepeat = true,
+    this.showOrderDocuments = true,
   });
 
   @override
@@ -121,6 +124,21 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 Text(order['address'] as String),
                 Text(context.tr(
                     'Сумма: {0}', [formatSom(order['total_minor'] as int)])),
+                if (order['site_id'] case final String site
+                    when widget.showOrderDocuments &&
+                        order['documents_path'] is String)
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('Документы заказа')),
+                          body: PartnerFinance.forOrder(
+                              api: widget.api, site: site, order: widget.id),
+                        ),
+                      ),
+                    ),
+                    child: const Text('Документы заказа'),
+                  ),
                 if (bonusPayment != null) ...[
                   Text(context.tr('Списано бонусов: {0}',
                       [formatSom(bonusPayment['spent_minor'] as int)])),

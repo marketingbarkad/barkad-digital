@@ -18,6 +18,7 @@
   <section class="work-item">
     <p>{{ details.id }}{% if not details.tracking %} · {% retail_state details.status %}{% endif %}</p>
     <p>{{ details.address }} · {% if retail %}{{ details.total_minor|som }}{% else %}{{ details.total_minor }} тыйын{% endif %}</p>
+    {% if details.documents_path %}<p><a href="{{ details.documents_path }}">Документы заказа</a></p>{% endif %}
     <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
     {% if retail %}<p><a class="button" href="{% url 'storefront' %}?repeat={{ details.id }}#basket-title">{% retail 'Повторить заказ' %}</a></p>{% endif %}
     {% if details.cancellation_status %}

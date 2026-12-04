@@ -11,14 +11,28 @@ class PartnerFinance extends StatefulWidget {
   final BarkadApi api;
   final List<Json> sites;
 
-  const PartnerFinance({super.key, required this.api, required this.sites});
+  final String? fixedSite;
+  final String? orderId;
+
+  const PartnerFinance({super.key, required this.api, required this.sites})
+      : fixedSite = null,
+        orderId = null;
+
+  const PartnerFinance.forOrder(
+      {super.key,
+      required this.api,
+      required String site,
+      required String order})
+      : fixedSite = site,
+        orderId = order,
+        sites = const [];
 
   @override
   State<PartnerFinance> createState() => _PartnerFinanceState();
 }
 
 class _PartnerFinanceState extends State<PartnerFinance> {
-  late String site = widget.sites.first['id'] as String;
+  late String site = widget.fixedSite ?? widget.sites.first['id'] as String;
   late Future<Json> page = request(0);
   int offset = 0;
   final searchController = TextEditingController();
@@ -41,6 +55,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   Map<String, String> get documentFilters {
     final period = issuePeriod;
     return {
+      if (widget.orderId case final String order) 'order_id': order,
       if (documentKind.isNotEmpty) 'kind': documentKind,
       if (documentQuery.isNotEmpty) 'q': documentQuery,
       if (documentStatus.isNotEmpty) 'status': documentStatus,
@@ -151,27 +166,28 @@ class _PartnerFinanceState extends State<PartnerFinance> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: DropdownButtonFormField<String>(
-          initialValue: site,
-          decoration: const InputDecoration(labelText: 'Торговая точка'),
-          isExpanded: true,
-          items: [
-            for (final row in widget.sites)
-              DropdownMenuItem(
-                value: row['id'] as String,
-                child: Text('${row['company']} · ${row['name']}',
-                    overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: (value) {
-            if (value == null || value == site) return;
-            site = value;
-            load(0);
-          },
+      if (widget.fixedSite == null)
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: DropdownButtonFormField<String>(
+            initialValue: site,
+            decoration: const InputDecoration(labelText: 'Торговая точка'),
+            isExpanded: true,
+            items: [
+              for (final row in widget.sites)
+                DropdownMenuItem(
+                  value: row['id'] as String,
+                  child: Text('${row['company']} · ${row['name']}',
+                      overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null || value == site) return;
+              site = value;
+              load(0);
+            },
+          ),
         ),
-      ),
       Expanded(
         child: FutureBuilder<Json>(
           future: page,
@@ -205,24 +221,26 @@ class _PartnerFinanceState extends State<PartnerFinance> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               children: [
-                sectionTitle(context, 'Взаиморасчёты'),
-                if (balance == null)
-                  const ListTile(
-                      title: Text('Данные о задолженности ещё не получены.'))
-                else ...[
-                  if (balance['as_of'] case final String date)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Wrap(spacing: 4, children: [
-                        const Text('Последние данные 1С ·'),
-                        Text(orderEventTime(date)),
-                        const Text('(Бишкек)'),
-                      ]),
-                    ),
-                  balanceTiles(context, balance),
+                if (widget.orderId == null) ...[
+                  sectionTitle(context, 'Взаиморасчёты'),
+                  if (balance == null)
+                    const ListTile(
+                        title: Text('Данные о задолженности ещё не получены.'))
+                  else ...[
+                    if (balance['as_of'] case final String date)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Wrap(spacing: 4, children: [
+                          const Text('Последние данные 1С ·'),
+                          Text(orderEventTime(date)),
+                          const Text('(Бишкек)'),
+                        ]),
+                      ),
+                    balanceTiles(context, balance),
+                  ],
+                  const SizedBox(height: 12),
+                  sectionTitle(context, 'Документы'),
                 ],
-                const SizedBox(height: 12),
-                sectionTitle(context, 'Документы'),
                 if (kinds.isNotEmpty)
                   Wrap(
                     spacing: 8,
@@ -377,9 +395,10 @@ class _PartnerFinanceState extends State<PartnerFinance> {
     if (hasDocumentFilters) {
       return 'По заданным условиям документов нет.';
     }
-    return documentKind.isEmpty
+    if (documentKind.isNotEmpty) return 'Документов этого вида пока нет.';
+    return widget.orderId == null
         ? 'Документы ещё не получены.'
-        : 'Документов этого вида пока нет.';
+        : 'Документы по этому заказу ещё не получены.';
   }
 
   Widget documentFilter(String value, String label) => ChoiceChip(
@@ -426,6 +445,7 @@ class _PartnerFinanceState extends State<PartnerFinance> {
                             api: widget.api,
                             id: orderId,
                             allowRepeat: false,
+                            showOrderDocuments: false,
                           ),
                         ),
                       ),

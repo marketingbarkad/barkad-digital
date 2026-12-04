@@ -1,5 +1,6 @@
 import hashlib
 import re
+import uuid
 from datetime import date, timedelta
 
 from django.db import transaction
@@ -74,7 +75,7 @@ def issue_date(raw, field):
     return value
 
 
-def overview(user, site_id, offset, limit, *, kind="", query="", status="", issued_from="", issued_to=""):
+def overview(user, site_id, offset, limit, *, kind="", query="", status="", issued_from="", issued_to="", order_id=""):
     site = site_for(user, site_id)
     if kind and kind not in DOCUMENT_KINDS:
         raise bad_input("kind")
@@ -85,8 +86,14 @@ def overview(user, site_id, offset, limit, *, kind="", query="", status="", issu
     end = issue_date(issued_to, "issued_to")
     if start and end and start > end:
         raise bad_input("issued_from/issued_to")
-    balance = site.account_snapshots.order_by("-version").first()
+    try:
+        order = uuid.UUID(order_id) if order_id else None
+    except ValueError:
+        raise bad_input("order_id") from None
+    balance = None if order else site.account_snapshots.order_by("-version").first()
     latest = latest_documents(site)
+    if order:
+        latest = latest.filter(document__order_id=order)
     if kind:
         latest = latest.filter(kind=kind)
     if query:
@@ -99,7 +106,7 @@ def overview(user, site_id, offset, limit, *, kind="", query="", status="", issu
     if end:
         latest = latest.filter(issued_on__lte=end)
     revisions = list(latest.defer("payload")[offset:offset + limit + 1])
-    can_open_order = sites_for(user).filter(site_id=site.pk).exists()
+    can_open_order = order is None and sites_for(user).filter(site_id=site.pk).exists()
     return {
         "site_id": str(site.pk), "site_name": site.name,
         "balance_status": "last_synced" if balance else "unavailable",
@@ -108,6 +115,7 @@ def overview(user, site_id, offset, limit, *, kind="", query="", status="", issu
         "document_kinds": [{"value": value, "label": label} for value, label in DOCUMENT_KINDS.items()],
         "document_statuses": [{"value": value, "label": label} for value, label in DOCUMENT_STATES.items()],
         "document_query": query,
+        "document_order_id": str(order) if order else None,
         "next_offset": offset + limit if len(revisions) > limit else None,
     }
 
