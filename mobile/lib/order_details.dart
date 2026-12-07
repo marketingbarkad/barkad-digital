@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'claim_discussion.dart';
 import 'claim_photos.dart';
 import 'gopay_panel.dart';
 import 'order_support.dart';
@@ -171,7 +172,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         ...cases.skip(focusedIndex + 1),
                       ],
                       claimIdsWithPhotoActions,
-                      support),
+                      support,
+                      order['site_id'] is String),
                 if (tracking != null) ...trackingWidgets(context, tracking),
                 for (final line in (order['lines'] as List).cast<Json>())
                   ListTile(
@@ -209,8 +211,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     child: Text(context.tr('Повторить заказ')),
                   ),
                 if (focusedIndex < 0 && cases.isNotEmpty)
-                  ...claimWidgets(
-                      context, cases, claimIdsWithPhotoActions, support),
+                  ...claimWidgets(context, cases, claimIdsWithPhotoActions,
+                      support, order['site_id'] is String),
                 OrderSupport(
                   api: widget.api,
                   orderId: widget.id,
@@ -258,7 +260,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   }
 
   List<Widget> claimWidgets(BuildContext context, List<Json> cases,
-      Set<String> claimIdsWithPhotoActions, Json? support) {
+      Set<String> claimIdsWithPhotoActions, Json? support, bool partner) {
     final phone = support?['phone'] as String? ?? '';
     final email = support?['email'] as String? ?? '';
     final isManager = support?['recipient'] == 'manager';
@@ -320,6 +322,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     Text(event['reason'] as String),
                   ],
                 ],
+                if (partner && claimIdsWithPhotoActions.contains(claim['id']))
+                  TextButton(
+                    onPressed: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ClaimDiscussionScreen(
+                          api: widget.api,
+                          claimId: claim['id'] as String,
+                        ),
+                      ),
+                    ),
+                    child: const Text('Обсуждение претензии'),
+                  ),
                 if (claimIdsWithPhotoActions.contains(claim['id']))
                   TextButton(
                     onPressed: () => Navigator.push<void>(

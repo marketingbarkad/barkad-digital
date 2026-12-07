@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import (
-    access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, inbox, marketing, marketing_metrics,
+    access, account, bulk_crm, catalog_browse, catalog_translations, claim_discussion, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, inbox, marketing, marketing_metrics,
     operations, order_corrections, partner_finance, partner_price_list, partners, pricing, product_reviews, push, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     payment_register, stock_monitor,
@@ -896,6 +896,24 @@ def claim_decision(request, user, data, claim_id):
 def claim_collection(request):
     endpoint = claim_create if request.method == "POST" else claim_list
     return endpoint(request)
+
+
+@api("GET")
+def claim_comment_list(request, user, data, claim_id):
+    claim = claim_discussion.claim_for(user, claim_id)
+    return listing(request, claim.comments.all(), claim_discussion.describe)
+
+
+@api("POST")
+def claim_comment_create(request, user, data, claim_id):
+    comment, status = claim_discussion.add_comment(user, claim_id, data, request.headers.get("Idempotency-Key", ""))
+    return claim_discussion.describe(comment), status
+
+
+@csrf_exempt
+def claim_comments(request, claim_id):
+    endpoint = claim_comment_create if request.method == "POST" else claim_comment_list
+    return endpoint(request, claim_id)
 
 
 @api("GET")

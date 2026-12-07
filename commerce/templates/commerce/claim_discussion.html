@@ -1,0 +1,34 @@
+{% extends "commerce/base.html" %}
+{% block title %}Обсуждение претензии · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office" id="main-content" tabindex="-1">
+  {% if back %}<p><a href="{{ back }}">Вернуться к претензиям</a></p>{% endif %}
+  <h1>Обсуждение претензии</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if claim %}
+  <p>{{ claim.line.name }} · {{ claim.reason }}</p>
+  <form method="post" class="work-item">
+    {% csrf_token %}
+    <input type="hidden" name="key" value="{{ key }}">
+    <label>Комментарий <textarea name="body" maxlength="1000" required>{{ body }}</textarea></label>
+    <button type="submit">Отправить</button>
+  </form>
+  <ol class="work-item">
+  {% for comment in comments %}
+    <li>
+      <strong>{{ comment.get_author_display }}</strong>
+      <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:'d.m.Y H:i' }}</time>
+      <p>{{ comment.body|linebreaksbr }}</p>
+    </li>
+  {% empty %}<li>Комментариев пока нет.</li>{% endfor %}
+  </ol>
+  {% if comments.has_other_pages %}
+  <nav class="work-item" aria-label="Страницы обсуждения">
+    {% if comments.has_previous %}<a href="?page={{ comments.previous_page_number }}">Более новые комментарии</a>{% endif %}
+    {% if comments.has_next %}<a href="?page={{ comments.next_page_number }}">Более ранние комментарии</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

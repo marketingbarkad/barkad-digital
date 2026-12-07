@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from commerce import api, business_web, buyer_web, director_web, dispatch_web, office_auth, operations_web, registry_web, shipping_web, staff_web, web
+from commerce import api, business_web, buyer_web, claim_discussion_web, director_web, dispatch_web, office_auth, operations_web, registry_web, shipping_web, staff_web, web
 from commerce import catalog_translation_web, delivery_zone_web, freedompay_web, homepage, integration_settings, marketing_web, navigation, product_review_web, referral_web, word_campaign_web
 
 admin.site.site_header = "Barkad Digital · Back Office"
@@ -74,6 +74,7 @@ urlpatterns = [
          business_web.download_price_list, name="partner_price_list"),
     path("business/account/finance/", business_web.finance_page, name="partner_finance"),
     path("business/account/orders/<uuid:order_id>/", business_web.order_page, name="partner_order"),
+    path("business/claims/<uuid:claim_id>/discussion/", claim_discussion_web.discussion, name="claim_discussion"),
     path("account/", buyer_web.cabinet, name="buyer_account"),
     path("account/logout/", buyer_web.logout_browser, name="buyer_logout"),
     path("account/orders/<uuid:order_id>/", buyer_web.order_page, name="buyer_order"),
@@ -141,6 +142,7 @@ urlpatterns = [
     path("api/v1/claims", api.claim_collection),
     path("api/v1/claims/<uuid:claim_id>", api.claim_detail),
     path("api/v1/claims/<uuid:claim_id>/decision", api.claim_decision),
+    path("api/v1/claims/<uuid:claim_id>/comments", api.claim_comments),
     path("api/v1/claims/<uuid:claim_id>/photos", api.claim_photo_collection),
     path("api/v1/claims/<uuid:claim_id>/photos/<uuid:photo_id>/file", api.claim_photo_file, name="claim_photo_file"),
     path("api/v1/me/push-device", api.push_device),

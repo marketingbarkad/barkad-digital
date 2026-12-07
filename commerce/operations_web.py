@@ -159,7 +159,7 @@ def support_claims(user, query, state):
     if query:
         rows = rows.filter(Q(line__sku__icontains=query) | Q(line__name__icontains=query)
                            | Q(reason__icontains=query) | order_search(query, "line__order"))
-    return claim_photos.with_photos(rows, user)
+    return claim_photos.with_photos(rows.select_related("line__order"), user)
 
 
 def cancellation_queue(user, query, state):

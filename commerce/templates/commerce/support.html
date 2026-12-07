@@ -28,6 +28,7 @@
   <article class="work-item">
     <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
     <p>{{ row.reason }} · {{ row.status }}</p>
+    {% if row.line.order.site_id %}<p><a href="{% url 'claim_discussion' row.pk %}">Обсуждение претензии</a></p>{% endif %}
     {% if row.visible_photos %}
     <ul>
       {% for photo in row.visible_photos %}

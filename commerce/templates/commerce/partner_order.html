@@ -120,6 +120,7 @@
           </details>
         {% endif %}
         {% if row.user_id == request.user.id %}
+          {% if not retail %}<p><a href="{% url 'claim_discussion' row.pk %}">Обсуждение претензии</a></p>{% endif %}
           {% if row.visible_photos %}
           <ul>
             {% for photo in row.visible_photos %}

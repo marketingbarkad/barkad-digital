@@ -324,6 +324,21 @@ class Claim(Identified):
         ]
 
 
+class ClaimComment(Identified):
+    claim = models.ForeignKey(Claim, related_name="comments", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    author = models.CharField(max_length=8, choices=[("partner", "Партнёр"), ("manager", "Менеджер")])
+    body = models.CharField(max_length=1000)
+    idempotency_key = models.CharField(max_length=80)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(fields=["claim", "actor", "idempotency_key"], name="unique_claim_comment_replay"),
+        ]
+
+
 class ClaimPhoto(Identified):
     claim = models.ForeignKey(Claim, related_name="photos", on_delete=models.CASCADE)
     body = models.BinaryField()
