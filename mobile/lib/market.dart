@@ -817,6 +817,9 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     final stock = product['available'] as int?;
     if (stock == null) return quantity;
     final step = product['multiple'] as int;
+    if (quantity < step && stock >= step && step <= CartStorage.maxQuantity) {
+      return step;
+    }
     final capacity = min(stock, quantity);
     return capacity - capacity % step;
   }
@@ -855,12 +858,23 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     );
   }
 
+  int? wholesaleSubtotal() {
+    var subtotal = 0;
+    for (final entry in cart.entries) {
+      final price = products[entry.key]!['unit_price_minor'] as int?;
+      if (price == null) return null;
+      subtotal += price * entry.value;
+    }
+    return subtotal;
+  }
+
   Widget cartPane() {
     final theme = Theme.of(context);
     final invalidWholesale = partner &&
         cart.entries.any((entry) =>
             wholesaleOrderableQuantity(products[entry.key]!, entry.value) !=
             entry.value);
+    final subtotal = partner && !invalidWholesale ? wholesaleSubtotal() : null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -929,6 +943,27 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   ],
                 ),
               ),
+          if (partner) ...[
+            const Divider(),
+            if (invalidWholesale)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                    'Исправьте количество или уберите недоступные товары.'),
+              )
+            else
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Сумма товаров'),
+                subtitle: subtotal == null
+                    ? const Text('Сумма уточнится при расчёте заказа.')
+                    : null,
+                trailing: subtotal == null
+                    ? null
+                    : Text(formatSom(subtotal),
+                        style: theme.textTheme.titleMedium),
+              ),
+          ],
           FilledButton(
               onPressed: updatingCart || invalidWholesale ? null : checkout,
               child: Text(context.tr('Оформить заказ'))),
