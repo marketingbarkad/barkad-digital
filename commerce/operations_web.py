@@ -6,6 +6,7 @@ from django.core.paginator import Paginator
 from django.db.models import Prefetch, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -134,6 +135,9 @@ CLAIM_STATUSES = {
     "open": "Новые", "reviewing": "На рассмотрении", "accepted": "Одобренные", "rejected": "Отклонённые",
 }
 
+CLAIM_ASSIGNEES = {"mine": "Мои", "unassigned": "Без ответственного"}
+CLAIM_DEADLINES = {"overdue": "Просроченные", "today": "На сегодня", "unset": "Без срока"}
+
 
 CANCELLATION_STATUSES = {
     "pending_review": "На рассмотрении", "external_pending": "На сверке исполнения",
@@ -152,13 +156,21 @@ def order_search(query, relation):
     return matches | Q(**{f"{relation}_id": order_id})
 
 
-def support_claims(user, query, state):
+def support_claims(user, filters, today):
     rows = claims.visible_claims(user)
-    if state:
+    if state := filters.get("claim_status"):
         rows = rows.filter(status=state)
-    if query:
+    if query := filters.get("claim_q"):
         rows = rows.filter(Q(line__sku__icontains=query) | Q(line__name__icontains=query)
                            | Q(reason__icontains=query) | order_search(query, "line__order"))
+    assignee = filters.get("claim_assignee")
+    if assignee == "mine":
+        rows = rows.filter(assigned_to=user)
+    elif assignee == "unassigned":
+        rows = rows.filter(assigned_to__isnull=True)
+    deadlines = {"overdue": Q(due_on__lt=today), "today": Q(due_on=today), "unset": Q(due_on__isnull=True)}
+    if due := filters.get("claim_due"):
+        rows = rows.filter(deadlines[due], status__in=claims.ACTIVE_CLAIM_STATUSES)
     history = ClaimAssignment.objects.select_related("actor", "assignee")
     return claim_photos.with_photos(rows.select_related("line__order__site__company", "assigned_to"), user).prefetch_related(
         Prefetch("assignments", queryset=history),
@@ -206,6 +218,10 @@ def support(request):
         return render(request, "commerce/support.html", {"error": str(problem)}, status=problem.status)
 
     claim_filters = list_filters(request.GET, "claim", CLAIM_STATUSES)
+    for key, options in (("claim_assignee", CLAIM_ASSIGNEES), ("claim_due", CLAIM_DEADLINES)):
+        value = request.GET.get(key)
+        if value in options:
+            claim_filters[key] = value
     cancel_filters = list_filters(request.GET, "cancel", CANCELLATION_STATUSES)
     claim_query, claim_status = claim_filters.get("claim_q", ""), claim_filters.get("claim_status", "")
     cancel_query, cancel_status = cancel_filters.get("cancel_q", ""), cancel_filters.get("cancel_status", "")
@@ -249,7 +265,8 @@ def support(request):
         except Problem as problem:
             error, status = str(problem), problem.status
 
-    claims_page = Paginator(support_claims(request.user, claim_query, claim_status), 60).get_page(
+    today = timezone.localdate(timezone=timezone.get_default_timezone())
+    claims_page = Paginator(support_claims(request.user, claim_filters, today), 60).get_page(
         page_params.get("claims_page"),
     )
     cancellations_page = Paginator(cancellation_queue(request.user, cancel_query, cancel_status), 60).get_page(
@@ -260,6 +277,10 @@ def support(request):
         manager_id = claims.company_manager_id(row.line.order)
         row.eligible_managers = [manager for manager in managers if manager_id is None or manager.pk == manager_id]
         row.can_decide = row.assigned_to_id is None or row.assigned_to_id == request.user.pk
+        row.active_claim = row.status in claims.ACTIVE_CLAIM_STATUSES
+        if row.active_claim and row.due_on is not None:
+            row.overdue = row.due_on < today
+            row.due_today = row.due_on == today
     prev_claim, next_claim = page_links(claims_page, "claims_page", filters)
     prev_cancel, next_cancel = page_links(cancellations_page, "cancellations_page", filters)
     for row in cancellations_page:
@@ -274,6 +295,7 @@ def support(request):
         "claim_notices": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user).filter(already_read=False)[:30]],
         "claim_query": claim_query, "claim_status": claim_status, "claim_statuses": CLAIM_STATUSES,
+        "claim_assignees": CLAIM_ASSIGNEES, "claim_deadlines": CLAIM_DEADLINES,
         "cancel_query": cancel_query, "cancel_status": cancel_status, "cancel_statuses": CANCELLATION_STATUSES,
         "prev_claim_query": prev_claim, "next_claim_query": next_claim,
         "prev_cancel_query": prev_cancel, "next_cancel_query": next_cancel,

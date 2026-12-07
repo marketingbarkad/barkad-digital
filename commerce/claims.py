@@ -10,6 +10,9 @@ from .models import Claim, Delivery
 from .sales import audit, visible_orders
 
 
+ACTIVE_CLAIM_STATUSES = ("open", "reviewing")
+
+
 def claim_view(claim):
     return {
         "id": str(claim.pk), "order_id": str(claim.line.order_id), "sku": claim.line.sku,
@@ -93,7 +96,7 @@ def lock_for_handling(user, claim_id):
 def assign_claim(user, claim_id, data):
     order, claim = lock_for_handling(user, claim_id)
     check_version(claim, data)
-    if claim.status not in {"open", "reviewing"}:
+    if claim.status not in ACTIVE_CLAIM_STATUSES:
         raise Problem("invalid_transition", "Назначение закрытой претензии недоступно.", 409)
     assignee_id = natural(data, "assignee_id", maximum=2**63 - 1)
     manager_id = company_manager_id(order)
