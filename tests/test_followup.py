@@ -5,7 +5,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Cancellation, Claim, ClaimDecision, Company, Delivery, Membership, Order, OrderLine, Picking, Product, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Cancellation, Claim, ClaimDecision, Company, Delivery, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -274,6 +274,33 @@ class ExceptionFlowTests(TestCase):
         other_order_url = reverse("partner_order", args=[self.direct_order(partner=True, key="other").pk])
         self.assertNotContains(self.client.get(other_order_url, {"claim": first.pk}), first.reason)
         self.assertEqual(self.client.get(order_url, {"claim": "invalid"}).status_code, 200)
+
+    def test_partner_claim_links_use_published_contacts_and_reference_only_the_claim(self):
+        order = self.direct_order(partner=True)
+        claim = self.seed_partner_claims(order, 1)
+        settings = PublicSettings.objects.create(values={
+            "display_name": "Barkad", "support_phone": "+996555010024",
+            "support_email": "claims+partner@example.com",
+        })
+        self.client.force_login(self.partner)
+        path = reverse("partner_order", args=[order.pk])
+        response = self.client.get(path)
+        self.assertContains(response, '<a href="tel:+996555010024">Позвонить в поддержку</a>', html=True)
+        self.assertContains(response, f'href="mailto:claims%2Bpartner@example.com?subject=BARKAD%20claim%20{claim.pk}"')
+        details_path = f"{API}/orders/{order.pk}"
+        expected = {"phone": "+996555010024", "email": "claims+partner@example.com"}
+        self.assertEqual(self.client.get(details_path).json()["claim_support"], expected)
+
+        settings.values["support_phone"] = ""
+        settings.values["support_email"] = ""
+        settings.save(update_fields=["values"])
+        response = self.client.get(path)
+        self.assertNotContains(response, "Позвонить в поддержку")
+        self.assertNotContains(response, "Написать в поддержку")
+
+        retail = self.direct_order(key="retail-no-claim-contact")
+        self.client.force_login(self.customer)
+        self.assertNotIn("claim_support", self.client.get(f"{API}/orders/{retail.pk}").json())
 
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)

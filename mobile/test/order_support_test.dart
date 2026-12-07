@@ -11,6 +11,39 @@ import 'package:barkad_digital/order_details.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
 
 void main() {
+  for (final phone in ['+996555010024', '']) {
+    testWidgets('partner claim shows only configured support channels ($phone)',
+        (tester) async {
+      final api = fakeApi((request) async {
+        expect(request.url.path, '/api/v1/orders/partner-order');
+        return respond({
+          'address': 'Бишкек',
+          'total_minor': 10000,
+          'lines': [],
+          'claim_support': {'phone': phone, 'email': 'claims@example.com'},
+          'claim_cases': [
+            {
+              'id': 'claim-01',
+              'name': 'Манты',
+              'quantity': 1,
+              'status': 'open',
+              'reason': 'Повреждение упаковки',
+              'history': [],
+            },
+          ],
+        });
+      });
+      addTearDown(api.close);
+      await tester.pumpWidget(MaterialApp(
+          home: OrderDetailsScreen(
+              api: api, id: 'partner-order', claimId: 'claim-01')));
+      await tester.pumpAndSettle();
+      expect(find.text('Написать в поддержку'), findsOneWidget);
+      expect(find.text('Позвонить в поддержку'),
+          phone.isEmpty ? findsNothing : findsOneWidget);
+    });
+  }
+
   testWidgets('partner order filters and paging use the selected site',
       (tester) async {
     final queries = <Map<String, String>>[];
