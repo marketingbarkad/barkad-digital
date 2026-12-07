@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -77,6 +78,62 @@ class OperationsTests(TestCase):
         older.refresh_from_db()
         self.assertEqual(older.status, "received")
         self.assertNotIn(str(older.delivery_id), self.client.get(older_page).content.decode())
+
+    def test_return_history_keeps_receipt_temperature_and_each_quality_measurement(self):
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
+        row = WarehouseReturn.objects.create(delivery=delivery, expected_lines={"MANTI": 4})
+        url = reverse("return_office")
+        self.client.force_login(self.warehouse)
+        self.assertContains(self.client.get(url), 'name="minutes_outside_storage"')
+        receipt = {"id": row.pk, "version": 1, "quantity": 4, "condition": "intact",
+                   "temperature_c": "-12,40", "minutes_outside_storage": "0"}
+        self.assertRedirects(self.client.post(url, receipt), url)
+
+        self.client.force_login(self.quality)
+        self.assertContains(self.client.get(url), 'name="temperature_c"')
+        for version, decision, temperature in [(2, "recheck", "-10.25"), (3, "quarantine", "-9")]:
+            self.assertRedirects(self.client.post(url, {"id": row.pk, "version": version,
+                "decision": decision, "reason": "Контроль упаковки", "temperature_c": temperature}), url)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.version), ("assessed", 4))
+        events = delivery.audit_set.order_by("happened_at", "pk")
+        self.assertEqual([(e.action, e.actor, e.return_measurement.temperature_c,
+                           e.return_measurement.minutes_outside_storage) for e in events], [
+            ("warehouse_receive", self.warehouse, Decimal("-12.40"), 0),
+            ("warehouse_quality", self.quality, Decimal("-10.25"), None),
+            ("warehouse_quality", self.quality, Decimal("-9"), None),
+        ])
+        history = self.client.get(url)
+        for temperature in ("-12,4", "-10,25", "-9"):
+            self.assertContains(history, f"Температура {temperature} °C")
+        self.assertContains(history, "Вне условий хранения 0 мин", count=1)
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(url), "-12,4", status_code=403)
+
+    def test_return_measurements_reject_invalid_values_and_remain_optional(self):
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
+        row = WarehouseReturn.objects.create(delivery=delivery, expected_lines={"MANTI": 4})
+        url = f"/warehouse-returns/{row.pk}"
+        self.client.force_login(self.warehouse)
+        receipt = {"version": 1, "actual_lines": [{"sku": "MANTI", "quantity": 4, "condition": "intact"}]}
+        for field, value in [("minutes_outside_storage", -1), ("minutes_outside_storage", 1.5),
+                             ("minutes_outside_storage", True), ("temperature_c", "NaN")]:
+            with self.subTest(field=field, value=value):
+                response = self.post(url + "/receive", receipt | {field: value})
+                self.assertEqual(response.status_code, 400)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.version), ("expected", 1))
+        self.assertFalse(delivery.audit_set.exists())
+        self.assertEqual(self.post(url + "/receive", receipt).status_code, 200)
+
+        self.client.force_login(self.quality)
+        inspection = {"version": 2, "decision": "quarantine", "reason": "Повреждение упаковки"}
+        self.assertEqual(self.post(url + "/quality", inspection | {"temperature_c": "1.234"}).status_code, 400)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.version), ("received", 2))
+        self.assertEqual(delivery.audit_set.count(), 1)
+        self.assertEqual(self.post(url + "/quality", inspection).status_code, 200)
+        self.assertEqual(delivery.audit_set.filter(return_measurement__isnull=True).count(), 2)
 
     def test_failed_delivery_warehouse_receipt_and_quality_are_distinct(self):
         delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="in_transit")
