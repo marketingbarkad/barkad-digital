@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
@@ -136,6 +138,58 @@ class PickingQualityTests(TestCase):
         result = self.submit(3, packaging=self.preparation)
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["lots"], {})
+
+    def test_quality_records_manual_temperature_in_attributed_history_without_thresholds(self):
+        self.assertEqual(self.submit(1, packaging=self.preparation).json()["status"], "quality_pending")
+        self.client.force_login(self.controller)
+        self.assertContains(self.client.get(self.office, {"task": self.order.pk}), "Фактическая температура")
+        result = self.client.post(self.office, {
+            "id": self.order.pk, "version": 2, "action": "inspect", "decision": "reject",
+            "reason": "Товар возвращён по решению ОТК", "temperature_c": "-17,25",
+            **dict.fromkeys(self.inspection, "on"),
+        })
+        self.assertEqual(result.status_code, 302)
+        self.task.refresh_from_db()
+        check = self.task.checks.latest("pk")
+        self.assertEqual(self.task.status, "discrepancy")
+        self.assertEqual(check.temperature_c, Decimal("-17.25"))
+        self.assertEqual(check.audit.actor, self.controller)
+        self.assertEqual(check.audit.reason, "Товар возвращён по решению ОТК")
+        self.assertEqual(self.collect().status_code, 409)
+        self.client.force_login(self.picker)
+        history = self.client.get(self.office, {"task": self.order.pk})
+        self.assertContains(history, "Фактическая температура")
+        self.assertContains(history, "-17,25")
+        self.assertEqual(self.client.post(self.api + "/actions", {
+            "action": "reopen", "version": 3, "reason": "Повторная сборка",
+        }, content_type="application/json").status_code, 200)
+        self.assertEqual(self.submit(4, packaging=self.preparation).json()["status"], "quality_pending")
+        self.client.force_login(self.controller)
+        accepted = self.client.post(self.api + "/quality", {
+            "version": 5, "decision": "accept", "reason": "Проверено повторно", "inspection": self.inspection,
+        }, content_type="application/json")
+        self.assertEqual(accepted.json()["status"], "ready")
+        self.assertIsNone(self.task.checks.latest("pk").temperature_c)
+        check.refresh_from_db()
+        self.assertEqual(check.temperature_c, Decimal("-17.25"))
+
+    def test_unauthorized_or_malformed_temperature_cannot_change_quality_state(self):
+        self.assertEqual(self.submit(1, packaging=self.preparation).json()["status"], "quality_pending")
+        body = {"version": 2, "decision": "accept", "reason": "Контроль", "inspection": self.inspection}
+        url = self.api + "/quality"
+        self.assertEqual(self.client.post(url, body | {"temperature_c": "-17.25"},
+                                          content_type="application/json").status_code, 403)
+        self.client.force_login(self.controller)
+        for value in ("NaN", "-17.255", "1000", True, "-17 °C"):
+            with self.subTest(value=value):
+                self.assertEqual(self.client.post(url, body | {"temperature_c": value},
+                                                  content_type="application/json").status_code, 400)
+        self.task.refresh_from_db()
+        self.assertEqual((self.task.status, self.task.version), ("quality_pending", 2))
+        self.assertEqual(self.task.checks.count(), 1)
+        response = self.client.post(url, body | {"temperature_c": 0}, content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.task.checks.latest("pk").temperature_c, Decimal("0.00"))
 
     def test_back_office_can_report_damage_with_full_quantity_without_separate_check(self):
         self.task.quality_required = False

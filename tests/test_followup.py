@@ -702,6 +702,20 @@ class ExceptionFlowTests(TestCase):
         self.assertNotContains(detail, '"cause"')
         self.assertNotContains(detail, '"damage"')
 
+    def test_temperature_violation_can_be_classified_and_reported_as_its_own_cause(self):
+        order = self.direct_order(partner=True)
+        claim = Claim.objects.create(line=order.lines.get(), user=self.partner, quantity=1,
+                                     reason="Описание покупателя", idempotency_key="temperature")
+        self.client.force_login(self.manager)
+        support = reverse("support_office")
+        self.assertRedirects(self.client.post(support, {
+            "flow": "claim", "id": claim.pk, "version": 1, "action": "review",
+            "reason": "Проверяем обращение", "cause": "temperature",
+        }), support)
+        result = self.client.get(reverse("claim_report_office"), {"group": "cause", "cause": "temperature"})
+        self.assertContains(result, "Нарушение температурного режима")
+        self.assertEqual([(row["cause"], row["total"]) for row in result.context["items"]], [("temperature", 1)])
+
     def test_claim_report_groups_and_filters_causes_including_legacy_claims(self):
         order = self.direct_order(partner=True)
         for key in ("classified", "legacy"):
