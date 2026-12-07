@@ -6,7 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Cancellation, Claim, ClaimDecision, ClaimRepeatLink, Company, Delivery, DeliveryWindow, DeliveryZone, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Cancellation, Claim, ClaimDecision, ClaimRepeatLink, Company, Delivery, DeliveryHandoff, DeliveryWindow, DeliveryZone, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -826,6 +826,54 @@ class ExceptionFlowTests(TestCase):
         self.assertNotContains(page, "Private")
         limited = self.client.get(reverse("claim_report_office"), params | {"limit": 1})
         self.assertContains(limited, 'group=zone&amp;channel=b2b&amp;cause=damage&amp;limit=1&amp;offset=1')
+
+    def test_manager_links_verified_lots_from_the_current_handoff_and_reports_by_sku(self):
+        order = self.direct_order(partner=True)
+        failed = Delivery.objects.create(order=order, assignee=self.expeditor, status="failed", is_current=False)
+        delivered = Delivery.objects.create(order=order, assignee=self.expeditor, status="partial", attempt=2)
+        sku = self.product.sku
+        for delivery, lots in (
+            (failed, {sku: [{"code": "FAILED-LOT", "quantity": 4}]}),
+            (delivered, {sku: [{"code": "BATCH-A", "quantity": 1}, {"code": "BATCH-B", "quantity": 3}],
+                         "OTHER-SKU": [{"code": "OTHER-LOT", "quantity": 1}]}),
+        ):
+            DeliveryHandoff.objects.create(delivery=delivery, collector=self.expeditor, delivery_version=1,
+                                           status="confirmed", packed_lines={}, received_lines={}, places=1, lots=lots)
+        DeliveryHandoff.objects.create(delivery=delivered, collector=self.expeditor, delivery_version=2,
+                                       status="discrepancy", packed_lines={}, received_lines={}, places=1,
+                                       lots={sku: [{"code": "REJECTED-LOT", "quantity": 4}]})
+        claim = Claim.objects.create(line=order.lines.get(), user=self.partner, quantity=2, cause="damage",
+                                     reason="Private classified", idempotency_key="lots")
+        Claim.objects.create(line=order.lines.get(), user=self.partner, quantity=1, cause="damage",
+                             reason="Private legacy", idempotency_key="no-lots")
+        support = reverse("support_office")
+        report = reverse("claim_report_office")
+        self.client.force_login(self.manager)
+        page = self.client.get(support)
+        self.assertContains(page, "Подтверждённые партии")
+        self.assertContains(page, "BATCH-A")
+        for code in ("FAILED-LOT", "REJECTED-LOT", "OTHER-LOT"):
+            self.assertNotContains(page, code)
+            self.assertEqual(self.client.post(support, {
+                "flow": "claim_lots", "id": claim.pk, "version": 1, "lot_codes": [code],
+            }).status_code, 400)
+        selection = {"flow": "claim_lots", "id": claim.pk, "version": 1, "lot_codes": ["BATCH-A", "BATCH-B"]}
+        self.assertRedirects(self.client.post(support, selection), support)
+        self.assertEqual(self.client.post(support, selection).status_code, 409)
+        params = {"group": "lot", "channel": "b2b", "cause": "damage"}
+        page = self.client.get(report, params)
+        self.assertContains(page, "Партия товара")
+        self.assertContains(page, "Партия не установлена")
+        self.assertNotContains(page, "Private")
+        self.assertEqual({(row["sku"], row["lot_code"]): row["total"] for row in page.context["items"]},
+                         {(sku, "BATCH-A"): 1, (sku, "BATCH-B"): 1, (sku, None): 1})
+        self.assertRedirects(self.client.post(support, selection | {"version": 2, "lot_codes": []}), support)
+        page = self.client.get(report, params)
+        self.assertEqual([(row["lot_code"], row["total"]) for row in page.context["items"]], [(None, 2)])
+        self.client.force_login(self.partner)
+        detail = self.client.get(f"{API}/claims/{claim.pk}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertNotContains(detail, "BATCH-A")
 
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
