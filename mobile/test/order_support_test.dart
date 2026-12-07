@@ -498,6 +498,72 @@ void main() {
     expect(orderReads, 2);
   });
 
+  testWidgets(
+      'claim discussion shows manager replies and sends partner comments',
+      (tester) async {
+    const path = '/api/v1/claims/claim-01/comments';
+    const reply = {
+      'id': 'manager-comment',
+      'author': 'manager',
+      'body': 'Проверили поставку',
+      'created_at': '2026-12-07T10:00:00Z',
+    };
+    const sent = {
+      'id': 'partner-comment',
+      'author': 'partner',
+      'body': 'Упаковка повреждена',
+      'created_at': '2026-12-07T10:10:00Z',
+    };
+    final api = fakeApi((request) async {
+      if (request.url.path == '/api/v1/orders/partner-order') {
+        return respond({
+          'site_id': 'site-one',
+          'address': 'Бишкек',
+          'total_minor': 10000,
+          'lines': [],
+          'claim_cases': [
+            {
+              'id': 'claim-01',
+              'name': 'Манты',
+              'quantity': 1,
+              'status': 'open',
+              'reason': 'Повреждение',
+              'history': [],
+            },
+          ],
+          'claim_photo_cases': [
+            {'id': 'claim-01', 'sku': 'TEST'},
+          ],
+        });
+      }
+      expect(request.url.path, path);
+      if (request.method == 'GET') {
+        return respond({
+          'items': [reply],
+          'next_offset': null
+        });
+      }
+      expect(request.headers['idempotency-key'], isNotEmpty);
+      expect(jsonDecode(request.body), {'body': sent['body']});
+      return respond(sent, 201);
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+        home: OrderDetailsScreen(
+            api: api, id: 'partner-order', claimId: 'claim-01')));
+    await tester.pumpAndSettle();
+    final discussion = find.text('Обсуждение претензии');
+    expect(discussion, findsOneWidget);
+    await tester.tap(discussion);
+    await tester.pumpAndSettle();
+    expect(find.text('Проверили поставку'), findsOneWidget);
+    expect(find.text('Менеджер'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), sent['body']!);
+    await tester.tap(find.text('Отправить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Упаковка повреждена'), findsOneWidget);
+  });
+
   testWidgets('partner opens the claim decision history from a notification',
       (tester) async {
     final api = fakeApi((request) async {

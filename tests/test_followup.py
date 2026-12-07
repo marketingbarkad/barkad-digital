@@ -365,6 +365,45 @@ class ExceptionFlowTests(TestCase):
         self.assertContains(page, data["reason"])
         self.assertContains(page, f'site={self.site.pk}&amp;order_q={self.product.sku}&amp;orders_page=2#partner-orders')
 
+    def test_b2b_claim_discussion_is_shared_and_scoped_to_its_participants(self):
+        order = self.direct_order(partner=True)
+        claim = self.seed_partner_claims(order, 1)
+        company = self.site.company
+        company.manager = self.manager
+        company.save(update_fields=["manager"])
+        users = get_user_model()
+        colleague = users.objects.create_user("colleague")
+        Membership.objects.create(user=colleague, site=self.site)
+        unrelated_manager = users.objects.create_user("other-manager")
+        StaffProfile.objects.create(user=unrelated_manager, role="manager")
+        order_page = reverse("partner_order", args=[order.pk])
+        thread = f"/business/claims/{claim.pk}/discussion/"
+        api = f"/claims/{claim.pk}/comments"
+        self.client.force_login(self.partner)
+        self.assertContains(self.client.get(order_page), f'href="{thread}"')
+        data = {"body": "Упаковка повреждена при приёмке"}
+        key = {"HTTP_IDEMPOTENCY_KEY": "reply-claim-01"}
+        self.assertEqual(self.post(api, data, **key).status_code, 201)
+        self.assertEqual(self.post(api, data, **key).status_code, 200)
+        self.assertEqual(self.post(api, {"body": "Другой текст"}, **key).status_code, 409)
+
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(reverse("support_office")), f'href="{thread}"')
+        self.assertContains(self.client.get(thread), data["body"])
+        self.assertRedirects(self.client.post(thread, {"body": "Спасибо, проверим поставку", "key": "manager-reply"}), thread)
+
+        self.client.force_login(self.partner)
+        items = self.client.get(API + api).json()["items"]
+        self.assertEqual([(row["author"], row["body"]) for row in items], [
+            ("manager", "Спасибо, проверим поставку"), ("partner", data["body"]),
+        ])
+        self.assertTrue(all(set(row) == {"id", "author", "body", "created_at"} for row in items))
+        for outsider in (colleague, self.customer, unrelated_manager):
+            self.client.force_login(outsider)
+            self.assertEqual(self.client.get(API + api).status_code, 404)
+            self.assertEqual(self.post(api, data, **key).status_code, 404)
+            self.assertEqual(self.client.get(thread).status_code, 404)
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
