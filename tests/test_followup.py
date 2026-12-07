@@ -6,7 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Cancellation, Claim, ClaimDecision, Company, Delivery, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Cancellation, Claim, ClaimDecision, ClaimRepeatLink, Company, Delivery, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -672,6 +672,65 @@ class ExceptionFlowTests(TestCase):
         repeat.refresh_from_db()
         self.assertEqual(repeat.version, 1)
         self.assertRedirects(self.client.post(support, body | {"original_id": first.pk}), support)
+
+    def test_claim_report_groups_registrations_and_respects_scope_and_bishkek_period(self):
+        partner = self.direct_order(partner=True)
+        retail = self.direct_order(key="report-retail")
+        other = self.direct_order(partner=True, key="report-hidden")
+        users = get_user_model()
+        another_manager = users.objects.create_user("report-other-manager")
+        director = users.objects.create_user("report-director")
+        StaffProfile.objects.create(user=another_manager, role="manager")
+        StaffProfile.objects.create(user=director, role="director")
+        other.site = Site.objects.create(name="Hidden point", company=Company.objects.create(
+            name="Hidden company", manager=another_manager,
+        ))
+        other.save(update_fields=["site"])
+        start = datetime(2026, 12, 6, 18, tzinfo=utc_timezone.utc)
+
+        def record(order, name, status, timestamp):
+            row = Claim.objects.create(line=order.lines.get(), user=order.user, reason=name,
+                                       quantity=1, status=status, idempotency_key=name)
+            Claim.objects.filter(pk=row.pk).update(created_at=timestamp)
+            return row
+
+        first = record(partner, "Private reason", "accepted", start)
+        repeat = record(partner, "Second reason", "reviewing", start + timedelta(hours=1))
+        ClaimRepeatLink.objects.create(repeat=repeat, original=first, actor=self.manager, note="Private note")
+        record(retail, "Retail reason", "rejected", start + timedelta(hours=23, minutes=59))
+        record(other, "Other private reason", "open", start)
+        record(partner, "Previous day", "open", start - timedelta(seconds=1))
+        record(partner, "Next day", "open", start + timedelta(days=1))
+        date_filter = {"start": "2026-12-07", "end": "2026-12-07"}
+        path = "/office/reports/claims/"
+        self.client.force_login(self.manager)
+        page = self.client.get(path, date_filter)
+        self.assertContains(page, "Аналитика претензий")
+        self.assertContains(page, self.product.sku)
+        self.assertContains(page, self.product.name)
+        self.assertNotContains(page, "Private reason")
+        self.assertNotContains(page, "Private note")
+        [row] = page.context["items"]
+        self.assertEqual((row["total"], row["active"], row["accepted"], row["rejected"], row["repeats"]),
+                         (3, 1, 1, 1, 1))
+        params = date_filter | {"channel": "b2b", "group": "site"}
+        page = self.client.get(path, params)
+        self.assertContains(page, self.site.name)
+        self.assertNotContains(page, "Hidden point")
+        self.assertEqual([row["total"] for row in page.context["items"]], [2])
+        self.assertContains(self.client.get(reverse("report_office")), f'href="{path}"')
+        self.assertEqual(self.client.get(path, date_filter | {"group": "anything"}).status_code, 400)
+        self.assertEqual(self.client.get(path, date_filter | {"end": "2026-12-06"}).status_code, 400)
+
+        self.client.force_login(director)
+        page = self.client.get(path, params | {"limit": 1})
+        self.assertContains(page, "Demo shop")
+        self.assertContains(page, 'channel=b2b&amp;group=site&amp;limit=1&amp;offset=1')
+        self.assertContains(self.client.get(path, params | {"limit": 1, "offset": 1}), "Hidden point")
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.get(path, date_filter).status_code, 403)
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.get(path, date_filter).status_code, 403)
 
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
