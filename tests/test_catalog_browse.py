@@ -97,8 +97,15 @@ class CatalogBrowseTests(TestCase):
             SitePrice.objects.create(site=site, product=self.b, amount_minor=second_price)
             SitePrice.objects.create(site=site, product=self.held, amount_minor=1000)
 
-        filters = {"in_stock": 1, "sort": "price_asc", "limit": 1}
+        SitePrice.objects.create(site=north, product=self.other, amount_minor=97000)
+        SitePrice.objects.create(site=north, product=self.archived, amount_minor=500)
+        Product.objects.filter(pk=self.archived.pk).update(category="Архив")
+        SitePrice.objects.create(site=south, product=self.c, amount_minor=98000)
+        Product.objects.filter(pk=self.c.pk).update(category="Деликатесы")
+
+        filters = {"category": "Манты", "in_stock": 1, "sort": "price_asc", "limit": 1}
         first = self.items(site_id=north.pk, **filters)
+        self.assertEqual(first["categories"], ["Манты", "Пельмени"])
         self.assertEqual(first["next_offset"], 1)
         self.assertEqual([row["sku"] for row in first["items"]], [self.b.sku])
         self.assertEqual(first["items"][0]["unit_price_minor"], 17000)
@@ -108,6 +115,11 @@ class CatalogBrowseTests(TestCase):
         other_site = self.items(site_id=south.pk, **filters)
         self.assertEqual([row["sku"] for row in other_site["items"]], [self.a.sku])
         self.assertEqual(other_site["items"][0]["unit_price_minor"], 16000)
+        self.assertEqual(other_site["categories"], ["Деликатесы", "Манты"])
+        empty = self.items(site_id=north.pk, q="unknown", **filters)
+        self.assertEqual(empty["items"], [])
+        self.assertEqual(empty["categories"], first["categories"])
+        self.assertNotIn("categories", self.items())
 
     def test_sections_use_scheduled_catalog_collections_and_respect_channel(self):
         self.collection("new", ["MNT-A", "MNT-X"])

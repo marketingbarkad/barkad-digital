@@ -45,11 +45,16 @@ void main() {
           return respond(item);
         case '/api/v1/catalog/products':
           requests.add(params);
+          final north = params['site_id'] == 'north';
           return respond({
+            'categories': north ? ['Заморозка', 'Деликатесы'] : ['Тесто'],
             'items': [
-              if (secondPage) item else {...item, 'name': 'Пельмени'},
+              if (params['category'] != 'Деликатесы')
+                if (secondPage) item else {...item, 'name': 'Пельмени'},
             ],
-            'next_offset': secondPage ? null : int.parse(params['limit']!),
+            'next_offset': secondPage || params['category'] != null
+                ? null
+                : int.parse(params['limit']!),
           });
         default:
           throw StateError('Unexpected request: ${request.url}');
@@ -114,6 +119,14 @@ void main() {
 
     await tester.tap(next);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Все категории'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Деликатесы'));
+    await tester.pumpAndSettle();
+    expect(requests.last['category'], 'Деликатесы');
+    expect(requests.last['offset'], isNull);
+    expect(find.text('Товары не найдены.'), findsOneWidget);
+    expect(find.text('Деликатесы'), findsOneWidget);
     await tester.tap(find.text('Оптовик · Север'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Оптовик · Юг').last);
@@ -122,6 +135,15 @@ void main() {
     expect(requests.last['offset'], isNull);
     expect(requests.last['in_stock'], '1');
     expect(requests.last['sort'], 'price_asc');
+    expect(requests.last['category'], isNull);
+    expect(find.text('Деликатесы'), findsNothing);
+    await tester.tap(find.text('Все категории'));
+    await tester.pumpAndSettle();
+    expect(find.text('Тесто'), findsOneWidget);
+    expect(find.text('Деликатесы'), findsNothing);
+    await tester.tap(find.text('Тесто'));
+    await tester.pumpAndSettle();
+    expect(requests.last['category'], 'Тесто');
     expect(previous, findsNothing);
     expect(find.text('Пельмени'), findsOneWidget);
     expect(tester.takeException(), isNull);
