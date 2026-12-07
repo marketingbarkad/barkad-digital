@@ -564,6 +564,50 @@ void main() {
     expect(find.text('Упаковка повреждена'), findsOneWidget);
   });
 
+  testWidgets('claim comment notice opens the discussion and marks it read',
+      (tester) async {
+    final requests = <String>[];
+    final api = fakeApi((request) async {
+      final path = request.url.path;
+      requests.add('${request.method} $path');
+      switch (path) {
+        case '/api/v1/notifications':
+          return respond({
+            'items': [
+              {
+                'id': 10,
+                'order_id': 'partner-order',
+                'claim_id': 'claim-1',
+                'event': 'claim_comment',
+                'destination': 'claim_discussion',
+                'label': 'Новый комментарий к претензии',
+                'read': false,
+              },
+            ],
+          });
+        case '/api/v1/notifications/10/read':
+          return respond({'id': 10, 'read': true});
+        case '/api/v1/claims/claim-1/comments':
+          return respond({'items': []});
+        default:
+          return respond({}, 404);
+      }
+    });
+    await tester.pumpWidget(MaterialApp(home: InboxScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Новый комментарий к претензии'));
+    await tester.pumpAndSettle();
+    expect(find.text('Обсуждение претензии'), findsOneWidget);
+    expect(requests, [
+      'GET /api/v1/notifications',
+      'POST /api/v1/notifications/10/read',
+      'GET /api/v1/claims/claim-1/comments',
+    ]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Прочитано'), findsOneWidget);
+  });
+
   testWidgets('partner opens the claim decision history from a notification',
       (tester) async {
     final api = fakeApi((request) async {

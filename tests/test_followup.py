@@ -404,6 +404,65 @@ class ExceptionFlowTests(TestCase):
             self.assertEqual(self.post(api, data, **key).status_code, 404)
             self.assertEqual(self.client.get(thread).status_code, 404)
 
+    def test_b2b_claim_comment_notices_are_private_and_shared_between_channels(self):
+        order = self.direct_order(partner=True)
+        claim = self.seed_partner_claims(order, 1)
+        company = self.site.company
+        company.manager = self.manager
+        company.save(update_fields=["manager"])
+        author = get_user_model().objects.create_user("claim-author")
+        membership = Membership.objects.create(user=author, site=self.site)
+        claim.user = author
+        claim.save(update_fields=["user"])
+        thread = reverse("claim_discussion", args=[claim.pk])
+        support = reverse("support_office")
+        cabinet = reverse("partner_cabinet")
+        api = f"/claims/{claim.pk}/comments"
+        secret = "Детали только для участников обсуждения"
+        label = "Новый комментарий к претензии"
+
+        def notices():
+            return [row for row in self.client.get(API + "/notifications").json()["items"]
+                    if row["event"] == "claim_comment"]
+
+        self.client.force_login(author)
+        for status in (201, 200):
+            self.assertEqual(self.post(api, {"body": secret}, HTTP_IDEMPOTENCY_KEY="partner-notice").status_code, status)
+        self.assertEqual(notices(), [])
+        self.client.force_login(self.manager)
+        page = self.client.get(support)
+        self.assertContains(page, label, count=1)
+        self.assertNotContains(page, secret)
+        [manager_notice] = notices()
+        self.assertEqual(manager_notice["destination"], "claim_discussion")
+        self.assertEqual(manager_notice["claim_id"], str(claim.pk))
+        self.assertRedirects(self.client.post(support, {
+            "flow": "claim_notification_read", "event_id": manager_notice["id"],
+        }), support)
+        self.assertTrue(notices()[0]["read"])
+        self.assertNotContains(self.client.get(support), label)
+        self.assertRedirects(self.client.post(thread, {"body": secret, "key": "manager-notice"}), thread)
+        self.assertEqual(len(notices()), 1)
+
+        self.client.force_login(self.partner)
+        self.assertEqual(notices(), [])
+        self.assertNotContains(self.client.get(cabinet), label)
+        self.client.force_login(author)
+        [notice] = notices()
+        self.assertEqual((notice["order_id"], notice["claim_id"], notice["destination"], notice["read"]),
+                         (str(order.pk), str(claim.pk), "claim_discussion", False))
+        self.assertNotIn(secret, str(notice))
+        page = self.client.get(cabinet)
+        self.assertContains(page, f'<a href="{thread}">{label}</a>')
+        self.assertNotContains(page, secret)
+        read_path = f'/notifications/{notice["id"]}/read'
+        self.assertEqual(self.post(read_path, {}).status_code, 200)
+        self.assertContains(self.client.get(cabinet), "Прочитано")
+        membership.active = False
+        membership.save(update_fields=["active"])
+        self.assertEqual(notices(), [])
+        self.assertEqual(self.post(read_path, {}).status_code, 404)
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
