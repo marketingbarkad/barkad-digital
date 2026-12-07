@@ -163,8 +163,11 @@ void main() {
     expect(find.text('Не удалось загрузить прайс.'), findsOneWidget);
     expect(find.byType(DocumentPdfScreen), findsNothing);
     await tester.tap(priceList);
-    await tester.pumpAndSettle();
-    expect(find.byType(DocumentPdfScreen), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final preview =
+        tester.widget<DocumentPdfScreen>(find.byType(DocumentPdfScreen));
+    expect(String.fromCharCodes(preview.bytes), '%PDF-1.4');
     expect(priceListAttempts, 2);
     await tester.pageBack();
     await tester.pumpAndSettle();

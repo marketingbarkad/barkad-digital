@@ -279,28 +279,14 @@ def cabinet(request):
     })
 
 
-PRICE_LIST_FORMATS = {
-    "xlsx": (partner_price_list.excel_price_list, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-    "pdf": (partner_price_list.pdf_price_list, "application/pdf"),
-}
-
-
 @never_cache
 @login_required(login_url="partner_login")
 @require_http_methods(["GET"])
 def download_price_list(request, site_id, file_format):
     try:
-        if request.user.is_staff or staff_role(request.user):
-            raise forbidden()
-        if file_format not in PRICE_LIST_FORMATS:
-            raise missing()
-        site = sales.scoped_site(request.user, site_id)
+        return partner_price_list.download(request.user, site_id, file_format)
     except Problem as error:
         return HttpResponse(str(error), status=error.status, content_type="text/plain; charset=utf-8")
-    build, content_type = PRICE_LIST_FORMATS[file_format]
-    response = HttpResponse(build(site), content_type=content_type)
-    response["Content-Disposition"] = f'attachment; filename="barkad-price-list-{site.pk}.{file_format}"'
-    return response
 
 
 @never_cache

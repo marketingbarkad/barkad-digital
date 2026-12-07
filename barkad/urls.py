@@ -130,6 +130,7 @@ urlpatterns = [
     path("api/v1/orders/<uuid:order_id>/corrections", api.correct_order),
     path("api/v1/partner/offers", api.partner_offers),
     path("api/v1/partner/sites/<uuid:site_id>/overview", api.partner_overview),
+    path("api/v1/partner/sites/<uuid:site_id>/price-list/pdf", api.partner_price_pdf),
     path("api/v1/partner/sites/<uuid:site_id>/terms", api.partner_terms),
     path("api/v1/partner/sites/<uuid:site_id>/finance", api.partner_financials),
     path("api/v1/partner/sites/<uuid:site_id>/finance/documents/<uuid:document_id>/file", api.partner_document_file,

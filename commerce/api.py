@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import (
     access, account, bulk_crm, catalog_browse, catalog_translations, claim_photos, claims, content, courier_report, crm, delivery_monitor, dispatch, exchange, expediter_reports, expediter_routes, fulfillment, gopay, homepage, inbox, marketing, marketing_metrics,
-    operations, order_corrections, partner_finance, partners, pricing, product_reviews, push, recipes, redelivery, referrals, refunds, reporting, sales,
+    operations, order_corrections, partner_finance, partner_price_list, partners, pricing, product_reviews, push, recipes, redelivery, referrals, refunds, reporting, sales,
     retail_ui, shared_cart, site_options, staff,
     payment_register, stock_monitor,
     word_campaign,
@@ -771,6 +771,11 @@ def partner_overview(request, user, data, site_id):
             for order in overview["recent_orders"]
         ],
     }
+
+
+@api("GET")
+def partner_price_pdf(request, user, data, site_id):
+    return partner_price_list.download(user, site_id, "pdf")
 
 
 @api("GET")

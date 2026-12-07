@@ -107,6 +107,9 @@ class BarkadApi {
         query: {'version': '$version'}));
   }
 
+  Future<Uint8List> partnerPriceListBytes(String siteId) =>
+      _pdfBytes(_uri('/partner/sites/$siteId/price-list/pdf'));
+
   Future<Uint8List> _pdfBytes(Uri uri) async {
     final result =
         await _send(http.Request('GET', uri), accept: 'application/pdf');

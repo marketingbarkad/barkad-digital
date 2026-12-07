@@ -19,6 +19,7 @@ import 'order_details.dart';
 import 'partner_claims.dart';
 import 'partner_finance.dart';
 import 'partner_offers.dart';
+import 'document_pdf_screen.dart';
 import 'partner_overview.dart';
 import 'partner_terms.dart';
 import 'product_details.dart';
@@ -68,6 +69,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
   int tab = 0;
   int restoreVersion = 0;
   bool restoringCart = false;
+  bool loadingPriceList = false;
   bool syncingCart = false;
   bool sharedLoaded = false;
   int? sharedVersion;
@@ -1008,6 +1010,24 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         ],
       );
 
+  Future<void> openPriceList() async {
+    final selectedSite = site;
+    if (selectedSite == null || loadingPriceList) return;
+    setState(() => loadingPriceList = true);
+    try {
+      final bytes = await widget.api.partnerPriceListBytes(selectedSite);
+      if (!mounted || site != selectedSite || tab != 1) return;
+      openPage(DocumentPdfScreen(title: 'Оптовый прайс', bytes: bytes));
+    } catch (_) {
+      if (!mounted || site != selectedSite || tab != 1) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось загрузить прайс.')),
+      );
+    } finally {
+      if (mounted) setState(() => loadingPriceList = false);
+    }
+  }
+
   Widget catalogPane() {
     final results = feed ??= load();
     return Column(
@@ -1023,14 +1043,26 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                         label: Text(categoryLabel ?? category!),
                         onDeleted: () => openCatalog(null))),
               if (partner)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Semantics(
-                    header: true,
-                    child: Text('Оптовый каталог',
-                        style: Theme.of(context).textTheme.titleLarge),
+                Row(children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text('Оптовый каталог',
+                          style: Theme.of(context).textTheme.titleLarge),
+                    ),
                   ),
-                ),
+                  if (site != null)
+                    IconButton(
+                      tooltip: 'Прайс PDF',
+                      onPressed: loadingPriceList ? null : openPriceList,
+                      icon: loadingPriceList
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.picture_as_pdf_outlined),
+                    ),
+                ]),
               if (sites.isNotEmpty) sitePicker(),
               Row(
                 children: [

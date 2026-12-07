@@ -2,6 +2,7 @@ from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 
+from django.http import HttpResponse
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 from openpyxl import Workbook
@@ -9,6 +10,8 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from . import access, sales
+from .contracts import forbidden, missing
 from .models import SitePrice
 
 
@@ -82,3 +85,22 @@ def pdf_price_list(site):
         for sku, name, unit, price, minimum, multiple in price_rows(site):
             table.row((sku, name, unit, f"{price:.2f}".replace(".", ","), str(minimum), str(multiple)))
     return bytes(pdf.output())
+
+
+PRICE_LIST_FORMATS = {
+    "xlsx": (excel_price_list, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    "pdf": (pdf_price_list, "application/pdf"),
+}
+
+
+def download(user, site_id, file_format):
+    if user.is_staff or access.staff_role(user):
+        raise forbidden()
+    if file_format not in PRICE_LIST_FORMATS:
+        raise missing()
+    site = sales.scoped_site(user, site_id)
+    build, content_type = PRICE_LIST_FORMATS[file_format]
+    response = HttpResponse(build(site), content_type=content_type)
+    response["Content-Disposition"] = f'attachment; filename="barkad-price-list-{site.pk}.{file_format}"'
+    response["Cache-Control"] = "private, no-store"
+    return response
