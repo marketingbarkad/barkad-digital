@@ -6,7 +6,7 @@ from django.db import transaction
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import remaining_claim_quantities, require_role
-from .models import Claim, Delivery
+from .models import Claim, ClaimRepeatLink, Delivery
 from .sales import audit, visible_orders
 
 
@@ -90,6 +90,26 @@ def lock_for_handling(user, claim_id):
     if claim is None:
         raise missing()
     return order, claim
+
+
+def eligible_originals(line_id, user_id, before):
+    return Claim.objects.filter(line_id=line_id, user_id=user_id, created_at__lt=before)
+
+
+@transaction.atomic
+def link_original(user, claim_id, data):
+    _, claim = lock_for_handling(user, claim_id)
+    check_version(claim, data)
+    if hasattr(claim, "repeat_link"):
+        raise Problem("claim_already_linked", "У претензии уже есть связь с исходной.", 409)
+    original_id = identity(data.get("original_id"))
+    original = eligible_originals(claim.line_id, claim.user_id, claim.created_at).filter(pk=original_id).first()
+    if original is None:
+        raise bad_input("original_id")
+    note = text_field(data, "note", 400)
+    ClaimRepeatLink.objects.create(repeat=claim, original=original, actor=user, note=note)
+    claim.version += 1
+    claim.save(update_fields=("version",))
 
 
 @transaction.atomic

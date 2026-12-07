@@ -28,7 +28,7 @@
     {% for name, value in cancel_context.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <label>Поиск по претензиям
       <input type="search" name="claim_q" value="{{ claim_query }}" maxlength="160"
-             placeholder="Номер заказа, товар, компания или причина">
+             placeholder="Номер претензии или заказа, товар, компания или причина">
     </label>
     <label>Статус претензии
       <select name="claim_status">
@@ -58,9 +58,48 @@
     {% if claim_context_query %}<a href="{% url 'support_office' %}{% if cancel_context_query %}?{{ cancel_context_query }}{% endif %}#support-claims">Сбросить фильтры</a>{% endif %}
   </form>
   {% for row in claims %}
-  <article class="work-item">
+  <article class="work-item" id="claim-{{ row.pk }}">
+    <p>Претензия {{ row.pk }}</p>
     <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
     <p>{{ row.reason }} · {{ row.status }}</p>
+    {% with support_url=request.path repeat_link=row.repeat_link repeats=row.repeat_links.all %}
+    {% if repeat_link %}
+    <p>Исходная претензия <a href="{{ support_url }}?claim_q={{ repeat_link.original_id }}#claim-{{ repeat_link.original_id }}">{{ repeat_link.original_id }}</a></p>
+    <p>{{ repeat_link.actor.username }} · <time datetime="{{ repeat_link.created_at|date:'c' }}">{{ repeat_link.created_at|date:"d.m.Y H:i" }}</time> · {{ repeat_link.note }}</p>
+    {% elif row.original_choices %}
+    <details>
+      <summary>Связать с исходной претензией</summary>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="flow" value="claim_link_original">
+        <input type="hidden" name="id" value="{{ row.pk }}">
+        <input type="hidden" name="version" value="{{ row.version|unlocalize }}">
+        <label>Исходная претензия
+          <select name="original_id" required>
+            <option value="">Выберите претензию</option>
+            {% for original in row.original_choices %}
+            <option value="{{ original.pk }}">{{ original.created_at|date:"d.m.Y H:i" }} · {{ original.reason|truncatechars:80 }} · {{ original.pk }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Основание связи <input name="note" maxlength="400" required></label>
+        <button>Сохранить связь</button>
+      </form>
+    </details>
+    {% elif row.has_original %}
+    <p><a href="{{ support_url }}?claim_q={{ row.pk }}#claim-{{ row.pk }}">Связать с исходной претензией</a></p>
+    {% endif %}
+    {% if repeats %}
+    <details>
+      <summary>Повторные претензии</summary>
+      <ul>
+        {% for link in repeats %}
+        <li><a href="{{ support_url }}?claim_q={{ link.repeat_id }}#claim-{{ link.repeat_id }}">{{ link.repeat_id }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% endwith %}
     {% if row.line.order.site_id %}<p><a href="{% url 'claim_discussion' row.pk %}">Обсуждение претензии</a></p>{% endif %}
     {% if row.visible_photos %}
     <ul>

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods
 from . import claim_photos, claims, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
-from .models import Audit, ClaimAssignment
+from .models import Audit, ClaimAssignment, ClaimRepeatLink
 from .fulfillment import require_role
 from .redelivery import REDISPATCH_DECISION, may_release
 
@@ -161,8 +161,13 @@ def support_claims(user, filters, today):
     if state := filters.get("claim_status"):
         rows = rows.filter(status=state)
     if query := filters.get("claim_q"):
-        rows = rows.filter(Q(line__sku__icontains=query) | Q(line__name__icontains=query)
-                           | Q(reason__icontains=query) | order_search(query, "line__order"))
+        matches = (Q(line__sku__icontains=query) | Q(line__name__icontains=query)
+                   | Q(reason__icontains=query) | order_search(query, "line__order"))
+        try:
+            matches |= Q(pk=UUID(query))
+        except ValueError:
+            pass
+        rows = rows.filter(matches)
     assignee = filters.get("claim_assignee")
     if assignee == "mine":
         rows = rows.filter(assigned_to=user)
@@ -172,8 +177,12 @@ def support_claims(user, filters, today):
     if due := filters.get("claim_due"):
         rows = rows.filter(deadlines[due], status__in=claims.ACTIVE_CLAIM_STATUSES)
     history = ClaimAssignment.objects.select_related("actor", "assignee")
-    return claim_photos.with_photos(rows.select_related("line__order__site__company", "assigned_to"), user).prefetch_related(
+    rows = rows.select_related("line__order__site__company", "assigned_to", "repeat_link__actor").annotate(
+        has_original=Exists(claims.eligible_originals(OuterRef("line_id"), OuterRef("user_id"), OuterRef("created_at"))),
+    )
+    return claim_photos.with_photos(rows, user).prefetch_related(
         Prefetch("assignments", queryset=history),
+        Prefetch("repeat_links", queryset=ClaimRepeatLink.objects.all()),
     )
 
 
@@ -241,6 +250,10 @@ def support(request):
                     request.user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1),
                 )
                 anchor = "support-notifications"
+            elif flow == "claim_link_original":
+                row_id, data = submission(request)
+                claims.link_original(request.user, row_id, data)
+                anchor = "support-claims"
             elif flow == "claim_assignment":
                 row_id, data = submission(request)
                 try:
@@ -274,6 +287,8 @@ def support(request):
     )
     managers = list(claims.active_managers())
     for row in claims_page:
+        if row.has_original and str(row.pk) == claim_query and not hasattr(row, "repeat_link"):
+            row.original_choices = claims.eligible_originals(row.line_id, row.user_id, row.created_at)
         manager_id = claims.company_manager_id(row.line.order)
         row.eligible_managers = [manager for manager in managers if manager_id is None or manager.pk == manager_id]
         row.can_decide = row.assigned_to_id is None or row.assigned_to_id == request.user.pk

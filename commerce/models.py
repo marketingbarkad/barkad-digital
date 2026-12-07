@@ -327,6 +327,20 @@ class Claim(Identified):
         ]
 
 
+class ClaimRepeatLink(models.Model):
+    repeat = models.OneToOneField(Claim, related_name="repeat_link", on_delete=models.PROTECT)
+    original = models.ForeignKey(Claim, related_name="repeat_links", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    note = models.CharField(max_length=400)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(repeat=models.F("original")), name="claim_repeat_distinct"),
+        ]
+
+
 class ClaimAssignment(models.Model):
     claim = models.ForeignKey(Claim, related_name="assignments", on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="claim_allocations", on_delete=models.PROTECT)
