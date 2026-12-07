@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
@@ -60,6 +62,7 @@ class OperationsTests(TestCase):
         WarehouseReturn.objects.bulk_create([
             WarehouseReturn(delivery=delivery, expected_lines={"MANTI": 4}) for delivery in deliveries[1:]
         ])
+        WarehouseReturn.objects.filter(pk=older.pk).update(created_at=older.created_at - timedelta(days=1))
         self.client.force_login(self.warehouse)
         url = "/office/returns/"
         filters = f"return_q={self.order.pk}&return_status=expected"

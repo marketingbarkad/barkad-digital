@@ -80,6 +80,7 @@ class ExceptionFlowTests(TestCase):
             Claim(line=line, user=order.user, quantity=1, reason="Newer claim", idempotency_key=f"newer-{index}")
             for index in range(60)
         ])
+        Claim.objects.filter(pk=older.pk).update(created_at=older.created_at - timedelta(days=1))
         self.client.force_login(self.manager)
         url = reverse("support_office")
         query = "claim_q=S-10&claim_status=open"
