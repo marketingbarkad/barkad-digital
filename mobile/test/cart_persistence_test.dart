@@ -93,6 +93,9 @@ void main() {
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     var catalogAvailable = true;
+    var price = 13000;
+    var multiple = 2;
+    final refreshedSites = <String>[];
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
@@ -105,9 +108,15 @@ void main() {
             ],
           });
         case '/api/v1/catalog/products':
+          final filters = request.url.queryParametersAll;
+          if (filters['sku'] case final skus?) {
+            expect(skus, ['TEST']);
+            refreshedSites.add(filters['site_id']!.single);
+          }
           return respond({
             'items': [
-              if (catalogAvailable) {...item, 'multiple': 2}
+              if (catalogAvailable)
+                {...item, 'multiple': multiple, 'unit_price_minor': price}
             ]
           });
       }
@@ -128,6 +137,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Добавить в корзину'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Добавить в корзину'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Тест · Второй магазин').last);
@@ -140,7 +151,7 @@ void main() {
     await tester.tap(find.text('Каталог'));
     await tester.pumpAndSettle();
     expect(find.text('Корзина (1)'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Тест · Второй магазин').last);
@@ -148,11 +159,30 @@ void main() {
     expect(find.text('Корзина (1)'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
 
+    price = 17500;
+    multiple = 3;
+    await restart();
+    await tester.tap(find.text('Корзина (1)'));
+    await tester.pumpAndSettle();
+    expect(refreshedSites, isNotEmpty);
+    expect(refreshedSites.last, 'site-a');
+    expect(find.text('175,00 сом / уп.'), findsOneWidget);
+    expect(find.text('Количество: 4 · кратность заказа: 3'), findsOneWidget);
+    final checkout = find.widgetWithText(FilledButton, 'Оформить заказ');
+    expect(tester.widget<FilledButton>(checkout).onPressed, isNull);
+
+    await tester.tap(find.text('Изменить количество на 3'));
+    await tester.pumpAndSettle();
+    expect(find.text('3'), findsOneWidget);
+    expect(tester.widget<FilledButton>(checkout).onPressed, isNotNull);
+
     catalogAvailable = false;
     await restart();
     await tester.tap(find.text('Корзина (1)'));
     await tester.pumpAndSettle();
     expect(find.text('Манты'), findsOneWidget);
+    expect(find.text('Товар недоступен для этой точки.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(checkout).onPressed, isNull);
     await tester.tap(find.byTooltip('Убрать товар'));
     await tester.pumpAndSettle();
     expect(find.text('Корзина пуста.'), findsOneWidget);
