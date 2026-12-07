@@ -93,6 +93,7 @@ void main() {
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     var catalogAvailable = true;
+    var pricesReachable = true;
     var price = 13000;
     var multiple = 2;
     final refreshedSites = <String>[];
@@ -112,6 +113,7 @@ void main() {
           if (filters['sku'] case final skus?) {
             expect(skus, ['TEST']);
             refreshedSites.add(filters['site_id']!.single);
+            if (!pricesReachable) return respond({}, 503);
           }
           return respond({
             'items': [
@@ -168,6 +170,8 @@ void main() {
     expect(refreshedSites.last, 'site-a');
     expect(find.text('175,00 сом / уп.'), findsOneWidget);
     expect(find.text('Количество: 4 · кратность заказа: 3'), findsOneWidget);
+    expect(find.text('Исправьте количество или уберите недоступные товары.'),
+        findsOneWidget);
     final checkout = find.widgetWithText(FilledButton, 'Оформить заказ');
     expect(tester.widget<FilledButton>(checkout).onPressed, isNull);
 
@@ -176,12 +180,36 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(tester.widget<FilledButton>(checkout).onPressed, isNotNull);
 
+    expect(find.text('Сумма товаров'), findsOneWidget);
+    expect(find.text('525,00 сом'), findsOneWidget);
+
+    multiple = 4;
+    await restart();
+    await tester.tap(find.text('Корзина (1)'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(checkout).onPressed, isNull);
+    await tester.tap(find.text('Изменить количество на 4'));
+    await tester.pumpAndSettle();
+    expect(find.text('700,00 сом'), findsOneWidget);
+    expect(tester.widget<FilledButton>(checkout).onPressed, isNotNull);
+
+    pricesReachable = false;
+    await restart();
+    await tester.tap(find.text('Корзина (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Количество: 4 · цена при расчёте'), findsOneWidget);
+    expect(find.text('Сумма уточнится при расчёте заказа.'), findsOneWidget);
+    expect(find.text('700,00 сом'), findsNothing);
+    expect(tester.widget<FilledButton>(checkout).onPressed, isNotNull);
+
+    pricesReachable = true;
     catalogAvailable = false;
     await restart();
     await tester.tap(find.text('Корзина (1)'));
     await tester.pumpAndSettle();
     expect(find.text('Манты'), findsOneWidget);
     expect(find.text('Товар недоступен для этой точки.'), findsOneWidget);
+    expect(find.text('700,00 сом'), findsNothing);
     expect(tester.widget<FilledButton>(checkout).onPressed, isNull);
     await tester.tap(find.byTooltip('Убрать товар'));
     await tester.pumpAndSettle();
