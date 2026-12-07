@@ -1,7 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
+import 'package:barkad_digital/document_pdf_screen.dart';
 import 'package:barkad_digital/workspace.dart';
 
 import 'journeys_test.dart' show fakeApi, respond;
@@ -14,6 +16,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    var priceListAttempts = 0;
     final requests = <Map<String, String>>[];
     final api = fakeApi((request) async {
       final params = request.url.queryParameters;
@@ -40,6 +43,13 @@ void main() {
             },
             'recent_orders': [],
           });
+        case '/api/v1/partner/sites/south/price-list/pdf':
+          expect(params, isEmpty);
+          expect(request.headers['authorization'], 'Bearer partner-session');
+          expect(request.headers['accept'], 'application/pdf');
+          if (++priceListAttempts == 1) return respond({}, 403);
+          return http.Response('%PDF-1.4', 200,
+              headers: {'content-type': 'application/pdf'});
         case '/api/v1/catalog/products/manty':
           expect(params['site_id'], 'north');
           return respond(item);
@@ -60,6 +70,7 @@ void main() {
           throw StateError('Unexpected request: ${request.url}');
       }
     });
+    api.token = 'partner-session';
     addTearDown(api.close);
     await tester.pumpWidget(MaterialApp(
       home: Workspace(
@@ -146,6 +157,19 @@ void main() {
     expect(requests.last['category'], 'Тесто');
     expect(previous, findsNothing);
     expect(find.text('Пельмени'), findsOneWidget);
+    final priceList = find.byTooltip('Прайс PDF');
+    await tester.tap(priceList);
+    await tester.pumpAndSettle();
+    expect(find.text('Не удалось загрузить прайс.'), findsOneWidget);
+    expect(find.byType(DocumentPdfScreen), findsNothing);
+    await tester.tap(priceList);
+    await tester.pumpAndSettle();
+    expect(find.byType(DocumentPdfScreen), findsOneWidget);
+    expect(priceListAttempts, 2);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(requests.last['category'], 'Тесто');
+    expect(find.text('Тесто'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -5,6 +5,7 @@ from django.test import TestCase
 from openpyxl import load_workbook
 from pypdf import PdfReader
 
+from commerce.access import new_session
 from commerce.models import Company, Membership, Product, Site, SitePrice
 
 
@@ -95,3 +96,24 @@ class PartnerPriceListTests(TestCase):
         response = self.client.get("/business/account/", {"site": self.second.pk, "q": "ничего"})
         for file_format in ("xlsx", "pdf"):
             self.assertContains(response, f'href="/business/account/{self.second.pk}/price-list/{file_format}/"')
+
+    def test_mobile_pdf_uses_partner_session_and_exact_active_site(self):
+        def get(site, user=None):
+            headers = {"Authorization": f"Bearer {new_session(user)['token']}"} if user else {}
+            return self.client.get(f"/api/v1/partner/sites/{site.pk}/price-list/pdf", headers=headers)
+
+        self.assertEqual(get(self.first).status_code, 401)
+        self.assertEqual(get(self.other, self.buyer).status_code, 404)
+        self.assertEqual(get(self.first, self.staff).status_code, 403)
+        response = get(self.second, self.buyer)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn("no-store", response["Cache-Control"])
+        text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+        for value in ("Юг", "Үй мантысы", "192,00"):
+            self.assertIn(value, text)
+        self.assertNotIn("180,50", text)
+        self.assertNotIn("Архив", text)
+        self.second.active = False
+        self.second.save(update_fields=["active"])
+        self.assertEqual(get(self.second, self.buyer).status_code, 404)
