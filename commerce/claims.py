@@ -11,7 +11,7 @@ from .sales import audit, visible_orders
 def claim_view(claim):
     return {
         "id": str(claim.pk), "order_id": str(claim.line.order_id), "sku": claim.line.sku,
-        "quantity": claim.quantity, "reason": claim.reason, "status": claim.status,
+        "name": claim.line.name, "quantity": claim.quantity, "reason": claim.reason, "status": claim.status,
         "created_at": claim.created_at.isoformat(), "version": claim.version,
     }
 

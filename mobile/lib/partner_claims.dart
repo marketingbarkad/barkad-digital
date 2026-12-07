@@ -19,11 +19,21 @@ class PartnerClaimsScreen extends StatefulWidget {
 
 class _PartnerClaimsScreenState extends State<PartnerClaimsScreen> {
   static const pageSize = 25;
+  static const statusLabels = {
+    '': 'Все статусы',
+    'open': 'Новые',
+    'reviewing': 'На рассмотрении',
+    'accepted': 'Одобренные',
+    'rejected': 'Отклонённые',
+  };
+
+  String status = '';
   int offset = 0;
   late Future<Json> feed = fetch();
 
   Future<Json> fetch() => widget.api.get('/claims', query: {
         'site_id': widget.siteId,
+        if (status.isNotEmpty) 'status': status,
         'limit': '$pageSize',
         'offset': '$offset',
       });
@@ -48,6 +58,31 @@ class _PartnerClaimsScreenState extends State<PartnerClaimsScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: Text(context.tr('Претензии')),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButton<String>(
+                value: status,
+                isExpanded: true,
+                items: [
+                  for (final option in statusLabels.entries)
+                    DropdownMenuItem(
+                      value: option.key,
+                      child: Text(context.tr(option.value)),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value == null || value == status) return;
+                  setState(() {
+                    status = value;
+                    offset = 0;
+                    feed = fetch();
+                  });
+                },
+              ),
+            ),
+          ),
           actions: [
             IconButton(
               onPressed: () => loadPage(0),
@@ -90,7 +125,10 @@ class _PartnerClaimsScreenState extends State<PartnerClaimsScreen> {
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text("${claim['sku']} × ${claim['quantity']}"),
+                          Text(
+                              "${claim['name'] ?? claim['sku']} × ${claim['quantity']}"),
+                          if (claim['name'] is String)
+                            Text(claim['sku'] as String),
                           Text(context.tr(claimStatusLabel(claim['status']))),
                           if (claim['created_at'] case final String created)
                             Text(orderEventTime(created)),

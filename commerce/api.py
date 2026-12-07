@@ -870,6 +870,10 @@ def claim_list(request, user, data):
         except ValueError:
             raise bad_input("site_id") from None
         rows = rows.filter(line__order__site_id=site_id)
+    if status := request.GET.get("status"):
+        if status not in retail_ui.CLAIM_STATES:
+            raise bad_input("status")
+        rows = rows.filter(status=status)
     return listing(request, rows, claims.claim_view)
 
 
