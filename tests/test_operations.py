@@ -138,9 +138,13 @@ class OperationsTests(TestCase):
     def test_failed_delivery_warehouse_receipt_and_quality_are_distinct(self):
         delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="in_transit")
         self.client.force_login(self.courier)
-        result = self.post(f"/deliveries/{delivery.pk}/actions", {"action":"fail","version":1,"reason":"Клиент отсутствует"})
+        result = self.post(f"/deliveries/{delivery.pk}/actions", {
+            "action": "fail", "version": 1, "reason": "Клиент отсутствует", "temperature_c": "-9,50",
+        })
         self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["completion_temperature_c"], "-9.50")
         self.client.force_login(self.warehouse)
+        self.assertContains(self.client.get(reverse("return_office")), "Температура при завершении доставки -9,50 °C")
         listing = self.client.get(API + "/warehouse-returns")
         self.assertEqual(listing.status_code, 200, listing.content)
         task = listing.json()["items"][0]

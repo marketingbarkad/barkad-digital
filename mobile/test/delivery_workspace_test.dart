@@ -176,6 +176,7 @@ void main() {
                 'id': 'a',
                 'position': 1,
                 'status': failed ? 'failed' : 'in_transit',
+                if (failed) 'completion_temperature_c': '-9.50',
                 'address': 'Первая точка',
                 'actions': failed ? [] : ['fail'],
                 'delivery_window': {
@@ -198,8 +199,12 @@ void main() {
           });
         case '/api/v1/deliveries/a/actions':
           expect(request.headers['idempotency-key'], isNotEmpty);
-          expect(jsonDecode(request.body),
-              {'version': 3, 'action': 'fail', 'reason': 'Клиент недоступен'});
+          expect(jsonDecode(request.body), {
+            'version': 3,
+            'action': 'fail',
+            'reason': 'Клиент недоступен',
+            'temperature_c': '-9,50',
+          });
           failed = true;
           return respond({'status': 'failed'});
       }
@@ -226,12 +231,26 @@ void main() {
             .widget,
         isA<FilledButton>()
             .having((button) => button.onPressed, 'onPressed', isNull));
-    await tester.enterText(find.byType(TextField), 'Клиент недоступен');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Причина'), 'Клиент недоступен');
+    final temperature = find.byKey(const ValueKey('completion-temperature'));
+    expect(temperature, findsOneWidget);
+    await tester.enterText(temperature, '-9,500');
+    await tester.pump();
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Подтвердить'))
+            .onPressed,
+        isNull);
+    await tester.enterText(temperature, '-9,50');
     await tester.pump();
     await tester.tap(find.text('Подтвердить'));
     await tester.pumpAndSettle();
     expect(failed, isTrue);
     expect(find.text('Неуспешная попытка'), findsOneWidget);
+    expect(find.text('Температура при завершении доставки -9,50 °C'),
+        findsOneWidget);
     expect(find.text('Утренняя смена'), findsOneWidget);
     await tester.tap(find.text('Задания'));
     await tester.pumpAndSettle();

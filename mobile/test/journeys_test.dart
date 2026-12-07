@@ -345,7 +345,8 @@ void main() {
         findsOneWidget);
     await tester.tap(find.text('Подтвердить доставку'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Принято покупателем');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Получатель'), 'Принято покупателем');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Подтвердить'));
     await tester.pumpAndSettle();

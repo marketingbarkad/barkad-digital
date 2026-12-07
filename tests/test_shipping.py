@@ -99,6 +99,38 @@ class ShippingTests(TestCase):
         self.assertContains(page, "Выдача у ворот 2")
         self.assertNotContains(self.login("other").get(self.office), "Выдача у ворот 2")
 
+    def test_final_temperature_is_available_for_delivered_and_partial_attempts(self):
+        for channel, role, action, temperature, expected, status in (
+            ("b2c", "courier", "deliver", "0", "0.00", "delivered"),
+            ("b2b", "expediter", "partial", "-11,25", "-11.25", "partial"),
+        ):
+            with self.subTest(action=action):
+                delivery = self.order(channel)
+                Delivery.objects.filter(pk=delivery.pk).update(status="in_transit")
+                Order.objects.filter(pk=delivery.order_id).update(status="in_progress")
+                recipient = self.login(role)
+                fields = {"reason": "Учебная приёмка", "key": "temperature-at-stop"}
+                if action == "partial":
+                    fields["actual_lines"] = [{"sku": "BOX", "quantity": 1}]
+                invalid = self.post(recipient, delivery, action, **fields, temperature_c="NaN")
+                self.assertEqual(invalid.status_code, 400)
+                self.assertFalse(delivery.audit_set.exists())
+                self.assertEqual(Delivery.objects.get(pk=delivery.pk).version, 1)
+                response = self.post(recipient, delivery, action, **fields, temperature_c=temperature)
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(response.json()["completion_temperature_c"], expected)
+                replay = self.post(recipient, delivery, action, **fields, temperature_c=temperature)
+                self.assertEqual(replay.json()["completion_temperature_c"], expected)
+                self.assertEqual(delivery.audit_set.filter(action=f"delivery_{action}").count(), 1)
+                delivery.refresh_from_db()
+                self.assertEqual(delivery.status, status)
+                self.assertEqual(delivery.completion_temperature_c, Decimal(expected))
+                registry = self.login("logist").get("/api/v1/office/deliveries", {"channel": channel}).json()
+                self.assertEqual(registry["items"][0]["completion_temperature_c"], expected)
+                buyer = self.login("buyer").get(f"/api/v1/orders/{delivery.order_id}")
+                self.assertEqual(buyer.status_code, 200)
+                self.assertNotIn("completion_temperature_c", buyer.json())
+
     def test_recipient_temperature_is_validated_and_kept_separate_from_warehouse(self):
         for channel, role in (("b2c", "courier"), ("b2b", "expediter")):
             with self.subTest(role=role):
