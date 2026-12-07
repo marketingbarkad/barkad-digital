@@ -11,7 +11,11 @@ import 'package:barkad_digital/order_details.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail, item;
 
 void main() {
-  for (final phone in ['+996555010024', '']) {
+  for (final (phone, isManager) in [
+    ('+996555010024', false),
+    ('', false),
+    ('+996555010020', true)
+  ]) {
     testWidgets('partner claim shows only configured support channels ($phone)',
         (tester) async {
       final api = fakeApi((request) async {
@@ -48,15 +52,18 @@ void main() {
                 return phone.isNotEmpty;
               })));
       await tester.pumpAndSettle();
-      expect(find.text('Написать в поддержку'), findsOneWidget);
-      expect(find.text('Позвонить в поддержку'),
-          phone.isEmpty ? findsNothing : findsOneWidget);
-      await tester.tap(find.text('Написать в поддержку'));
+      final emailAction =
+          find.text(isManager ? 'Написать менеджеру' : 'Написать в поддержку');
+      final phoneAction = find
+          .text(isManager ? 'Позвонить менеджеру' : 'Позвонить в поддержку');
+      expect(emailAction, findsOneWidget);
+      expect(phoneAction, phone.isEmpty ? findsNothing : findsOneWidget);
+      await tester.tap(emailAction);
       await tester.pumpAndSettle();
       expect(launched.single,
           'mailto:claims%2Bpartner@example.com?subject=BARKAD%20claim%20claim-01');
       if (phone.isNotEmpty) {
-        await tester.tap(find.text('Позвонить в поддержку'));
+        await tester.tap(phoneAction);
         await tester.pumpAndSettle();
         expect(launched.last, 'tel:$phone');
       } else {

@@ -302,6 +302,49 @@ class ExceptionFlowTests(TestCase):
         self.client.force_login(self.customer)
         self.assertNotIn("claim_support", self.client.get(f"{API}/orders/{retail.pk}").json())
 
+    def test_partner_claim_uses_only_the_assigned_active_managers_published_contact(self):
+        order = self.direct_order(partner=True)
+        self.seed_partner_claims(order, 1)
+        PublicSettings.objects.create(values={"support_phone": "+996555010024"})
+        admin = get_user_model().objects.create_superuser("contact-admin")
+        self.manager.email = "private@example.com"
+        self.manager.save(update_fields=["email"])
+        company = self.site.company
+        company.manager = self.manager
+        company.save(update_fields=["manager"])
+        settings_path = reverse("staff_history", args=[self.manager.pk])
+        claim_path = reverse("partner_order", args=[order.pk])
+        details_path = f"{API}/orders/{order.pk}"
+        change = {"version": 1, "client_phone": "+996 (555) 010-020",
+                  "client_email": "work@example.com", "reason": "Линия оптовых клиентов"}
+
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.post(settings_path, change).status_code, 403)
+        self.assertNotContains(self.client.get(claim_path), "private@example.com")
+        self.assertContains(self.client.get(claim_path), "Позвонить в поддержку")
+
+        self.client.force_login(admin)
+        self.assertContains(self.client.get(settings_path), "Рабочий телефон для партнёров")
+        self.assertEqual(self.client.post(settings_path, change | {"client_email": "invalid"}).status_code, 400)
+        self.assertRedirects(self.client.post(settings_path, change), settings_path)
+        self.assertContains(self.client.get(settings_path), "Рабочие контакты изменены")
+        self.assertEqual(self.client.post(settings_path, change).status_code, 409)
+
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.get(details_path).json()["claim_support"], {
+            "phone": "+996555010020", "email": "work@example.com", "recipient": "manager",
+        })
+        self.assertContains(self.client.get(claim_path), "Написать менеджеру")
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(details_path).status_code, 404)
+
+        self.manager.is_active = False
+        self.manager.save(update_fields=["is_active"])
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.get(details_path).json()["claim_support"], {
+            "phone": "+996555010024", "email": "",
+        })
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
