@@ -28,11 +28,16 @@ class PartnerSupportEntryTests(TestCase):
         self.client.force_login(owner)
         self.assertContains(self.client.get(path), "Подать претензию")
         payload = {"flow":"claim","sku":"S-1","quantity":"1","reason":"Повреждена коробка","key":"claim-form"}
-        self.assertRedirects(self.client.post(path, payload), path)
-        self.assertContains(self.client.get(path), "Повреждена коробка")
-        self.assertRedirects(self.client.post(path, payload), path)
-        self.assertEqual(self.client.get("/api/v1/claims").json()["items"][0]["quantity"], 1)
+        response = self.client.post(path, payload)
+        [claim] = self.client.get("/api/v1/claims").json()["items"]
+        self.assertEqual(claim["quantity"], 1)
+        target = f'{path}?claim={claim["id"]}#claim-{claim["id"]}'
+        self.assertRedirects(response, target)
+        self.assertContains(self.client.get(target), "Повреждена коробка")
+        self.assertRedirects(self.client.post(path, payload), target)
         self.assertEqual(len(self.client.get("/api/v1/claims").json()["items"]), 1)
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.get(target).status_code, 404)
 
     def test_partner_web_notifications_share_receipts_with_app_and_respect_selected_site(self):
         users = get_user_model()
