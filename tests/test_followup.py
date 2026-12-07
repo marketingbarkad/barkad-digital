@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as utc_timezone
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
@@ -96,6 +97,82 @@ class ExceptionFlowTests(TestCase):
         older.refresh_from_db()
         self.assertEqual(older.status, "reviewing")
         self.assertNotContains(self.client.get(second_url), older.reason)
+
+    def test_support_claim_deadlines_use_bishkek_date_for_active_scoped_claims(self):
+        partner = self.direct_order(partner=True)
+        scoped_out = self.direct_order(partner=True, key="other-company")
+        other_manager = get_user_model().objects.create_user("deadline-manager")
+        StaffProfile.objects.create(user=other_manager, role="manager")
+        scoped_out.site = Site.objects.create(
+            name="Other site", company=Company.objects.create(name="Other deadline company", manager=other_manager),
+        )
+        scoped_out.save(update_fields=["site"])
+        self.client.force_login(self.manager)
+        path = reverse("support_office")
+        now = datetime(2026, 12, 6, 19, tzinfo=utc_timezone.utc)
+        today = datetime(2026, 12, 7).date()
+
+        def claim(order, reason, *, owner=None, due=None, state="open"):
+            return Claim.objects.create(line=order.lines.get(), user=order.user, quantity=1, reason=reason,
+                                        idempotency_key=reason, assigned_to=owner, due_on=due, status=state)
+
+        late = claim(partner, "My overdue", owner=self.manager, due=today - timedelta(days=1))
+        current = claim(partner, "My deadline today", owner=self.manager, due=today, state="reviewing")
+        upcoming = claim(partner, "Future claim", owner=self.manager, due=today + timedelta(days=1))
+        unassigned = claim(partner, "Queue without deadline")
+        theirs = claim(partner, "Another manager overdue", owner=other_manager, due=late.due_on)
+        closed = claim(partner, "Closed old deadline", owner=self.manager, due=late.due_on, state="accepted")
+        claim(scoped_out, "Out of scope overdue", owner=other_manager, due=late.due_on)
+
+        cases = [({"claim_assignee": "mine", "claim_due": "overdue"}, {late.pk}),
+                 ({"claim_due": "today"}, {current.pk}),
+                 ({"claim_assignee": "unassigned", "claim_due": "unset"}, {unassigned.pk}),
+                 ({"claim_due": "overdue"}, {late.pk, theirs.pk}),
+                 ({"claim_due": "invalid", "claim_assignee": "invalid"},
+                  {late.pk, current.pk, upcoming.pk, unassigned.pk, theirs.pk, closed.pk})]
+        with patch("django.utils.timezone.now", return_value=now), timezone.override("UTC"):
+            for params, expected in cases:
+                with self.subTest(params=params):
+                    page = self.client.get(path, params)
+                    self.assertEqual({row.pk for row in page.context["claims"]}, expected)
+            page = self.client.get(path, {"claim_assignee": "mine", "claim_due": "overdue"})
+            self.assertContains(page, '<option value="overdue" selected>Просроченные</option>', html=True)
+            self.assertContains(page, '<option value="mine" selected>Мои</option>', html=True)
+            self.assertContains(page, "Срок просрочен")
+            self.assertContains(self.client.get(path, {"claim_due": "today"}), "Срок сегодня")
+            self.assertNotContains(self.client.get(path, {"claim_status": "accepted"}), "Срок просрочен")
+
+    def test_support_deadline_filters_apply_before_paging_and_survive_assignment(self):
+        order = self.direct_order()
+        line = order.lines.get()
+        yesterday = timezone.localdate() - timedelta(days=1)
+        older = Claim.objects.create(line=line, user=order.user, quantity=1, reason="Oldest overdue claim",
+                                     idempotency_key="deadline-oldest", assigned_to=self.manager, due_on=yesterday)
+        Claim.objects.filter(pk=older.pk).update(created_at=older.created_at - timedelta(days=1))
+        Claim.objects.bulk_create([
+            Claim(line=line, user=order.user, quantity=1, reason="Other deadline", idempotency_key=f"deadline-{index}",
+                  assigned_to=self.manager, due_on=yesterday if index < 60 else None)
+            for index in range(120)
+        ])
+        self.client.force_login(self.manager)
+        path = reverse("support_office")
+        query = "claim_q=S-10&claim_status=open&claim_assignee=mine&claim_due=overdue&cancel_q=example"
+        page = self.client.get(f"{path}?{query}")
+        self.assertEqual(page.context["claims"].paginator.count, 61)
+        self.assertNotContains(page, older.reason)
+        self.assertContains(page, f'?{query.replace("&", "&amp;")}&amp;claims_page=2#support-claims')
+        second_url = f"{path}?{query}&claims_page=2"
+        page = self.client.get(second_url)
+        self.assertContains(page, older.reason)
+        self.assertContains(page, '<input type="hidden" name="claim_due" value="overdue">', html=True)
+        self.assertContains(page, 'href="/office/support/?cancel_q=example#support-claims"')
+        self.assertRedirects(self.client.post(second_url, {
+            "flow": "claim_assignment", "id": older.pk, "version": 1, "assignee_id": self.manager.pk,
+            "due_on": (timezone.localdate() + timedelta(days=1)).isoformat(), "note": "Deadline extended",
+        }), f"{second_url}#support-claims")
+        page = self.client.get(second_url)
+        self.assertEqual(page.context["claims"].paginator.count, 60)
+        self.assertNotContains(page, older.reason)
 
     def test_support_filters_cancellations_without_hiding_claims(self):
         retail = self.direct_order()
