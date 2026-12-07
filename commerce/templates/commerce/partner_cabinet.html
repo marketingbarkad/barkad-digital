@@ -97,6 +97,7 @@
       <input type="hidden" name="site" value="{{ site.pk }}">
       {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
       {% if selected_claims_page %}<input type="hidden" name="claims_page" value="{{ selected_claims_page|unlocalize }}">{% endif %}
+      {% if claim_status %}<input type="hidden" name="claim_status" value="{{ claim_status }}">{% endif %}
       <label>ID заказа, название или артикул товара <input type="search" name="order_q" value="{{ order_q }}" maxlength="100"></label>
       {% for field in order_filters %}<div>{{ field.as_field_group }}</div>{% endfor %}
       <button type="submit">Применить</button>
@@ -144,13 +145,28 @@
   </section>
   <section class="work-item" id="partner-claims" tabindex="-1" aria-labelledby="partner-claims-title">
     <h2 id="partner-claims-title">Претензии</h2>
+    <form method="get" action="{% url 'partner_cabinet' %}#partner-claims" class="filters">
+      {% for key, value in claim_filter_fields.items %}
+        <input type="hidden" name="{{ key }}" value="{{ value|unlocalize }}">
+      {% endfor %}
+      <label>Статус претензии
+        <select name="claim_status">
+          <option value="">Все статусы</option>
+          {% for value, label in claim_statuses.items %}
+            <option value="{{ value }}"{% if value == claim_status %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Применить</button>
+      {% if claim_status %}<a href="?{{ reset_claim_query }}#partner-claims">Сбросить фильтр претензий</a>{% endif %}
+    </form>
     <ol>
       {% for row in claims %}
       <li>
         {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} ·
-        <a href="{% url 'partner_order' row.line.order_id %}?claim={{ row.pk }}#claim-{{ row.pk }}">{{ row.reason }}</a>
+        <a href="{% url 'partner_order' row.line.order_id %}?{{ claim_context }}&amp;claim={{ row.pk }}#claim-{{ row.pk }}">{{ row.reason }}</a>
       </li>
-      {% empty %}<li>Претензий пока нет.</li>{% endfor %}
+      {% empty %}<li>{% if claim_status %}Претензий с этим статусом нет.{% else %}Претензий пока нет.{% endif %}</li>{% endfor %}
     </ol>
     {% if prev_claim_query or next_claim_query %}
     <nav class="partner-workspace-nav" aria-label="Страницы претензий">

@@ -382,7 +382,7 @@ class ExceptionFlowTests(TestCase):
         self.assertContains(focused, f'<li id="claim-{claim_id}" tabindex="-1">')
         self.assertContains(focused, '<details open>', count=1)
         other_claim_id = last.json()["id"]
-        self.assertContains(cabinet, f'<a href="{web_path}?claim={other_claim_id}#claim-{other_claim_id}">Недовес</a>',
+        self.assertContains(cabinet, f'<a href="{web_path}?claims_page=1&amp;claim={other_claim_id}#claim-{other_claim_id}">Недовес</a>',
                             html=True)
         open_claim = self.client.get(web_path, {"claim": other_claim_id})
         self.assertContains(open_claim, f'<li id="claim-{other_claim_id}" tabindex="-1">')

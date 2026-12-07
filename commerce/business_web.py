@@ -147,6 +147,8 @@ def partner_history_query(params, order_filters):
             query[key] = value
     if order_filters.is_valid():
         query.update({key: value for key, value in order_filters.cleaned_data.items() if value})
+    if (claim_status := params.get("claim_status")) in retail_ui.CLAIM_STATES:
+        query["claim_status"] = claim_status
     for key in ("orders_page", "claims_page"):
         value = params.get(key, "")
         if value.isascii() and value.isdecimal() and len(value) <= 9 and int(value) > 0:
@@ -252,8 +254,12 @@ def cabinet(request):
     rows = sales.search_orders(order_filters.apply(rows), order_query)
     orders_page = Paginator(rows, 30).get_page(history.get("orders_page"))
     claims_feed = claims.visible_claims(request.user).filter(line__order__site=site)
+    if claim_status := history.get("claim_status"):
+        claims_feed = claims_feed.filter(status=claim_status)
     claims_page = Paginator(claims_feed, 30).get_page(history.get("claims_page"))
     params = {"site": site.pk, "q": query} | history
+    claim_filter_fields = {key: value for key, value in ({"site": site.pk} | history).items()
+                           if key not in {"claim_status", "claims_page"}}
     prev_order_query = (urlencode(params | {"orders_page": orders_page.previous_page_number()})
                         if orders_page.has_previous() else "")
     next_order_query = (urlencode(params | {"orders_page": orders_page.next_page_number()})
@@ -274,6 +280,9 @@ def cabinet(request):
         "reset_order_query": urlencode({key: value for key, value in params.items()
                                         if key not in {"order_q", "orders_page", *order_filters.fields}}),
         "selected_claims_page": history.get("claims_page"),
+        "claim_status": claim_status, "claim_statuses": retail_ui.CLAIM_STATES,
+        "claim_filter_fields": claim_filter_fields, "reset_claim_query": urlencode(claim_filter_fields),
+        "claim_context": urlencode(history | {"claims_page": claims_page.number}),
         "notifications": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user, site=site)[:30]],
     })
@@ -353,7 +362,7 @@ def customer_order(request, order_id, *, partner):
     cabinet_url = reverse("partner_cabinet" if partner else "buyer_account")
     payment, can_pay, payment_available = None, False, False
     order_context = {}
-    if partner and request.GET.get("orders_page"):
+    if partner and (request.GET.get("orders_page") or request.GET.get("claims_page")):
         order_context = partner_history_query(request.GET, PartnerOrderFilters(request.GET))
     order_url = reverse(order_page_name, kwargs={"order_id": order_id}, query=order_context or None)
     try:
@@ -369,7 +378,9 @@ def customer_order(request, order_id, *, partner):
             raise missing()
         if partner:
             cabinet_url += "?" + urlencode({"site": details["site_id"]} | order_context)
-            if order_context:
+            if request.GET.get("claim") and "claims_page" in order_context:
+                cabinet_url += "#partner-claims"
+            elif order_context:
                 cabinet_url += "#partner-orders"
         claim_rows = claim_photos.with_photos(
             claims.visible_claims(request.user).filter(line__order_id=order_id), request.user,
