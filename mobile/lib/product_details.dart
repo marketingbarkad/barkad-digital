@@ -97,7 +97,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     final theme = Theme.of(context);
     final stock = product['available'] as int;
     final inCart = widget.cartQuantity();
-    final step = widget.siteId == null ? 1 : product['multiple'] as int;
+    final wholesale = widget.siteId != null;
+    final unit = product['unit'] as String;
+    final unitPrice = product['unit_price_minor'] as int;
+    final step = wholesale ? product['multiple'] as int : 1;
     final capacity = max(0, min(stock, CartStorage.maxQuantity) - inCart);
     final remaining = capacity - capacity % step;
     final amount = min(quantity ?? step, remaining);
@@ -112,8 +115,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         Text(product['name'] as String, style: theme.textTheme.headlineSmall),
         if (image != null) image,
         Text("${context.tr('Артикул')} ${product['sku']}"),
-        Text(
-            "${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}",
+        Text('${formatSom(unitPrice)} / $unit',
             style: theme.textTheme.titleMedium),
         Text(stock > 0
             ? context.tr('В наличии · {0} {1}', [stock, product['unit']])
@@ -126,8 +128,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         Semantics(
             liveRegion: true,
             child: Text(context.tr('В корзине: {0}', [inCart]))),
-        if (widget.siteId != null)
-          Text("Кратность заказа: $step ${product['unit']}"),
+        if (wholesale) ...[
+          Text('Минимум для заказа: $step $unit'),
+          Text('Кратность заказа: $step $unit'),
+        ],
         if (remaining > 0)
           Row(children: [
             IconButton(
@@ -146,6 +150,20 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               icon: const Icon(Icons.add_circle_outline),
             ),
           ]),
+        if (wholesale && stock > 0)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              switch (remaining) {
+                0 when capacity > 0 =>
+                  'Остаток для добавления: $capacity $unit · минимум $step $unit',
+                0 => 'Достигнут предел количества для этой позиции.',
+                _ =>
+                  'За выбранное количество: ${formatSom(unitPrice * amount)}',
+              },
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
         FilledButton(
           onPressed: adding || remaining == 0
               ? null

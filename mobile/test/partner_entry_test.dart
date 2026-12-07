@@ -91,7 +91,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Добавить в корзину'));
     await tester.pumpAndSettle();
     expect(find.text('В корзине: 6'), findsOneWidget);
-    expect(find.text('Остаток для добавления: 2 уп. Минимальная партия — 3 уп.'),
+    expect(find.text('Остаток для добавления: 2 уп. · минимум 3 уп.'),
         findsOneWidget);
     expect(find.textContaining('За выбранное количество:'), findsNothing);
     expect(find.text('450 г'), findsOneWidget);
