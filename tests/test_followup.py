@@ -463,6 +463,79 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(notices(), [])
         self.assertEqual(self.post(read_path, {}).status_code, 404)
 
+    def test_support_assigns_claim_deadline_and_keeps_internal_history(self):
+        order = self.direct_order(partner=True)
+        claim = self.seed_partner_claims(order, 1)
+        claim.status = "open"
+        claim.save(update_fields=["status"])
+        users = get_user_model()
+        second = users.objects.create_user("second-manager")
+        inactive = users.objects.create_user("inactive-manager", is_active=False)
+        for manager in (second, inactive):
+            StaffProfile.objects.create(user=manager, role="manager")
+        support = reverse("support_office")
+        decision = f"/claims/{claim.pk}/decision"
+        deadline = (timezone.localdate() + timedelta(days=3)).isoformat()
+        internal = "Первая проверка по внутреннему регламенту"
+        assignment = {"flow": "claim_assignment", "id": claim.pk, "version": 1,
+                      "assignee_id": second.pk, "due_on": deadline, "note": internal}
+        self.client.force_login(self.manager)
+        page = self.client.get(support)
+        self.assertContains(page, "Назначить ответственного")
+        self.assertNotContains(page, inactive.username)
+        self.assertEqual(self.client.post(support, assignment | {"assignee_id": inactive.pk}).status_code, 400)
+        self.assertEqual(self.client.post(support, assignment | {"due_on": "2026-02-30"}).status_code, 400)
+        self.assertRedirects(self.client.post(support, assignment), support)
+        self.assertEqual(self.client.post(support, assignment).status_code, 409)
+        page = self.client.get(support)
+        self.assertContains(page, "История назначения")
+        self.assertContains(page, second.username)
+        self.assertContains(page, internal, count=1)
+        self.assertContains(page, deadline)
+        data = {"version": 2, "action": "review", "reason": "Проверяем товар"}
+        self.assertEqual(self.post(decision, data).status_code, 403)
+
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.post(support, assignment | {"version": 2}).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("partner_order", args=[order.pk])), internal)
+        result = self.post(f"/claims/{claim.pk}/comments", {"body": "Уточнение по товару"},
+                           HTTP_IDEMPOTENCY_KEY="notify-claim-assignee")
+        self.assertEqual(result.status_code, 201)
+        self.client.force_login(second)
+        page = self.client.get(support)
+        self.assertContains(page, "Новый комментарий к претензии", count=1)
+        response = self.post(decision, data)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["history"][0]["reason"], data["reason"])
+        self.assertNotIn(internal, str(response.json()))
+        self.assertRedirects(self.client.post(support, assignment | {
+            "version": 3, "assignee_id": self.manager.pk, "note": "Передача по смене",
+        }), support)
+        self.assertContains(self.client.get(support), "Передача по смене")
+        self.assertContains(self.client.get(support), internal, count=1)
+
+    def test_support_assignment_respects_company_manager_scope(self):
+        order = self.direct_order(partner=True)
+        claim = self.seed_partner_claims(order, 1)
+        claim.status = "open"
+        claim.save(update_fields=["status"])
+        company = self.site.company
+        company.manager = self.manager
+        company.save(update_fields=["manager"])
+        outsider = get_user_model().objects.create_user("outside-manager")
+        StaffProfile.objects.create(user=outsider, role="manager")
+        support = reverse("support_office")
+        assignment = {"flow": "claim_assignment", "id": claim.pk, "version": 1, "note": "Назначение",
+                      "due_on": (timezone.localdate() + timedelta(days=1)).isoformat(), "assignee_id": outsider.pk}
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(support), f'value="{outsider.pk}">{outsider.username}')
+        self.assertEqual(self.client.post(support, assignment).status_code, 400)
+        assignment["assignee_id"] = self.manager.pk
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.post(support, assignment).status_code, 404)
+        self.client.force_login(self.manager)
+        self.assertRedirects(self.client.post(support, assignment), support)
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
