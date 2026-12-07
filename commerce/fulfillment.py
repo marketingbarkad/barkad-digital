@@ -339,11 +339,13 @@ def receive_handoff(delivery, order, actor, data):
     discrepancy = received != packed
     reason = text_field(data, "reason", 400, required=discrepancy)
     places = natural(data, "places", minimum=0 if discrepancy else 1)
+    temperature = temperature_celsius(data.get("temperature_c"))
     delivery.version += 1
     delivery.save(update_fields=("version",))
     DeliveryHandoff.objects.create(delivery=delivery, collector=actor, delivery_version=delivery.version,
                                    status="discrepancy" if discrepancy else "waiting", packed_lines=packed,
-                                   lots=task.lots, received_lines=received, places=places, reason=reason)
+                                   lots=task.lots, received_lines=received, places=places, reason=reason,
+                                   collector_temperature_c=temperature)
     return delivery_view(delivery)
 
 
@@ -426,7 +428,9 @@ def delivery_view(delivery):
         "handoff_scheduled_at": delivery.handoff_scheduled_at.isoformat() if delivery.handoff_scheduled_at else None,
         "transport_notes": delivery.transport_notes,
         "handoff": {"status": receipt.status, "places": receipt.places,
-                    "reason": receipt.warehouse_reason or receipt.reason} if receipt else None,
+                    "reason": receipt.warehouse_reason or receipt.reason,
+                    **({"collector_temperature_c": format(receipt.collector_temperature_c, ".2f")}
+                       if receipt.collector_temperature_c is not None else {})} if receipt else None,
         "actual_lines": delivery.actual_lines,
         **({"acceptance": delivery.acceptance} if delivery.acceptance else {}),
         "plan_id": str(delivery.plan_id) if delivery.plan_id else None,

@@ -45,6 +45,7 @@
     {% if task.history %}<h3>Подтверждения получения</h3>
     <ul class="operations-lines">{% for receipt in task.history %}<li><div>
       <strong>{{ receipt.places }} груз. мест · {{ receipt.collector.username }} · {{ receipt.received_at|date:"d.m.Y H:i" }}</strong>
+      {% if receipt.collector_temperature_c is not None %}<p>Температура при получении {{ receipt.collector_temperature_c|floatformat:"-2" }} °C</p>{% endif %}
       {% if receipt.reason %}<p>{{ receipt.reason }}</p>{% endif %}
       <ul>{% for sku, packed, received in receipt.quantities %}<li>{{ sku }} · собрано {{ packed }}, принято {{ received }}</li>{% endfor %}</ul>
       {% if receipt.lots %}

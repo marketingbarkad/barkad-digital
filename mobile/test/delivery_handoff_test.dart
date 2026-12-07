@@ -78,15 +78,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Укажите температуру с точностью до двух знаков'),
         findsOneWidget);
-    expect(tester.widget<FilledButton>(find.ancestor(
-        of: confirm, matching: find.byType(FilledButton))).onPressed, isNull);
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.ancestor(of: confirm, matching: find.byType(FilledButton)))
+            .onPressed,
+        isNull);
     await tester.enterText(temperature, '-13,50');
     await tester.pumpAndSettle();
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.text('Расхождение при получении'), findsOneWidget);
-    expect(find.text('Температура при получении -13,50 °C'),
-        findsOneWidget);
+    expect(find.text('Температура при получении -13,50 °C'), findsOneWidget);
     await tester.tap(find.text('Получить со склада'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('handoff-places')), '1');

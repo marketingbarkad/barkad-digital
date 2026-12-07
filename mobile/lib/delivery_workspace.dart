@@ -537,7 +537,7 @@ class _DeliveryCard extends StatelessWidget {
             if (item['transport_notes'] case final String notes
                 when notes.isNotEmpty)
               Text(notes),
-            if (item['handoff'] case final Json receipt)
+            if (item['handoff'] case final Json receipt) ...[
               if (receipt['status'] == 'waiting')
                 const Text('Ожидает подтверждения склада')
               else if (receipt['status'] == 'discrepancy') ...[
@@ -546,6 +546,11 @@ class _DeliveryCard extends StatelessWidget {
                     when reason.isNotEmpty)
                   Text(reason),
               ],
+              if (receipt['collector_temperature_c']
+                  case final String temperature)
+                Text(
+                    "Температура при получении ${temperature.replaceAll('.', ',')} °C"),
+            ],
             if (item['ready_for_handoff'] == false)
               const Text('Склад ещё не подтвердил готовность'),
             if ((item['actions'] as List).isNotEmpty)
@@ -589,7 +594,10 @@ class _WarehouseReceipt extends StatefulWidget {
 }
 
 class _WarehouseReceiptState extends State<_WarehouseReceipt> {
+  static final temperatureFormat =
+      RegExp(r'^[+-]?[0-9]{1,3}(?:[.,][0-9]{1,2})?$');
   int places = -1;
+  String temperature = '';
   String reason = '';
   late final quantities = {
     for (final row in widget.lines)
@@ -601,7 +609,10 @@ class _WarehouseReceiptState extends State<_WarehouseReceipt> {
     final mismatch = widget.lines.any(
       (row) => quantities[row['sku']] != row['quantity'],
     );
-    final valid = quantities.values.every((quantity) => quantity >= 0) &&
+    final validTemperature =
+        temperature.isEmpty || temperatureFormat.hasMatch(temperature);
+    final valid = validTemperature &&
+        quantities.values.every((quantity) => quantity >= 0) &&
         places >= (mismatch ? 0 : 1) &&
         (!mismatch || reason.isNotEmpty);
     return AlertDialog(
@@ -632,6 +643,20 @@ class _WarehouseReceiptState extends State<_WarehouseReceipt> {
                 quantities[row['sku'] as String] = int.tryParse(value) ?? -1;
               }),
             ),
+          TextField(
+            key: const ValueKey('handoff-temperature'),
+            decoration: InputDecoration(
+              labelText: 'Фактическая температура, °C (необязательно)',
+              errorText: validTemperature
+                  ? null
+                  : 'Укажите температуру с точностью до двух знаков',
+            ),
+            keyboardType: const TextInputType.numberWithOptions(
+              signed: true,
+              decimal: true,
+            ),
+            onChanged: (value) => setState(() => temperature = value.trim()),
+          ),
           if (mismatch)
             TextFormField(
               key: const ValueKey('handoff-reason'),
@@ -653,6 +678,7 @@ class _WarehouseReceiptState extends State<_WarehouseReceipt> {
               ? null
               : () => Navigator.pop(context, {
                     'places': places,
+                    if (temperature.isNotEmpty) 'temperature_c': temperature,
                     'reason': mismatch ? reason : '',
                     'actual_lines': [
                       for (final entry in quantities.entries)

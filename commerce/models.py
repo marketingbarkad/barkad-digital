@@ -294,6 +294,7 @@ class DeliveryHandoff(models.Model):
     warehouse_user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="warehouse_confirmations",
                                        null=True, on_delete=models.PROTECT)
     warehouse_at = models.DateTimeField(null=True)
+    collector_temperature_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     warehouse_temperature_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     warehouse_reason = models.CharField(max_length=400, blank=True)
 
