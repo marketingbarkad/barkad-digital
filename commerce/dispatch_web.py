@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods
 from . import dispatch, dispatch_history, expediter_reports, fulfillment
 from .access import staff_role
 from .api import listing
-from .contracts import Problem, bad_input, identity, missing
+from .contracts import Problem, bad_input, identity, missing, text_field
 from .models import Order, Picking
 from .operations_web import submission
 from .registry_web import register_page, status_metrics
@@ -69,6 +69,22 @@ def plans(request):
     }, status=status)
 
 
+def submitted_lots(raw):
+    lots = []
+    for line in text_field({"lots": raw}, "lots", 8192, required=False).splitlines():
+        if not line.strip():
+            continue
+        code, separator, quantity = line.rpartition(":")
+        if not separator or not quantity.strip().isascii() or not quantity.strip().isdigit():
+            raise Problem("invalid_input", "Укажите каждую партию в формате «номер: количество».",
+                          field_errors={"lots": "invalid"})
+        try:
+            lots.append({"code": code, "quantity": int(quantity)})
+        except ValueError:
+            raise bad_input("lots") from None
+    return lots
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -107,6 +123,12 @@ def picking(request):
                         ]
                     except ValueError:
                         raise bad_input("actual_lines") from None
+                    if "lot_details" in request.POST:
+                        lots = request.POST.getlist("lot_details")
+                        if len(lots) != len(data["actual_lines"]):
+                            raise bad_input("lots")
+                        for row, raw in zip(data["actual_lines"], lots, strict=True):
+                            row["lots"] = submitted_lots(raw)
                     choices = {"yes": True, "no": False}
                     data["packaging"] = {field: choices.get(data.get(field)) for field in fulfillment.PACKAGING_CHECKS}
                 fulfillment.picking_action(actor, order_id, data)

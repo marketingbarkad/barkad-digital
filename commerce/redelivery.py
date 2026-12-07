@@ -74,8 +74,9 @@ def retry(actor, delivery_id, data, *, local=False):
     picking.status = "pending"
     picking.assignee_id = None
     picking.actual_lines = {}
+    picking.lots = {}
     picking.quality_required = True
     picking.version += 1
-    picking.save(update_fields=("status", "assignee", "actual_lines", "quality_required", "version"))
+    picking.save(update_fields=("status", "assignee", "actual_lines", "lots", "quality_required", "version"))
     audit(order, actor, "delivery_retry", "failed", "assigned", reason, delivery=delivery)
     return delivery_view(delivery), 201

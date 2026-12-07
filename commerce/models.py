@@ -219,6 +219,7 @@ class Picking(Identified):
     status = models.CharField(max_length=24, default="pending")
     version = models.PositiveIntegerField(default=1)
     actual_lines = models.JSONField(default=dict, blank=True)
+    lots = models.JSONField(default=dict, blank=True)
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
     quality_required = models.BooleanField(default=False)
     priority = models.CharField(max_length=6, choices=Priority.choices, default=Priority.NORMAL)
@@ -234,6 +235,7 @@ class PickingCheck(models.Model):
     audit = models.OneToOneField("Audit", on_delete=models.PROTECT)
     checks = models.JSONField(default=dict, blank=True)
     actual_lines = models.JSONField(default=dict)
+    lots = models.JSONField(default=dict, blank=True)
 
 
 class DeliveryPlan(Identified):
@@ -283,6 +285,7 @@ class DeliveryHandoff(models.Model):
     delivery_version = models.PositiveIntegerField()
     status = models.CharField(max_length=16)
     packed_lines = models.JSONField()
+    lots = models.JSONField(default=dict, blank=True)
     received_lines = models.JSONField()
     places = models.PositiveIntegerField()
     reason = models.CharField(max_length=400, blank=True)

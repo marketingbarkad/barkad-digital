@@ -86,6 +86,32 @@ def counted_quantities(order, data, *, allow_excess=False):
     return actual, expected
 
 
+def picking_lots(rows, actual):
+    by_sku = {}
+    for row in rows:
+        sku = row["sku"].strip()
+        supplied = row.get("lots", [])
+        if not isinstance(supplied, list) or len(supplied) > actual[sku]:
+            raise bad_input("lots")
+        if not supplied:
+            continue
+        codes = set()
+        lots = []
+        for entry in supplied:
+            if not isinstance(entry, dict):
+                raise bad_input("lots")
+            code = text_field(entry, "code", 64)
+            if code in codes or not code.isprintable():
+                raise bad_input("lots")
+            codes.add(code)
+            lots.append({"code": code, "quantity": natural(entry, "quantity", 1, actual[sku])})
+        if sum(lot["quantity"] for lot in lots) != actual[sku]:
+            raise Problem("invalid_input", "Сумма количеств по партиям должна совпадать с количеством при сборке.",
+                          field_errors={"lots": "quantity_mismatch"})
+        by_sku[sku] = lots
+    return by_sku
+
+
 def confirmed_quantities(order, data):
     actual, expected = counted_quantities(order, data)
     if actual == expected:
@@ -127,13 +153,14 @@ def picking_check_values(data, field, labels):
 def record_picking_check(task, actor, action, previous, reason, checks=None):
     event = audit(task.order, actor, action, previous, task.status, reason)
     if checks is not None:
-        PickingCheck.objects.create(task=task, audit=event, checks=checks, actual_lines=task.actual_lines)
+        PickingCheck.objects.create(task=task, audit=event, checks=checks, actual_lines=task.actual_lines,
+                                    lots=task.lots)
 
 
 def picking_view(task):
     return {"id": str(task.pk), "order_id": str(task.order_id), "status": task.status,
             "status_label": PICKING_LABELS[task.status], "version": task.version, "actual_lines": task.actual_lines,
-            "assignee_id": task.assignee_id, "quality_required": task.quality_required,
+            "lots": task.lots, "assignee_id": task.assignee_id, "quality_required": task.quality_required,
             "priority": task.priority, "warehouse": task.warehouse, "due_at": task.due_at,
             "lines": list(task.order.lines.order_by("sku").values("sku", "name", "quantity", "unit"))}
 
@@ -229,13 +256,16 @@ def picking_action(user, order_id, data):
         raise conflict("Сначала подтвердите количество, упаковку и маркировку.")
     if action == "discrepancy":
         task.actual_lines = confirmed_quantities(task.order, data)
+        task.lots = picking_lots(data["actual_lines"], task.actual_lines)
         checks = {}
         reason = text_field(data, "reason", 400)
     if action == "reopen":
+        task.lots = {}
         reason = text_field(data, "reason", 400)
     if action == "submit":
         actual, expected = counted_quantities(task.order, data)
         task.actual_lines = actual
+        task.lots = picking_lots(data["actual_lines"], actual)
         checks = picking_check_values(data, "packaging", PACKAGING_CHECKS)
         if actual != expected or not all(checks.values()):
             status = "discrepancy"
@@ -245,7 +275,7 @@ def picking_action(user, order_id, data):
     previous = task.status
     task.status = status
     task.version += 1
-    task.save(update_fields=("status", "version", "actual_lines"))
+    task.save(update_fields=("status", "version", "actual_lines", "lots"))
     record_picking_check(task, user, "picking_" + action, previous, reason, checks)
     return picking_view(task)
 
@@ -311,7 +341,7 @@ def receive_handoff(delivery, order, actor, data):
     delivery.save(update_fields=("version",))
     DeliveryHandoff.objects.create(delivery=delivery, collector=actor, delivery_version=delivery.version,
                                    status="discrepancy" if discrepancy else "waiting", packed_lines=packed,
-                                   received_lines=received, places=places, reason=reason)
+                                   lots=task.lots, received_lines=received, places=places, reason=reason)
     return delivery_view(delivery)
 
 

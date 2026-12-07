@@ -47,6 +47,11 @@
       <strong>{{ receipt.places }} груз. мест · {{ receipt.collector.username }} · {{ receipt.received_at|date:"d.m.Y H:i" }}</strong>
       {% if receipt.reason %}<p>{{ receipt.reason }}</p>{% endif %}
       <ul>{% for sku, packed, received in receipt.quantities %}<li>{{ sku }} · собрано {{ packed }}, принято {{ received }}</li>{% endfor %}</ul>
+      {% if receipt.lots %}
+      <ul aria-label="Партии по данным сборки">{% for sku, lots in receipt.lots.items %}{% for lot in lots %}
+        <li>{{ sku }} · партия {{ lot.code }} · {{ lot.quantity }}</li>
+      {% endfor %}{% endfor %}</ul>
+      {% endif %}
       {% if receipt.warehouse_at %}<p>Склад · {{ receipt.warehouse_user.username }} · {{ receipt.warehouse_at|date:"d.m.Y H:i" }}</p>{% endif %}
       {% if receipt.warehouse_reason %}<p>{{ receipt.warehouse_reason }}</p>{% endif %}
       {% if receipt.status == 'discrepancy' %}<p>Расхождение</p>{% elif receipt.status == 'confirmed' %}<p>Передано</p>{% elif forloop.first and receipt.delivery_version == task.delivery.version %}<p>Ожидает подтверждения склада</p>{% else %}<p>Запись из предыдущего назначения</p>{% endif %}

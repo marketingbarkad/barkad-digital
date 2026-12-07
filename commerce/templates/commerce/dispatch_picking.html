@@ -67,6 +67,11 @@
           {% if entry.audit.reason %}<p>{{ entry.audit.reason }}</p>{% endif %}
           {% for label, passed in entry.check_items %}<div>{{ label }} · {% if passed %}Да{% else %}Нет{% endif %}</div>{% endfor %}
           {% for sku, quantity in entry.actual_lines.items %}<div>{{ sku }} · {{ quantity }}</div>{% endfor %}
+          {% if entry.lots %}
+          <ul aria-label="Партии товара">{% for sku, lots in entry.lots.items %}{% for lot in lots %}
+            <li>{{ sku }} · партия {{ lot.code }} · {{ lot.quantity }}</li>
+          {% endfor %}{% endfor %}</ul>
+          {% endif %}
         </div></li>{% endfor %}
       </ul>
       {% endif %}
@@ -101,10 +106,14 @@
             <button name="action" value="assign">Назначить сборку</button>
           {% endif %}
         {% elif row.status == 'working' and row.assignee_id == request.user.pk or row.status == 'working' and not row.assignee_id %}
+          <p id="picking-lot-format">Партии можно указать по одной на строку в формате «номер: количество». Если номер партии неизвестен, оставьте поле пустым.</p>
           {% for item in row.items %}
             <input type="hidden" name="sku" value="{{ item.sku }}">
             <label>{{ item.name }} · заказано {{ item.quantity }} {{ item.unit }}
               <input type="number" name="quantity" min="0" max="{{ item.quantity }}" required></label>
+            <label>Партии товара · {{ item.name }}
+              <textarea name="lot_details" rows="2" maxlength="8192" aria-describedby="picking-lot-format"></textarea>
+            </label>
           {% endfor %}
           <fieldset><legend>Упаковка и маркировка</legend>
             {% for field, label in packaging_checks.items %}
