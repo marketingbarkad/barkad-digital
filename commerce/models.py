@@ -236,6 +236,7 @@ class PickingCheck(models.Model):
     checks = models.JSONField(default=dict, blank=True)
     actual_lines = models.JSONField(default=dict)
     lots = models.JSONField(default=dict, blank=True)
+    temperature_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
 
 
 class DeliveryPlan(Identified):
@@ -316,6 +317,7 @@ class ClaimCause(models.TextChoices):
     DAMAGE = "damage", "Повреждение товара или упаковки"
     QUALITY = "quality", "Качество товара"
     WRONG_ITEM = "wrong_item", "Ошибка комплектации"
+    TEMPERATURE = "temperature", "Нарушение температурного режима"
     OTHER = "other", "Другая причина"
 
 

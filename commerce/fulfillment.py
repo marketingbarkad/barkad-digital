@@ -1,6 +1,8 @@
 import hashlib
 import json
+import re
 from datetime import timezone as datetime_timezone
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.conf import settings
@@ -150,11 +152,11 @@ def picking_check_values(data, field, labels):
     return checks
 
 
-def record_picking_check(task, actor, action, previous, reason, checks=None):
+def record_picking_check(task, actor, action, previous, reason, checks=None, *, temperature_c=None):
     event = audit(task.order, actor, action, previous, task.status, reason)
     if checks is not None:
         PickingCheck.objects.create(task=task, audit=event, checks=checks, actual_lines=task.actual_lines,
-                                    lots=task.lots)
+                                    lots=task.lots, temperature_c=temperature_c)
 
 
 def picking_view(task):
@@ -280,6 +282,20 @@ def picking_action(user, order_id, data):
     return picking_view(task)
 
 
+def parse_picking_temperature(value):
+    if value is None:
+        return None
+    if type(value) not in (str, int, float):
+        raise bad_input("temperature_c")
+    value = str(value).strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"[+-]?[0-9]{1,3}(?:[.,][0-9]{1,2})?", value):
+        raise Problem("invalid_input", "Укажите температуру в °C числом с точностью до двух знаков после запятой.",
+                      field_errors={"temperature_c": "invalid"})
+    return Decimal(value.replace(",", "."))
+
+
 @transaction.atomic
 def inspect_picking(user, order_id, data):
     require_role(user, "quality")
@@ -296,10 +312,12 @@ def inspect_picking(user, order_id, data):
     checks = picking_check_values(data, "inspection", QUALITY_CHECKS)
     if decision == "accept" and not all(checks.values()):
         raise bad_input("inspection")
+    temperature = parse_picking_temperature(data.get("temperature_c"))
     task.status = "ready" if decision == "accept" else "discrepancy"
     task.version += 1
     task.save(update_fields=("status", "version"))
-    record_picking_check(task, user, "picking_quality", "quality_pending", reason, checks)
+    record_picking_check(task, user, "picking_quality", "quality_pending", reason, checks,
+                         temperature_c=temperature)
     return picking_view(task)
 
 

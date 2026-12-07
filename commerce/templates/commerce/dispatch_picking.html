@@ -65,6 +65,7 @@
           <strong>{% if entry.audit.action == 'picking_quality' %}Контроль качества{% else %}Комплектация{% endif %}</strong>
           <p>{{ entry.audit.happened_at|date:"d.m.Y H:i" }} · {{ entry.audit.actor.get_username }}</p>
           {% if entry.audit.reason %}<p>{{ entry.audit.reason }}</p>{% endif %}
+          {% if entry.temperature_c is not None %}<p>Фактическая температура · {{ entry.temperature_c|floatformat:"-2" }} °C</p>{% endif %}
           {% for label, passed in entry.check_items %}<div>{{ label }} · {% if passed %}Да{% else %}Нет{% endif %}</div>{% endfor %}
           {% for sku, quantity in entry.actual_lines.items %}<div>{{ sku }} · {{ quantity }}</div>{% endfor %}
           {% if entry.lots %}
@@ -82,6 +83,9 @@
           {% for field, label in quality_checks.items %}<label class="check"><input type="checkbox" name="{{ field }}"> {{ label }}</label>{% endfor %}
         </fieldset>
         <label>Решение <select name="decision"><option value="accept">Принять сборку</option><option value="reject">Вернуть на пересборку</option></select></label>
+        <label>Фактическая температура, °C (необязательно)
+          <input name="temperature_c" inputmode="decimal" maxlength="7">
+        </label>
         <label>Заключение <input name="reason" maxlength="400" required></label>
         <button name="action" value="inspect">Сохранить</button>
       </form>
