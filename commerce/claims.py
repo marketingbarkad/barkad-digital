@@ -6,7 +6,7 @@ from django.db import transaction
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import remaining_claim_quantities, require_role
-from .models import Claim, ClaimRepeatLink, Delivery
+from .models import Claim, ClaimCause, ClaimRepeatLink, Delivery
 from .sales import audit, visible_orders
 
 
@@ -151,12 +151,16 @@ def decide_claim(user, claim_id, data):
         raise Problem("invalid_transition", "Действие недоступно для этой претензии.", 409)
     previous = claim.status
     reason = text_field(data, "reason", 400)
+    cause = text_field(data, "cause", 24, required=False)
+    if cause and cause not in ClaimCause.values:
+        raise bad_input("cause")
     if claim.assigned_to_id is None:
         claim.assigned_to = user
         claim.assignments.create(actor=user, assignee=user)
     claim.status = transition[0]
     claim.version += 1
-    claim.save(update_fields=("status", "version", "assigned_to"))
-    claim.decisions.create(actor=user, state=claim.status, reason=reason)
+    claim.cause = cause or claim.cause
+    claim.save(update_fields=("status", "version", "assigned_to", "cause"))
+    claim.decisions.create(actor=user, state=claim.status, reason=reason, cause=claim.cause)
     audit(order, user, "claim_" + action, previous, claim.status, f"claim_id={claim.pk}")
     return claim_detail(user, claim_id)

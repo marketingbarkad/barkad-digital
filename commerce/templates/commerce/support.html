@@ -62,6 +62,7 @@
     <p>Претензия {{ row.pk }}</p>
     <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
     <p>{{ row.reason }} · {{ row.status }}</p>
+    <p>Категория причины · {% if row.cause %}{{ row.get_cause_display }}{% else %}Без категории{% endif %}</p>
     {% with support_url=request.path repeat_link=row.repeat_link repeats=row.repeat_links.all %}
     {% if repeat_link %}
     <p>Исходная претензия <a href="{{ support_url }}?claim_q={{ repeat_link.original_id }}#claim-{{ repeat_link.original_id }}">{{ repeat_link.original_id }}</a></p>
@@ -148,6 +149,14 @@
     <form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version|unlocalize }}">
       <input type="hidden" name="flow" value="claim">
+      <label>Категория причины
+        <select name="cause">
+          <option value="">Оставить без изменения</option>
+          {% for value, label in claim_causes %}
+          <option value="{{ value }}"{% if row.cause == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
       <label>Решение <select name="action">
         {% if row.status == 'open' %}<option value="review">Взять на рассмотрение</option>{% else %}<option value="accept">Одобрить претензию</option>{% endif %}
         <option value="reject">Отклонить</option></select></label>

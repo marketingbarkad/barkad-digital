@@ -308,6 +308,14 @@ class DeliveryActionReceipt(models.Model):
         constraints = [models.UniqueConstraint(fields=["delivery", "actor", "key"], name="unique_delivery_action_key")]
 
 
+class ClaimCause(models.TextChoices):
+    SHORTAGE = "shortage", "Недостача"
+    DAMAGE = "damage", "Повреждение товара или упаковки"
+    QUALITY = "quality", "Качество товара"
+    WRONG_ITEM = "wrong_item", "Ошибка комплектации"
+    OTHER = "other", "Другая причина"
+
+
 class Claim(Identified):
     assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                     related_name="assigned_claims", on_delete=models.PROTECT)
@@ -316,6 +324,7 @@ class Claim(Identified):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField()
     reason = models.CharField(max_length=400)
+    cause = models.CharField(max_length=24, choices=ClaimCause.choices, blank=True, default="")
     status = models.CharField(max_length=24, default="open")
     idempotency_key = models.CharField(max_length=80)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -878,6 +887,7 @@ class ClaimDecision(models.Model):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     state = models.CharField(max_length=24)
     reason = models.CharField(max_length=400)
+    cause = models.CharField(max_length=24, choices=ClaimCause.choices, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
 

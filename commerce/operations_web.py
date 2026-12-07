@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods
 from . import claim_photos, claims, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
-from .models import Audit, ClaimAssignment, ClaimRepeatLink
+from .models import Audit, ClaimAssignment, ClaimCause, ClaimRepeatLink
 from .fulfillment import require_role
 from .redelivery import REDISPATCH_DECISION, may_release
 
@@ -310,6 +310,7 @@ def support(request):
         "claim_notices": [operations.notification_view(event) | {"created_at": event.happened_at}
                           for event in operations.notifications(request.user).filter(already_read=False)[:30]],
         "claim_query": claim_query, "claim_status": claim_status, "claim_statuses": CLAIM_STATUSES,
+        "claim_causes": ClaimCause.choices,
         "claim_assignees": CLAIM_ASSIGNEES, "claim_deadlines": CLAIM_DEADLINES,
         "cancel_query": cancel_query, "cancel_status": cancel_status, "cancel_statuses": CANCELLATION_STATUSES,
         "prev_claim_query": prev_claim, "next_claim_query": next_claim,

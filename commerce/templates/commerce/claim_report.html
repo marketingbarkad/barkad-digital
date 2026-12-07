@@ -14,13 +14,18 @@
         {% for value, label in groups.items %}<option value="{{ value }}"{% if value == group %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </label>
+    <label>Категория причины
+      <select name="cause">
+        {% for value, label in causes.items %}<option value="{{ value }}"{% if value == cause %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
     <button>Показать</button>
   </form>
   {% if items %}
   <div style="overflow-x:auto">
     <table>
       <thead>
-        <tr><th scope="col">{% if group == 'product' %}Товар{% else %}Торговая точка{% endif %}</th>
+        <tr><th scope="col">{% if group == 'product' %}Товар{% elif group == 'cause' %}Причина{% else %}Торговая точка{% endif %}</th>
           <th scope="col">Всего</th><th scope="col">В работе</th><th scope="col">Одобрено</th>
           <th scope="col">Отклонено</th><th scope="col">Из них повторные</th></tr>
       </thead>
@@ -29,6 +34,7 @@
         <tr>
           <th scope="row">
             {% if group == 'product' %}{{ row.label }} · {{ row.sku }}
+            {% elif group == 'cause' %}{{ row.label }}
             {% elif row.site %}{{ row.company }} · {{ row.label }}
             {% else %}Розничные заказы{% endif %}
           </th>

@@ -428,7 +428,14 @@ def b2b_partner_activity(request):
 def claim_report(request):
     def load_rows():
         metadata, rows = reporting.claim_report(request.user, request.GET)
-        return metadata | listing(request, rows, dict)
+
+        def present(row):
+            if metadata["group"] == "cause":
+                code = row["cause"] or "unclassified"
+                return row | {"label": metadata["causes"][code]}
+            return row
+
+        return metadata | listing(request, rows, present)
 
     return register_page(request, "commerce/claim_report.html", load_rows)
 

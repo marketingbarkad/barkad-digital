@@ -18,7 +18,8 @@ from .claims import ACTIVE_CLAIM_STATUSES
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
 from .models import (
-    Audit, Claim, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site, WarehouseReturn,
+    Audit, Claim, ClaimCause, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site,
+    WarehouseReturn,
 )
 from .order_tracking import PAYMENT_STATUS_LABELS, STAGE_LABELS
 from .partners import visible_applications
@@ -422,7 +423,8 @@ def b2b_partner_activity(user, params):
     return metadata, rows
 
 
-CLAIM_REPORT_GROUPS = {"product": "По товарам", "site": "По торговым точкам"}
+CLAIM_REPORT_GROUPS = {"product": "По товарам", "site": "По торговым точкам", "cause": "По причинам"}
+CLAIM_REPORT_CAUSES = {"": "Все категории", "unclassified": "Без категории", **dict(ClaimCause.choices)}
 
 
 def claim_report(user, params):
@@ -431,10 +433,18 @@ def claim_report(user, params):
     group = params.get("group", "product")
     if group not in CLAIM_REPORT_GROUPS:
         raise bad_input("group")
+    cause = params.get("cause", "")
+    if cause not in CLAIM_REPORT_CAUSES:
+        raise bad_input("cause")
     rows = period.filter_dates(Claim.objects.filter(line__order__in=office_orders(user)))
     if period.channel != "all":
         rows = rows.filter(line__order__site__isnull=period.channel == "b2c")
-    if group == "product":
+    if cause:
+        rows = rows.filter(cause="" if cause == "unclassified" else cause)
+    if group == "cause":
+        rows = rows.values("cause")
+        ordering = ("-total", "cause")
+    elif group == "product":
         rows = rows.values(sku=F("line__sku")).annotate(label=Max("line__name"))
         ordering = ("-total", "sku")
     else:
@@ -446,7 +456,10 @@ def claim_report(user, params):
         accepted=Count("pk", filter=Q(status="accepted")), rejected=Count("pk", filter=Q(status="rejected")),
         repeats=Count("repeat_link"),
     ).order_by(*ordering)
-    return {"period": period.params(), "group": group, "groups": CLAIM_REPORT_GROUPS}, rows
+    return {
+        "period": period.params(), "group": group, "groups": CLAIM_REPORT_GROUPS,
+        "cause": cause, "causes": CLAIM_REPORT_CAUSES,
+    }, rows
 
 
 def assortment(user, params):
