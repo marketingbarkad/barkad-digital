@@ -919,6 +919,12 @@ class WarehouseReturn(Identified):
     transport_notes = models.CharField(max_length=400, blank=True)
 
 
+class ReturnMeasurement(models.Model):
+    audit = models.OneToOneField(Audit, related_name="return_measurement", on_delete=models.PROTECT)
+    temperature_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    minutes_outside_storage = models.PositiveIntegerField(null=True, blank=True)
+
+
 class UnidentifiedReturn(Identified):
     reported_product = models.CharField(max_length=120, blank=True)
     quantity = models.PositiveIntegerField()

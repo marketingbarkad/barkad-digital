@@ -57,6 +57,11 @@ def submit_return(request, rows, role):
                                                                strict=True)]
     except ValueError:
         raise bad_input("actual_lines") from None
+    minutes = data.get("minutes_outside_storage", "").strip()
+    try:
+        data["minutes_outside_storage"] = int(minutes) if minutes else None
+    except ValueError:
+        raise bad_input("minutes_outside_storage") from None
     operations.receive_return(request.user, row_id, data)
 
 
@@ -103,7 +108,7 @@ def returns(request):
         except Problem as problem:
             error, status = str(problem), problem.status
     history = Audit.objects.filter(action__in=("warehouse_receive", "warehouse_quality"))
-    history = history.select_related("actor").order_by("happened_at", "pk")
+    history = history.select_related("actor", "return_measurement").order_by("happened_at", "pk")
     listing = filter_returns(rows, return_query, return_status).prefetch_related(
         "identified_entries__identified_by", "identified_entries__registered_by",
         Prefetch("delivery__audit_set", queryset=history, to_attr="return_history"),

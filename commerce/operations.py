@@ -7,10 +7,11 @@ from django.utils import timezone
 from . import dispatch, referrals
 from .access import staff_role
 from .claim_discussion import COMMENT_EVENT, allowed_claims
-from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
+from .contracts import (Problem, bad_input, check_version, forbidden, identity, missing, natural,
+                        operation_key, temperature_celsius, text_field)
 from .fulfillment import PICKING_READY_ACTIONS, require_role
 from .models import (Audit, Cancellation, Claim, Delivery, NotificationReceipt, Order, Outbox, Picking,
-                     UnidentifiedReturn, WarehouseReturn)
+                     ReturnMeasurement, UnidentifiedReturn, WarehouseReturn)
 from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
 from .sales import audit, visible_orders
@@ -112,6 +113,11 @@ def lock_return(return_id, data, status):
     return row
 
 
+def record_return_measurement(event, temperature, minutes=None):
+    if temperature is not None or minutes is not None:
+        ReturnMeasurement.objects.create(audit=event, temperature_c=temperature, minutes_outside_storage=minutes)
+
+
 @transaction.atomic
 def receive_return(user, return_id, data):
     require_role(user, "warehouse")
@@ -132,6 +138,10 @@ def receive_return(user, return_id, data):
         if actual[sku]:
             conditions[sku] = condition
     reason = text_field(data, "reason", 400, required=actual != row.expected_lines)
+    temperature = temperature_celsius(data.get("temperature_c"))
+    minutes = None
+    if data.get("minutes_outside_storage") is not None:
+        minutes = natural(data, "minutes_outside_storage", minimum=0)
     row.status = "received"
     row.actual_lines = actual
     row.conditions = conditions
@@ -139,7 +149,8 @@ def receive_return(user, return_id, data):
     row.version += 1
     row.received_at = timezone.now()
     row.save(update_fields=("status", "actual_lines", "conditions", "transport_notes", "version", "received_at"))
-    audit(row.delivery.order, user, "warehouse_receive", "expected", row.status, reason, delivery=row.delivery)
+    event = audit(row.delivery.order, user, "warehouse_receive", "expected", row.status, reason, delivery=row.delivery)
+    record_return_measurement(event, temperature, minutes)
     return return_view(row)
 
 
@@ -153,12 +164,14 @@ def assess_return(user, return_id, data):
     if decision == REDISPATCH_DECISION and not may_release(row):
         raise Problem("invalid_transition", "Для повтора в демо нужен полный возврат после сбоя и отметка об отсутствии повреждений по каждой позиции.", 409)
     reason = text_field(data, "reason", 400)
+    temperature = temperature_celsius(data.get("temperature_c"))
     row.status = "received" if decision == "recheck" else "assessed"
     row.decision = decision
     row.version += 1
     row.assessed_at = timezone.now() if row.status == "assessed" else None
     row.save(update_fields=("status", "decision", "version", "assessed_at"))
-    audit(row.delivery.order, user, "warehouse_quality", "received", decision, reason, delivery=row.delivery)
+    event = audit(row.delivery.order, user, "warehouse_quality", "received", decision, reason, delivery=row.delivery)
+    record_return_measurement(event, temperature)
     return return_view(row)
 
 

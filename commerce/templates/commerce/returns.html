@@ -83,7 +83,14 @@
     {% endif %}
     {% if row.delivery.return_history %}
     <ul>{% for event in row.delivery.return_history %}
-      <li>{{ event.label }} · {{ event.actor.get_username }} · {{ event.happened_at|date:"d.m.Y H:i" }}{% if event.reason %} · {{ event.reason }}{% endif %}</li>
+      <li>{{ event.label }} · {{ event.actor.get_username }} · {{ event.happened_at|date:"d.m.Y H:i" }}{% if event.reason %} · {{ event.reason }}{% endif %}
+        {% if event.return_measurement %}
+          {% with measurement=event.return_measurement %}
+            {% if measurement.temperature_c is not None %} · <span>Температура {{ measurement.temperature_c|floatformat:"-2" }} °C</span>{% endif %}
+            {% if measurement.minutes_outside_storage is not None %} · <span>Вне условий хранения {{ measurement.minutes_outside_storage }} мин</span>{% endif %}
+          {% endwith %}
+        {% endif %}
+      </li>
     {% endfor %}</ul>
     {% endif %}
     {% if role == 'warehouse' and row.status == 'expected' %}
@@ -95,7 +102,9 @@
         <label>Состояние <select name="condition">{% for value, label in conditions.items %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
       </fieldset>
       {% endfor %}
-      <label>Условия перевозки и время вне хранения <textarea name="transport_notes" maxlength="400"></textarea></label>
+      <label>Фактическая температура, °C <input name="temperature_c" inputmode="decimal" maxlength="7"></label>
+      <label>Время вне условий хранения, мин <input name="minutes_outside_storage" type="number" min="0" max="2147483647" step="1"></label>
+      <label>Обстоятельства перевозки и хранения <textarea name="transport_notes" maxlength="400"></textarea></label>
       <label>Причина расхождения <input name="reason" maxlength="400"></label>
       <button>Принять на склад</button>
     </form>
@@ -103,6 +112,7 @@
     <form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
       <label>Решение <select name="decision">{% for value,label in row.decisions.items %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+      <label>Фактическая температура, °C <input name="temperature_c" inputmode="decimal" maxlength="7"></label>
       <label>Причина <input name="reason" maxlength="400" required></label>
       <button>Зафиксировать оценку качества</button>
     </form>

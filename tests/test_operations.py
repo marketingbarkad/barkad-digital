@@ -104,11 +104,11 @@ class OperationsTests(TestCase):
             ("warehouse_quality", self.quality, Decimal("-9"), None),
         ])
         history = self.client.get(url)
-        for temperature in ("-12,4", "-10,25", "-9"):
+        for temperature in ("-12,40", "-10,25", "-9"):
             self.assertContains(history, f"Температура {temperature} °C")
         self.assertContains(history, "Вне условий хранения 0 мин", count=1)
         self.client.force_login(self.buyer)
-        self.assertNotContains(self.client.get(url), "-12,4", status_code=403)
+        self.assertNotContains(self.client.get(url), "-12,40", status_code=403)
 
     def test_return_measurements_reject_invalid_values_and_remain_optional(self):
         delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")

@@ -37,6 +37,20 @@ def natural(data, field, minimum=1, maximum=2_147_483_647):
     return value
 
 
+def temperature_celsius(value):
+    if value is None:
+        return None
+    if type(value) not in (str, int, float):
+        raise bad_input("temperature_c")
+    value = str(value).strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"[+-]?[0-9]{1,3}(?:[.,][0-9]{1,2})?", value):
+        raise Problem("invalid_input", "Укажите температуру в °C числом с точностью до двух знаков после запятой.",
+                      field_errors={"temperature_c": "invalid"})
+    return Decimal(value.replace(",", "."))
+
+
 def som_minor(data, key, *, allow_zero=False):
     value = text_field(data, key, 12).replace(",", ".")
     if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", value):

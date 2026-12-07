@@ -1,8 +1,6 @@
 import hashlib
 import json
-import re
 from datetime import timezone as datetime_timezone
-from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.conf import settings
@@ -15,7 +13,7 @@ from django.utils.dateparse import parse_datetime
 from . import delivery_review, order_tracking, referrals, retail_rewards, site_options
 
 from .access import financial_sites, staff_role
-from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
+from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, temperature_celsius, text_field
 from .models import (Claim, ClaimDecision, Delivery, DeliveryActionReceipt, DeliveryHandoff, Order,
                      Picking, PickingCheck, StaffProfile, WarehouseReturn)
 from .sales import audit, order_view, require_user, visible_orders
@@ -282,20 +280,6 @@ def picking_action(user, order_id, data):
     return picking_view(task)
 
 
-def parse_picking_temperature(value):
-    if value is None:
-        return None
-    if type(value) not in (str, int, float):
-        raise bad_input("temperature_c")
-    value = str(value).strip()
-    if not value:
-        return None
-    if not re.fullmatch(r"[+-]?[0-9]{1,3}(?:[.,][0-9]{1,2})?", value):
-        raise Problem("invalid_input", "Укажите температуру в °C числом с точностью до двух знаков после запятой.",
-                      field_errors={"temperature_c": "invalid"})
-    return Decimal(value.replace(",", "."))
-
-
 @transaction.atomic
 def inspect_picking(user, order_id, data):
     require_role(user, "quality")
@@ -312,7 +296,7 @@ def inspect_picking(user, order_id, data):
     checks = picking_check_values(data, "inspection", QUALITY_CHECKS)
     if decision == "accept" and not all(checks.values()):
         raise bad_input("inspection")
-    temperature = parse_picking_temperature(data.get("temperature_c"))
+    temperature = temperature_celsius(data.get("temperature_c"))
     task.status = "ready" if decision == "accept" else "discrepancy"
     task.version += 1
     task.save(update_fields=("status", "version"))
