@@ -1,11 +1,12 @@
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from . import dispatch, referrals
 from .access import staff_role
+from .claim_discussion import COMMENT_EVENT, allowed_claims
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import PICKING_READY_ACTIONS, require_role
 from .models import (Audit, Cancellation, Claim, Delivery, NotificationReceipt, Order, Outbox, Picking,
@@ -277,10 +278,16 @@ def notifications(user, *, site=None):
                                       order__site__isnull=role == "courier")
     elif role == "logist":
         events = Audit.objects.filter(action__in=PICKING_READY_ACTIONS, current="ready")
-    elif role:
-        raise forbidden()
+    elif role == "manager" or not role:
+        audience = Q(pk__in=[])
+        if role is None:
+            audience |= Q(order__in=visible_orders(user), action__in=EVENT_LABELS, recipient__isnull=True)
+        if role == "manager" or not user.is_staff:
+            audience |= Q(action=COMMENT_EVENT, recipient=user, claim__in=allowed_claims(user),
+                          claim__line__order_id=F("order_id")) & ~Q(actor=user)
+        events = Audit.objects.filter(audience)
     else:
-        events = Audit.objects.filter(order__in=visible_orders(user), action__in=EVENT_LABELS)
+        raise forbidden()
     if site is not None:
         events = events.filter(order__site=site)
     receipts = NotificationReceipt.objects.filter(event_id=OuterRef("pk"), user=user)
@@ -294,11 +301,15 @@ def notification_view(event):
         label = ROUTE_CANCELLATION_LABEL
     elif event.action in PICKING_READY_ACTIONS:
         label = SHIPPING_READY_LABEL
+    elif event.action == COMMENT_EVENT:
+        label = "Новый комментарий к претензии"
     else:
         label = EVENT_LABELS[event.action]
     data = {"id": event.pk, "order_id": str(event.order_id), "event": event.action,
             "label": label, "read": event.already_read, "created_at": event.happened_at.isoformat()}
-    if event.action in CLAIM_DECISION_EVENTS:
+    if event.action == COMMENT_EVENT:
+        data.update(claim_id=str(event.claim_id), destination="claim_discussion")
+    elif event.action in CLAIM_DECISION_EVENTS:
         claim_id = notification_claim_id(event)
         if claim_id is not None:
             data["claim_id"] = str(claim_id)

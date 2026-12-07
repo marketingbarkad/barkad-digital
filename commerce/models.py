@@ -405,6 +405,9 @@ class Outbox(Identified):
 
 
 class Audit(models.Model):
+    claim = models.ForeignKey(Claim, null=True, blank=True, on_delete=models.CASCADE)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                  related_name="private_order_events", on_delete=models.CASCADE)
     order = models.ForeignKey(Order, related_name="audit", on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     delivery = models.ForeignKey(Delivery, null=True, blank=True, on_delete=models.PROTECT)

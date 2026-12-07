@@ -11,7 +11,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import claim_photos, claims, exchange, operations
 from .access import staff_role
-from .contracts import Problem, bad_input, identity, missing
+from .contracts import Problem, bad_input, identity, missing, natural
 from .models import Audit
 from .fulfillment import require_role
 from .redelivery import REDISPATCH_DECISION, may_release
@@ -212,12 +212,22 @@ def support(request):
     error, status = "", 200
     if request.method == "POST":
         try:
-            row_id, data = submission(request)
-            flow = data.get("flow")
-            if flow == "claim":
+            flow = request.POST.get("flow")
+            if flow == "claim_notification_read":
+                try:
+                    event_id = int(request.POST.get("event_id", ""))
+                except ValueError:
+                    raise bad_input("event_id") from None
+                operations.mark_notification(
+                    request.user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1),
+                )
+                anchor = "support-notifications"
+            elif flow == "claim":
+                row_id, data = submission(request)
                 claims.decide_claim(request.user, row_id, data)
                 anchor = "support-claims"
             elif flow == "cancellation":
+                row_id, data = submission(request)
                 operations.decide_cancellation(request.user, row_id, data)
                 anchor = "support-cancellations"
             else:
@@ -245,6 +255,8 @@ def support(request):
     cancel_context = cancel_filters | {key: value for key, value in page_params.items() if key == "cancellations_page"}
     return render(request, "commerce/support.html", {
         "error": error, "claims": claims_page, "cancellations": cancellations_page,
+        "claim_notices": [operations.notification_view(event) | {"created_at": event.happened_at}
+                          for event in operations.notifications(request.user).filter(already_read=False)[:30]],
         "claim_query": claim_query, "claim_status": claim_status, "claim_statuses": CLAIM_STATUSES,
         "cancel_query": cancel_query, "cancel_status": cancel_status, "cancel_statuses": CANCELLATION_STATUSES,
         "prev_claim_query": prev_claim, "next_claim_query": next_claim,

@@ -3,6 +3,10 @@ from django.db import transaction
 from .access import staff_role
 from .claims import visible_claims
 from .contracts import Problem, missing, operation_key, text_field
+from .models import Audit
+
+
+COMMENT_EVENT = "claim_comment"
 
 
 def allowed_claims(user):
@@ -38,4 +42,11 @@ def add_comment(user, claim_id, data, key):
             raise Problem("idempotency_conflict", "Ключ уже использован для другого комментария.", 409)
         return comment, 200
     role = "manager" if staff_role(user) == "manager" else "partner"
-    return claim.comments.create(actor=user, author=role, body=body, idempotency_key=key), 201
+    comment = claim.comments.create(actor=user, author=role, body=body, idempotency_key=key)
+    order = claim.line.order
+    recipient = claim.user if role == "manager" else order.site.company.manager
+    if recipient and recipient.is_active and recipient.pk != user.pk and staff_role(recipient) == (
+        None if role == "manager" else "manager"
+    ):
+        Audit.objects.create(order=order, claim=claim, actor=user, recipient=recipient, action=COMMENT_EVENT)
+    return comment, 201

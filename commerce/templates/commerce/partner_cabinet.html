@@ -129,7 +129,11 @@
     <ul class="notification-list">
       {% for row in notifications %}
       <li>
+        {% if row.destination == 'claim_discussion' %}
+        <a href="{% url 'claim_discussion' row.claim_id %}">{{ row.label }}</a>
+        {% else %}
         <a href="{% url 'partner_order' row.order_id %}{% if row.claim_id %}?claim={{ row.claim_id }}#claim-{{ row.claim_id }}{% endif %}">{{ row.label }}</a>
+        {% endif %}
         <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
         <span>{% if row.read %}Прочитано{% else %}Новое{% endif %}</span>
         {% if not row.read %}

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'claim_discussion.dart';
 import 'order_details.dart';
 import 'retail_strings.dart';
 
@@ -64,6 +65,15 @@ class _InboxScreenState extends State<InboxScreen> {
       if (!mounted) return;
       if (item['destination'] == 'cart' && widget.openCart != null) {
         widget.openCart!();
+        return;
+      }
+      if (opensDiscussion(item)) {
+        await Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => ClaimDiscussionScreen(
+            api: widget.api,
+            claimId: item['claim_id'] as String,
+          ),
+        ));
         return;
       }
       if (!widget.openOrders || item['order_id'] is! String) {
@@ -147,6 +157,7 @@ class _InboxScreenState extends State<InboxScreen> {
                         ? context.tr('Прочитано')
                         : context.tr('Новое')),
                     onTap: !isRead(item) ||
+                            opensDiscussion(item) ||
                             (widget.openCart != null &&
                                 item['destination'] == 'cart') ||
                             (widget.openOrders && item['order_id'] is String)
@@ -158,6 +169,11 @@ class _InboxScreenState extends State<InboxScreen> {
           },
         ),
       );
+  bool opensDiscussion(Json item) =>
+      widget.openOrders &&
+      item['destination'] == 'claim_discussion' &&
+      item['claim_id'] is String;
+
   bool isRead(Json item) =>
       item['read'] == true || confirmedRead.contains(item['id']);
 }

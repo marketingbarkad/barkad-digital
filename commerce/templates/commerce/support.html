@@ -1,4 +1,5 @@
 {% extends "commerce/base.html" %}
+{% load l10n %}
 {% block title %}Претензии и отмены · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
@@ -6,6 +7,22 @@
   <h1>Претензии и отмены</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if claim_statuses %}
+  <section id="support-notifications" class="work-item" aria-labelledby="support-notifications-title">
+    <h2 id="support-notifications-title">Уведомления по претензиям</h2>
+    <ul>
+      {% for row in claim_notices %}
+      <li>
+        <a href="{% url 'claim_discussion' row.claim_id %}">{{ row.label }}</a>
+        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
+        <form method="post" action="{{ request.get_full_path }}#support-notifications">
+          {% csrf_token %}
+          <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
+          <button name="flow" value="claim_notification_read">Отметить прочитанным</button>
+        </form>
+      </li>
+      {% empty %}<li>Новых уведомлений нет.</li>{% endfor %}
+    </ul>
+  </section>
   <h2 id="support-claims">Претензии</h2>
   <form class="work-item" method="get" action="{% url 'support_office' %}#support-claims">
     {% for name, value in cancel_context.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}

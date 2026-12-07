@@ -591,6 +591,7 @@ def order_details(user, order_id):
              ]}
             for case in cases
         ]
-    data["history"] = list(order.audit.order_by("happened_at", "pk").values("action", "current", "happened_at"))
+    data["history"] = list(order.audit.filter(recipient__isnull=True).order_by("happened_at", "pk")
+                           .values("action", "current", "happened_at"))
     data["tracking"] = order_tracking.view(order, data["delivery_status"], data["history"])
     return data
