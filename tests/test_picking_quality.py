@@ -79,6 +79,64 @@ class PickingQualityTests(TestCase):
         receive_full_handoff(self.client, self.picker, self.delivery)
         self.assertEqual(self.delivery.status, "collected")
 
+    def test_back_office_records_two_lots_and_keeps_the_handoff_snapshot(self):
+        self.assertContains(self.client.get(self.office, {"task": self.order.pk}), "Партии товара")
+        result = self.client.post(self.office, {
+            "id": self.order.pk, "version": 1, "action": "submit", "sku": "Q", "quantity": 2,
+            "lot_details": "LOT-A: 1\nLOT-B: 1", "label_readable": "yes", "packaging_intact": "yes",
+        })
+        self.assertEqual(result.status_code, 302)
+        lots = {"Q": [{"code": "LOT-A", "quantity": 1}, {"code": "LOT-B", "quantity": 1}]}
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.lots, lots)
+        self.assertEqual(self.task.actual_lines, {"Q": 2})
+        self.assertEqual(self.task.checks.get().lots, lots)
+        self.client.force_login(self.controller)
+        self.assertContains(self.client.get(self.office, {"task": self.order.pk}), "LOT-B")
+        accepted = self.client.post(self.api + "/quality", {
+            "version": 2, "decision": "accept", "reason": "Проверено", "inspection": self.inspection,
+        }, content_type="application/json")
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(self.task.checks.latest("pk").lots, lots)
+        self.client.force_login(self.courier)
+        receive_full_handoff(self.client, self.picker, self.delivery)
+        self.assertEqual(self.delivery.handoffs.get(status="confirmed").lots, lots)
+        self.client.force_login(self.picker)
+        self.assertContains(self.client.get("/office/shipping/", {"state": "handed_off"}), "LOT-B")
+
+    def test_lot_validation_and_reassembly_replace_quantities_without_reusing_lots(self):
+        def submit_lots(version, lots, quantity=2, **extra):
+            return self.client.post(self.api + "/actions", {
+                "action": "submit", "version": version, "packaging": self.preparation,
+                "actual_lines": [{"sku": "Q", "quantity": quantity, "lots": lots}], **extra,
+            }, content_type="application/json")
+
+        invalid = (
+            [{"code": "A", "quantity": 1}],
+            [{"code": "A", "quantity": 3}],
+            [{"code": "A", "quantity": 1}, {"code": " A ", "quantity": 1}],
+            [{"code": "A", "quantity": 0}, {"code": "B", "quantity": 2}],
+            [{"code": "", "quantity": 2}],
+        )
+        for lots in invalid:
+            with self.subTest(lots=lots):
+                self.assertEqual(submit_lots(1, lots).status_code, 400)
+        self.task.refresh_from_db()
+        self.assertEqual((self.task.version, self.task.actual_lines, self.task.lots), (1, {}, {}))
+        self.assertFalse(self.task.checks.exists())
+
+        original = [{"code": "OLD", "quantity": 1}]
+        result = submit_lots(1, original, 1, reason="Недостача")
+        self.assertEqual(result.json()["status"], "discrepancy")
+        reopened = self.client.post(self.api + "/actions", {
+            "action": "reopen", "version": 2, "reason": "Пересборка",
+        }, content_type="application/json")
+        self.assertEqual(reopened.json()["lots"], {})
+        self.assertEqual(self.task.checks.get().lots, {"Q": original})
+        result = self.submit(3, packaging=self.preparation)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["lots"], {})
+
     def test_back_office_can_report_damage_with_full_quantity_without_separate_check(self):
         self.task.quality_required = False
         self.task.save(update_fields=["quality_required"])

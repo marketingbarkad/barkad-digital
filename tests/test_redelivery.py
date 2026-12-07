@@ -52,6 +52,7 @@ class RedeliveryTests(TestCase):
         })
 
     def test_retry_creates_separate_attempt_after_return_and_keeps_old_history(self):
+        Picking.objects.filter(order=self.order).update(lots={"P": [{"code": "OLD", "quantity": 2}]})
         self.assertEqual(self.post("logist", self.path, self.retry).status_code, 409)
         approved = self.receive(2)
         self.assertEqual(approved.status_code, 200, approved.content)
@@ -68,7 +69,8 @@ class RedeliveryTests(TestCase):
         self.assertEqual(self.post("logist", self.path, self.retry).status_code, 409)
         self.assertEqual(WarehouseReturn.objects.get(pk=self.returned.pk).decision, "redelivery")
         self.assertEqual(Delivery.objects.get(pk=self.first.pk).status, "failed")
-        self.assertEqual(Picking.objects.get(order=self.order).status, "pending")
+        picking = Picking.objects.get(order=self.order)
+        self.assertEqual((picking.status, picking.lots), ("pending", {}))
         self.assertEqual(self.post("next", f"/deliveries/{second['id']}/actions", {"version": 1, "action": "collect"}).status_code, 409)
         self.client.force_login(self.users["courier"])
         self.assertEqual(self.client.get("/api/v1/my/deliveries").json()["items"], [])
