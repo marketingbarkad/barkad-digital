@@ -365,6 +365,11 @@ def customer_order(request, order_id, *, partner):
     if partner and (request.GET.get("orders_page") or request.GET.get("claims_page")):
         order_context = partner_history_query(request.GET, PartnerOrderFilters(request.GET))
     order_url = reverse(order_page_name, kwargs={"order_id": order_id}, query=order_context or None)
+
+    def claim_order_url(claim_id):
+        return reverse(order_page_name, kwargs={"order_id": order_id},
+                       query=order_context | {"claim": claim_id}, fragment=f"claim-{claim_id}")
+
     try:
         if partner:
             allowed = not (request.user.is_staff or staff_role(request.user)) and sites_for(request.user).exists()
@@ -418,8 +423,7 @@ def customer_order(request, order_id, *, partner):
                 claim_id = identity(data.get("claim_id"))
                 claim_photos.add_photo(request.user, claim_id, request.FILES.get("file"), order_id=order_id)
                 if partner:
-                    return redirect(reverse(order_page_name, kwargs={"order_id": order_id},
-                                            query=order_context | {"claim": claim_id}, fragment=f"claim-{claim_id}"))
+                    return redirect(claim_order_url(claim_id))
                 return redirect(order_url)
             if flow in {"payment_start", "payment_refresh"}:
                 action = gopay.start if flow == "payment_start" else gopay.refresh
@@ -433,7 +437,9 @@ def customer_order(request, order_id, *, partner):
             except ValueError:
                 raise bad_input(field) from None
             if flow == "claim":
-                claims.create_claim(request.user, data | {"order_id": str(order_id)}, key)
+                claim, _ = claims.create_claim(request.user, data | {"order_id": str(order_id)}, key)
+                if partner:
+                    return redirect(claim_order_url(claim["id"]))
             else:
                 operations.request_cancellation(request.user, order_id, data, key)
             return redirect(order_url)

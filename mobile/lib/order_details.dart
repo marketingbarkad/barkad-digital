@@ -216,6 +216,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   orderId: widget.id,
                   order: order,
                   claimIdsWithPhotoActions: claimIdsWithPhotoActions,
+                  onOpenClaim: order['site_id'] is String ? openClaim : null,
                 ),
                 if (order['payment_method'] == 'gopay')
                   GoPayPanel(
@@ -227,6 +228,22 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           },
         ),
       );
+
+  void openClaim(String claimId) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OrderDetailsScreen(
+          api: widget.api,
+          id: widget.id,
+          claimId: claimId,
+          allowRepeat: widget.allowRepeat,
+          showOrderDocuments: widget.showOrderDocuments,
+          launchClaimContact: widget.launchClaimContact,
+        ),
+      ),
+    );
+  }
 
   Future<void> openClaimContact(Uri uri) async {
     try {

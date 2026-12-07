@@ -13,6 +13,7 @@ class OrderSupport extends StatefulWidget {
   final Json order;
   final Set<String> claimIdsWithPhotoActions;
   final Future<XFile?> Function() selectPhoto;
+  final ValueChanged<String>? onOpenClaim;
 
   const OrderSupport(
       {super.key,
@@ -20,6 +21,7 @@ class OrderSupport extends StatefulWidget {
       required this.orderId,
       required this.order,
       this.claimIdsWithPhotoActions = const {},
+      this.onOpenClaim,
       this.selectPhoto = selectClaimPhoto});
 
   @override
@@ -151,6 +153,11 @@ class _OrderSupportState extends State<OrderSupport> {
           if (busy) const LinearProgressIndicator(),
           if (message != null)
             Semantics(liveRegion: true, child: Text(message!)),
+          if (widget.onOpenClaim != null && createdClaims.isNotEmpty)
+            TextButton(
+              onPressed: () => widget.onOpenClaim!(createdClaims.keys.last),
+              child: const Text('Открыть претензию'),
+            ),
         ],
       );
 }
