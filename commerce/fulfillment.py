@@ -367,10 +367,12 @@ def confirm_handoff(actor, delivery_id, data):
     if decision not in ("confirm", "reject"):
         raise bad_input("decision")
     receipt.warehouse_reason = text_field(data, "reason", 400, required=decision == "reject")
+    receipt.warehouse_temperature_c = temperature_celsius(data.get("temperature_c"))
     receipt.warehouse_user = actor
     receipt.warehouse_at = timezone.now()
     receipt.status = "confirmed" if decision == "confirm" else "discrepancy"
-    receipt.save(update_fields=("status", "warehouse_user", "warehouse_at", "warehouse_reason"))
+    receipt.save(update_fields=("status", "warehouse_user", "warehouse_at", "warehouse_reason",
+                                "warehouse_temperature_c"))
     if decision == "reject":
         return
     task.status = "handed_off"
