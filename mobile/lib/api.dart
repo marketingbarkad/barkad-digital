@@ -55,7 +55,7 @@ class BarkadApi {
   BarkadApi(this.base, {http.Client? client})
       : _client = client ?? http.Client();
 
-  Future<Json> get(String path, {Map<String, String>? query}) =>
+  Future<Json> get(String path, {Map<String, Object>? query}) =>
       _request('GET', path, query: query);
 
   Future<Json> post(String path, Json body, {String? key}) =>
@@ -118,7 +118,7 @@ class BarkadApi {
     return result.bodyBytes;
   }
 
-  Uri _uri(String path, {Map<String, String>? query}) => base.replace(
+  Uri _uri(String path, {Map<String, Object>? query}) => base.replace(
         path: base.path.replaceFirst(RegExp(r'/$'), '') + path,
         queryParameters: query,
       );
@@ -126,7 +126,7 @@ class BarkadApi {
   Future<Json> _request(
     String method,
     String path, {
-    Map<String, String>? query,
+    Map<String, Object>? query,
     Json? body,
     String? key,
   }) async {

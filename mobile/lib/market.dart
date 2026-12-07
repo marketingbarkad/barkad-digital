@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 
@@ -181,19 +182,43 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     final version = ++restoreVersion;
     if (key == null) return;
     setState(() => restoringCart = true);
+    final outlet = site;
     final lines = await CartStorage.read(key);
+    if (!mounted || version != restoreVersion) return;
+    final current = partner && outlet != null && lines.isNotEmpty
+        ? await wholesalePrices(outlet, lines.map((line) => line.sku).toList())
+        : null;
     if (!mounted || version != restoreVersion) return;
     setState(() {
       for (final line in lines) {
         cart[line.sku] = line.quantity;
-        products[line.sku] = {
-          'sku': line.sku,
-          'name': line.name,
-          'multiple': line.multiple
-        };
+        products[line.sku] = current?[line.sku] ??
+            {
+              'sku': line.sku,
+              'name': line.name,
+              'multiple': line.multiple,
+              if (current != null) 'unlisted': true,
+            };
       }
       restoringCart = false;
     });
+  }
+
+  Future<Map<String, Json>?> wholesalePrices(
+      String outlet, List<String> skus) async {
+    try {
+      final result = await widget.api.get('/catalog/products', query: {
+        'site_id': outlet,
+        'sku': skus,
+        'limit': '${CartStorage.maxLines}',
+      });
+      return {
+        for (final item in jsonItems(result)) item['sku'] as String: item
+      };
+    } catch (_) {
+      // Preserve saved quantities and let checkout obtain a fresh quote.
+      return null;
+    }
   }
 
   Future<void> saveCart() {
@@ -787,8 +812,55 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         ],
       );
 
+  int wholesaleOrderableQuantity(Json product, int quantity) {
+    if (product['unlisted'] == true) return 0;
+    final stock = product['available'] as int?;
+    if (stock == null) return quantity;
+    final step = product['multiple'] as int;
+    final capacity = min(stock, quantity);
+    return capacity - capacity % step;
+  }
+
+  Widget wholesaleCartIssue(Json product, int quantity) {
+    final orderable = wholesaleOrderableQuantity(product, quantity);
+    final unlisted = product['unlisted'] == true;
+    return ListTile(
+      title: Text(product['name'] as String),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (unlisted)
+            const Text('Товар недоступен для этой точки.')
+          else ...[
+            Text(
+                "${formatSom(product['unit_price_minor'] as int)} / ${product['unit']}"),
+            Text(
+                "Количество: $quantity · кратность заказа: ${product['multiple']}"),
+            Text("Доступно: ${product['available']} ${product['unit']}"),
+            if (orderable > 0)
+              TextButton(
+                onPressed: updatingCart
+                    ? null
+                    : () => change(product, orderable - quantity),
+                child: Text('Изменить количество на $orderable'),
+              ),
+          ],
+        ],
+      ),
+      trailing: IconButton(
+        tooltip: context.tr('Убрать товар'),
+        onPressed: updatingCart ? null : () => change(product, -quantity),
+        icon: const Icon(Icons.delete_outline),
+      ),
+    );
+  }
+
   Widget cartPane() {
     final theme = Theme.of(context);
+    final invalidWholesale = partner &&
+        cart.entries.any((entry) =>
+            wholesaleOrderableQuantity(products[entry.key]!, entry.value) !=
+            entry.value);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -816,7 +888,11 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
               child: Text(context.tr('Перейти в каталог'))),
         ] else ...[
           for (final entry in cart.entries)
-            if (products[entry.key]!['unit_price_minor'] is int)
+            if (partner &&
+                wholesaleOrderableQuantity(products[entry.key]!, entry.value) !=
+                    entry.value)
+              wholesaleCartIssue(products[entry.key]!, entry.value)
+            else if (products[entry.key]!['unit_price_minor'] is int)
               productCard(products[entry.key]!, compact: true)
             else
               ListTile(
@@ -854,7 +930,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                 ),
               ),
           FilledButton(
-              onPressed: updatingCart ? null : checkout,
+              onPressed: updatingCart || invalidWholesale ? null : checkout,
               child: Text(context.tr('Оформить заказ'))),
         ],
       ],
