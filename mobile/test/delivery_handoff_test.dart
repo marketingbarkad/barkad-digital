@@ -18,6 +18,7 @@ void main() {
           'action': 'collect',
           'version': phase + 1,
           'places': 1,
+          if (phase == 0) 'temperature_c': '-13,50',
           'reason': phase == 0 ? 'Недостача' : '',
           'actual_lines': [
             {'sku': 'M', 'quantity': phase == 0 ? 1 : 2}
@@ -41,7 +42,8 @@ void main() {
             if (phase > 0)
               'handoff': {
                 'status': phase == 1 ? 'discrepancy' : 'waiting',
-                'places': 1
+                'places': 1,
+                if (phase == 1) 'collector_temperature_c': '-13.50',
               },
           }
         ],
@@ -70,9 +72,21 @@ void main() {
     await tester.enterText(
         find.byKey(const ValueKey('handoff-reason')), 'Недостача');
     await tester.pumpAndSettle();
+    final temperature = find.byKey(const ValueKey('handoff-temperature'));
+    await tester.ensureVisible(temperature);
+    await tester.enterText(temperature, '-13,501');
+    await tester.pumpAndSettle();
+    expect(find.text('Укажите температуру с точностью до двух знаков'),
+        findsOneWidget);
+    expect(tester.widget<FilledButton>(find.ancestor(
+        of: confirm, matching: find.byType(FilledButton))).onPressed, isNull);
+    await tester.enterText(temperature, '-13,50');
+    await tester.pumpAndSettle();
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.text('Расхождение при получении'), findsOneWidget);
+    expect(find.text('Температура при получении -13,50 °C'),
+        findsOneWidget);
     await tester.tap(find.text('Получить со склада'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('handoff-places')), '1');

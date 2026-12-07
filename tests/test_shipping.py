@@ -99,6 +99,32 @@ class ShippingTests(TestCase):
         self.assertContains(page, "Выдача у ворот 2")
         self.assertNotContains(self.login("other").get(self.office), "Выдача у ворот 2")
 
+    def test_recipient_temperature_is_validated_and_kept_separate_from_warehouse(self):
+        for channel, role in (("b2c", "courier"), ("b2b", "expediter")):
+            with self.subTest(role=role):
+                delivery = self.order(channel)
+                recipient = self.login(role)
+                warehouse = self.login("warehouse")
+                counts = {"places": 1, "actual_lines": [{"sku": "BOX", "quantity": 2}]}
+                bad = self.post(recipient, delivery, **counts, temperature_c="-18.001")
+                self.assertEqual(bad.status_code, 400)
+                self.assertFalse(delivery.handoffs.exists())
+                self.assertEqual(self.post(self.login("reserve"), delivery, **counts, temperature_c="0").status_code, 404)
+                result = self.post(recipient, delivery, **counts, temperature_c="-13,50")
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json()["handoff"]["collector_temperature_c"], "-13.50")
+                delivery.refresh_from_db()
+                self.assertEqual(delivery.version, 2)
+                confirmed = warehouse.post(self.office, {"id": delivery.pk, "version": delivery.version,
+                                                         "decision": "confirm", "temperature_c": "0"})
+                self.assertEqual(confirmed.status_code, 302)
+                receipt = delivery.handoffs.get()
+                self.assertEqual(receipt.collector_temperature_c, Decimal("-13.50"))
+                self.assertEqual(receipt.warehouse_temperature_c, Decimal(0))
+                page = self.login("logist").get(self.office, {"state": "handed_off", "channel": channel})
+                self.assertContains(page, "Температура при получении -13,50 °C")
+                self.assertContains(page, "Температура на складе 0 °C")
+
     def test_shipping_records_optional_warehouse_temperature_per_handoff(self):
         delivery = self.order("b2c")
         courier = self.login("courier")
