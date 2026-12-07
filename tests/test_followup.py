@@ -673,6 +673,62 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(repeat.version, 1)
         self.assertRedirects(self.client.post(support, body | {"original_id": first.pk}), support)
 
+    def test_support_classifies_claims_and_preserves_internal_decision_history(self):
+        order = self.direct_order(partner=True)
+        claim = Claim.objects.create(line=order.lines.get(), user=self.partner, quantity=1,
+                                     reason="Описание покупателя", idempotency_key="classified")
+        support = reverse("support_office")
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(support), "Категория причины")
+        review = {"flow": "claim", "id": claim.pk, "version": 1, "action": "review",
+                  "reason": "Проверяем обращение"}
+        self.assertEqual(self.client.post(support, review | {"cause": "unknown"}).status_code, 400)
+        claim.refresh_from_db()
+        self.assertEqual((claim.status, claim.version, claim.assigned_to_id), ("open", 1, None))
+        self.assertFalse(claim.decisions.exists())
+        self.assertRedirects(self.client.post(support, review | {"cause": "damage"}), support)
+        self.assertRedirects(self.client.post(support, review | {
+            "action": "accept", "version": 2, "reason": "Подтверждено",
+        }), support)
+        claim.refresh_from_db()
+        self.assertEqual((claim.status, claim.reason, claim.cause),
+                         ("accepted", "Описание покупателя", "damage"))
+        self.assertEqual(list(claim.decisions.order_by("id").values_list("cause", flat=True)),
+                         ["damage", "damage"])
+        self.assertContains(self.client.get(support), "Повреждение товара или упаковки")
+        self.client.force_login(self.partner)
+        detail = self.client.get(f"{API}/claims/{claim.pk}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertNotContains(detail, '"cause"')
+        self.assertNotContains(detail, '"damage"')
+
+    def test_claim_report_groups_and_filters_causes_including_legacy_claims(self):
+        order = self.direct_order(partner=True)
+        for key in ("classified", "legacy"):
+            claim = Claim.objects.create(line=order.lines.get(), user=self.partner, quantity=1,
+                                         reason=f"Private {key}", idempotency_key=key)
+            if key == "classified":
+                classified = claim
+        self.client.force_login(self.manager)
+        path = reverse("claim_report_office")
+        self.assertEqual(self.client.get(path, {"group": "cause"}).status_code, 200)
+        self.assertRedirects(self.client.post(reverse("support_office"), {
+            "flow": "claim", "id": classified.pk, "version": 1, "action": "review",
+            "reason": "Проверяем", "cause": "damage",
+        }), reverse("support_office"))
+        page = self.client.get(path, {"group": "cause"})
+        self.assertContains(page, "Повреждение товара или упаковки")
+        self.assertContains(page, "Без категории")
+        self.assertNotContains(page, "Private legacy")
+        self.assertEqual({row["cause"]: row["total"] for row in page.context["items"]},
+                         {"damage": 1, "": 1})
+        filtered = self.client.get(path, {"cause": "damage"})
+        self.assertEqual([(row["total"], row["active"]) for row in filtered.context["items"]], [(1, 1)])
+        legacy = self.client.get(path, {"cause": "unclassified", "group": "site"})
+        self.assertContains(legacy, self.site.name)
+        self.assertEqual([row["total"] for row in legacy.context["items"]], [1])
+        self.assertEqual(self.client.get(path, {"cause": "unknown"}).status_code, 400)
+
     def test_claim_report_groups_registrations_and_respects_scope_and_bishkek_period(self):
         partner = self.direct_order(partner=True)
         retail = self.direct_order(key="report-retail")
