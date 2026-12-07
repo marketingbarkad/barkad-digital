@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import InterfaceError, OperationalError
 from django.db.models import BigIntegerField, Case, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Coalesce, TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
@@ -423,7 +424,9 @@ def b2b_partner_activity(user, params):
     return metadata, rows
 
 
-CLAIM_REPORT_GROUPS = {"product": "По товарам", "site": "По торговым точкам", "cause": "По причинам"}
+CLAIM_REPORT_GROUPS = {
+    "product": "По товарам", "site": "По торговым точкам", "cause": "По причинам", "zone": "По зонам доставки",
+}
 CLAIM_REPORT_CAUSES = {"": "Все категории", "unclassified": "Без категории", **dict(ClaimCause.choices)}
 
 
@@ -444,6 +447,12 @@ def claim_report(user, params):
     if group == "cause":
         rows = rows.values("cause")
         ordering = ("-total", "cause")
+    elif group == "zone":
+        recorded_zone = "line__order__pricing__delivery_window__zone"
+        rows = rows.values(zone_id=KeyTextTransform("id", recorded_zone)).annotate(
+            recorded_name=Max(KeyTextTransform("name", recorded_zone)),
+        )
+        ordering = ("-total", F("zone_id").asc(nulls_last=True))
     elif group == "product":
         rows = rows.values(sku=F("line__sku")).annotate(label=Max("line__name"))
         ordering = ("-total", "sku")

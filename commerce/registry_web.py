@@ -22,7 +22,7 @@ from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity
 from .fulfillment import order_action, require_role
-from .models import Claim, DeliveryPlan, Order, PublicSettings, WarehouseReturn
+from .models import Claim, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
 from .sales import office_orders
 
 
@@ -435,7 +435,13 @@ def claim_report(request):
                 return row | {"label": metadata["causes"][code]}
             return row
 
-        return metadata | listing(request, rows, present)
+        page = listing(request, rows, present)
+        if metadata["group"] == "zone":
+            zone_ids = [row["zone_id"] for row in page["items"] if row["zone_id"]]
+            names = {str(pk): zone.name for pk, zone in DeliveryZone.objects.in_bulk(zone_ids).items()}
+            for row in page["items"]:
+                row["label"] = names.get(row["zone_id"]) or row["recorded_name"] or "Зона не указана"
+        return metadata | page
 
     return register_page(request, "commerce/claim_report.html", load_rows)
 
