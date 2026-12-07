@@ -94,6 +94,7 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, la
     products = Product.objects.filter(active=True)
     if site is not None:
         products = products.filter(siteprice__site=site)
+    outlet_products = products if site is not None else None
     if category:
         products = products.filter(category=category)
     if categories:
@@ -119,7 +120,11 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, la
             continue
         items.append(product_view(product, price.amount_minor if price else product.retail_price_minor,
                                   stocks[product.pk], price.multiple if price else 1, text=texts.get(product.pk)))
-    return {"items": items, "next_offset": offset + limit if has_next else None}
+    result = {"items": items, "next_offset": offset + limit if has_next else None}
+    if outlet_products is not None:
+        result["categories"] = list(outlet_products.exclude(category="").order_by("category")
+                                    .values_list("category", flat=True).distinct())
+    return result
 
 
 def requested_lines(data, *, allow_empty=False):

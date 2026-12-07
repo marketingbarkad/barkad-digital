@@ -214,6 +214,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     if (site == value) return;
     setState(() {
       site = value;
+      category = null;
+      categoryLabel = null;
       cart.clear();
       products.clear();
       feed = null;
@@ -896,17 +898,18 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       );
 
   Widget catalogPane() {
+    final results = feed ??= load();
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
           child: Column(
             children: [
-              if (category case final String selected)
+              if (!partner && category != null)
                 Align(
                     alignment: Alignment.centerLeft,
                     child: InputChip(
-                        label: Text(categoryLabel ?? selected),
+                        label: Text(categoryLabel ?? category!),
                         onDeleted: () => openCatalog(null))),
               if (partner)
                 Align(
@@ -941,13 +944,13 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                 ],
               ),
               if (buyer) catalogFilters(),
-              if (partner) wholesaleCatalogFilters(),
+              if (partner) wholesaleCatalogFilters(results),
             ],
           ),
         ),
         Expanded(
           child: FutureBuilder<Json>(
-            future: feed ??= load(),
+            future: results,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
@@ -1054,12 +1057,13 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         onSelected: (value) => updateCatalog(() => catalogInStock = value),
       );
 
-  Widget wholesaleCatalogFilters() => Align(
+  Widget wholesaleCatalogFilters(Future<Json> results) => Align(
         alignment: Alignment.centerLeft,
         child: Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           children: [
+            wholesaleCategoryPicker(results),
             catalogAvailabilityFilter(),
             PopupMenuButton<String>(
               tooltip: context.tr('Сортировка'),
@@ -1082,6 +1086,38 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             ),
           ],
         ),
+      );
+
+  Widget wholesaleCategoryPicker(Future<Json> results) => FutureBuilder<Json>(
+        key: ValueKey(site),
+        future: results,
+        builder: (context, snapshot) {
+          final categories =
+              (snapshot.data?['categories'] as List?)?.cast<String>() ?? [];
+          if (categories.isEmpty && category == null) {
+            return const SizedBox.shrink();
+          }
+          return PopupMenuButton<String>(
+            tooltip: 'Категория товара',
+            initialValue: category ?? '',
+            onSelected: (value) => updateCatalog(() {
+              category = value.isEmpty ? null : value;
+            }),
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: '', child: Text('Все категории')),
+              for (final name in categories)
+                PopupMenuItem(value: name, child: Text(name)),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.category_outlined, size: 18),
+                const SizedBox(width: 6),
+                Flexible(child: Text(category ?? 'Все категории')),
+              ]),
+            ),
+          );
+        },
       );
 
   Widget catalogFilters() => Column(
