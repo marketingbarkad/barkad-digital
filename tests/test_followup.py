@@ -221,10 +221,41 @@ class ExceptionFlowTests(TestCase):
                         "Missing site-scoped link to the next claims page")
         older = self.client.get(cabinet, params | {"claims_page": 2})
         order_url = reverse("partner_order", args=[order.pk])
-        self.assertContains(older, f'{order_url}?claim={first.pk}#claim-{first.pk}')
+        self.assertContains(older,
+                            f'{order_url}?q=S-10&amp;claims_page=2&amp;claim={first.pk}#claim-{first.pk}')
         self.assertNotContains(older, "Претензия другой точки")
         self.assertNotContains(older, "Недавняя претензия")
         self.assertIn(f'?site={self.site.pk}&amp;q=S-10&amp;claims_page=1#partner-claims', older.content.decode())
+
+    def test_partner_claim_status_filter_preserves_list_on_order_return(self):
+        order = self.direct_order(partner=True)
+        first = self.seed_partner_claims(order, 32)
+        self.client.force_login(self.partner)
+        cabinet = reverse("partner_cabinet")
+        filters = {"site": str(self.site.pk), "q": "S-10", "order_q": "S-10"}
+
+        page = self.client.get(cabinet, filters | {"claim_status": "rejected"})
+        self.assertContains(page, 'name="claim_status"')
+        self.assertContains(page, '<option value="rejected" selected>Отклонена</option>', html=True)
+        self.assertContains(page, first.reason)
+        self.assertNotContains(page, "Недавняя претензия")
+        self.assertContains(page, f'href="?site={self.site.pk}&amp;q=S-10&amp;order_q=S-10#partner-claims"')
+        claim_context = "q=S-10&amp;order_q=S-10&amp;claim_status=rejected&amp;claims_page=1"
+        order_url = reverse("partner_order", args=[order.pk])
+        self.assertContains(page, f'{order_url}?{claim_context}&amp;claim={first.pk}#claim-{first.pk}')
+        detail = self.client.get(order_url, {"q": "S-10", "order_q": "S-10", "claim_status": "rejected",
+                                             "claims_page": 1, "claim": first.pk})
+        self.assertContains(detail, f'href="{cabinet}?site={self.site.pk}&amp;{claim_context}#partner-claims"')
+
+        open_page = self.client.get(cabinet, filters | {"claim_status": "open"})
+        self.assertContains(open_page, "Недавняя претензия", count=30)
+        self.assertContains(open_page,
+                            f'?site={self.site.pk}&amp;q=S-10&amp;order_q=S-10&amp;claim_status=open&amp;claims_page=2#partner-claims')
+        empty = self.client.get(cabinet, filters | {"claim_status": "accepted"})
+        self.assertContains(empty, "Претензий с этим статусом нет.")
+        invalid = self.client.get(cabinet, filters | {"claim_status": "invalid"})
+        self.assertContains(invalid, "Недавняя претензия", count=30)
+        self.assertNotContains(invalid, "claim_status=invalid")
 
     def test_partner_deep_link_loads_old_claim_history_for_this_order_only(self):
         order = self.direct_order(partner=True)
