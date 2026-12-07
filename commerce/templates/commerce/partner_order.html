@@ -97,6 +97,14 @@
     <ul>{% for row in cases %}
       <li id="claim-{{ row.pk }}" tabindex="-1">
         {{ row.line.name }} × {{ row.quantity }} · {% retail_state row.status 'claim' %} · {{ row.reason }}
+        {% with support=details.claim_support %}
+          {% if support.phone or support.email %}
+          <div class="actions">
+            {% if support.phone %}<a href="tel:{{ support.phone }}">Позвонить в поддержку</a>{% endif %}
+            {% if support.email %}<a href="mailto:{{ support.email|urlencode:'@' }}?subject=BARKAD%20claim%20{{ row.pk }}">Написать в поддержку</a>{% endif %}
+          </div>
+          {% endif %}
+        {% endwith %}
         {% if row.decision_history %}
           <details{% if row.pk|stringformat:"s" == focused_claim %} open{% endif %}>
             <summary>История рассмотрения</summary>

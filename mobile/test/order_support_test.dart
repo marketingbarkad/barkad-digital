@@ -20,7 +20,10 @@ void main() {
           'address': 'Бишкек',
           'total_minor': 10000,
           'lines': [],
-          'claim_support': {'phone': phone, 'email': 'claims@example.com'},
+          'claim_support': {
+            'phone': phone,
+            'email': 'claims+partner@example.com'
+          },
           'claim_cases': [
             {
               'id': 'claim-01',
@@ -34,13 +37,32 @@ void main() {
         });
       });
       addTearDown(api.close);
+      final launched = <String>[];
       await tester.pumpWidget(MaterialApp(
           home: OrderDetailsScreen(
-              api: api, id: 'partner-order', claimId: 'claim-01')));
+              api: api,
+              id: 'partner-order',
+              claimId: 'claim-01',
+              launchClaimContact: (uri) async {
+                launched.add(uri.toString());
+                return phone.isNotEmpty;
+              })));
       await tester.pumpAndSettle();
       expect(find.text('Написать в поддержку'), findsOneWidget);
       expect(find.text('Позвонить в поддержку'),
           phone.isEmpty ? findsNothing : findsOneWidget);
+      await tester.tap(find.text('Написать в поддержку'));
+      await tester.pumpAndSettle();
+      expect(launched.single,
+          'mailto:claims%2Bpartner@example.com?subject=BARKAD%20claim%20claim-01');
+      if (phone.isNotEmpty) {
+        await tester.tap(find.text('Позвонить в поддержку'));
+        await tester.pumpAndSettle();
+        expect(launched.last, 'tel:$phone');
+      } else {
+        expect(find.text('Не удалось открыть приложение для связи.'),
+            findsOneWidget);
+      }
     });
   }
 

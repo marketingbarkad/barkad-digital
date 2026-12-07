@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from . import delivery_review, order_tracking, referrals, retail_rewards
+from . import delivery_review, order_tracking, referrals, retail_rewards, site_options
 
 from .access import financial_sites, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
@@ -571,6 +571,8 @@ def order_details(user, order_id):
         .order_by("-created_at", "pk").values_list("pk", "line__sku")
     ]
     if order.site_id:
+        options = site_options.public_view()
+        data["claim_support"] = {"phone": options.get("support_phone", ""), "email": options.get("support_email", "")}
         decisions = ClaimDecision.objects.order_by("created_at", "pk")
         cases = (Claim.objects.filter(line__order=order).select_related("line")
                  .prefetch_related(Prefetch("decisions", queryset=decisions)).order_by("-created_at", "pk")[:60])

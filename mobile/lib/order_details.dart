@@ -1,6 +1,7 @@
 // Keep Flutter's bundled Material API for the supported SDK range.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'claim_photos.dart';
@@ -26,12 +27,16 @@ String claimStatusLabel(Object? status) => switch (status) {
       _ => 'Статус обновляется',
     };
 
+Future<bool> _launchClaimContact(Uri uri) =>
+    launchUrl(uri, mode: LaunchMode.externalApplication);
+
 class OrderDetailsScreen extends StatefulWidget {
   final BarkadApi api;
   final String id;
   final String? claimId;
   final bool allowRepeat;
   final bool showOrderDocuments;
+  final Future<bool> Function(Uri) launchClaimContact;
 
   const OrderDetailsScreen({
     super.key,
@@ -40,6 +45,7 @@ class OrderDetailsScreen extends StatefulWidget {
     this.claimId,
     this.allowRepeat = true,
     this.showOrderDocuments = true,
+    this.launchClaimContact = _launchClaimContact,
   });
 
   @override
@@ -106,6 +112,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               return Center(child: Text(context.retailError(snapshot.error!)));
             }
             final order = snapshot.data!;
+            final support = order['claim_support'] as Json?;
             final cases =
                 (order['claim_cases'] as List?)?.cast<Json>() ?? const <Json>[];
             final ownedClaimIds = {
@@ -163,7 +170,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         ...cases.take(focusedIndex),
                         ...cases.skip(focusedIndex + 1),
                       ],
-                      claimIdsWithPhotoActions),
+                      claimIdsWithPhotoActions,
+                      support),
                 if (tracking != null) ...trackingWidgets(context, tracking),
                 for (final line in (order['lines'] as List).cast<Json>())
                   ListTile(
@@ -201,7 +209,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     child: Text(context.tr('Повторить заказ')),
                   ),
                 if (focusedIndex < 0 && cases.isNotEmpty)
-                  ...claimWidgets(context, cases, claimIdsWithPhotoActions),
+                  ...claimWidgets(
+                      context, cases, claimIdsWithPhotoActions, support),
                 OrderSupport(
                   api: widget.api,
                   orderId: widget.id,
@@ -219,8 +228,22 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         ),
       );
 
+  Future<void> openClaimContact(Uri uri) async {
+    try {
+      if (await widget.launchClaimContact(uri)) return;
+    } catch (_) {
+      // Report failures from the platform and missing handlers the same way.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Не удалось открыть приложение для связи.')),
+    );
+  }
+
   List<Widget> claimWidgets(BuildContext context, List<Json> cases,
-      Set<String> claimIdsWithPhotoActions) {
+      Set<String> claimIdsWithPhotoActions, Json? support) {
+    final phone = support?['phone'] as String? ?? '';
+    final email = support?['email'] as String? ?? '';
     final headings = Theme.of(context).textTheme;
     return [
       const SizedBox(height: 16),
@@ -240,6 +263,30 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     style: headings.titleSmall),
                 Text(context.tr(claimStatusLabel(claim['status']))),
                 Text(claim['reason'] as String),
+                if (phone.isNotEmpty || email.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      if (phone.isNotEmpty)
+                        TextButton(
+                          onPressed: () =>
+                              openClaimContact(Uri(scheme: 'tel', path: phone)),
+                          child: const Text('Позвонить в поддержку'),
+                        ),
+                      if (email.isNotEmpty)
+                        TextButton(
+                          onPressed: () {
+                            final address = Uri.encodeComponent(email)
+                                .replaceAll('%40', '@');
+                            final subject = Uri.encodeComponent(
+                                "BARKAD claim ${claim['id']}");
+                            openClaimContact(
+                                Uri.parse('mailto:$address?subject=$subject'));
+                          },
+                          child: const Text('Написать в поддержку'),
+                        ),
+                    ],
+                  ),
                 if ((claim['history'] as List).isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(context.tr('История рассмотрения'),
