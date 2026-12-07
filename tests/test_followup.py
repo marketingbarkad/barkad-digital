@@ -345,6 +345,26 @@ class ExceptionFlowTests(TestCase):
             "phone": "+996555010024", "email": "",
         })
 
+    def test_partner_claim_submission_opens_the_same_claim_on_retry_and_keeps_order_filters(self):
+        order = self.direct_order(partner=True, status="fulfilled")
+        Delivery.objects.create(order=order, assignee=self.expeditor, status="delivered")
+        self.client.force_login(self.partner)
+        filters = {"order_q": self.product.sku, "orders_page": 2}
+        path = reverse("partner_order", args=[order.pk], query=filters)
+        data = {"flow": "claim", "key": "web-claim-confirmation", "sku": self.product.sku,
+                "quantity": "1", "reason": "Повреждение при доставке"}
+        result = self.client.post(path, data)
+        claim = Claim.objects.get(user=self.partner, idempotency_key=data["key"])
+        target = reverse("partner_order", args=[order.pk], query=filters | {"claim": str(claim.pk)},
+                         fragment=f"claim-{claim.pk}")
+        self.assertRedirects(result, target)
+        self.assertRedirects(self.client.post(path, data), target)
+        self.assertEqual(Claim.objects.filter(line__order=order).count(), 1)
+        page = self.client.get(target)
+        self.assertContains(page, f'<li id="claim-{claim.pk}" tabindex="-1">')
+        self.assertContains(page, data["reason"])
+        self.assertContains(page, f'site={self.site.pk}&amp;order_q={self.product.sku}&amp;orders_page=2#partner-orders')
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)

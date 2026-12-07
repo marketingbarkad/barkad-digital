@@ -433,6 +433,71 @@ void main() {
     expect(orderReads, 1);
   });
 
+  testWidgets('partner can open the registered claim from its confirmation',
+      (tester) async {
+    const reason = 'Повреждение при доставке';
+    const claim = {
+      'id': 'new-claim',
+      'order_id': 'partner-order',
+      'sku': 'TEST',
+      'name': 'Манты',
+      'quantity': 1,
+      'reason': reason,
+      'status': 'open',
+    };
+    var submissions = 0;
+    var orderReads = 0;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/orders/partner-order':
+          orderReads++;
+          return respond({
+            'site_id': 'site-one',
+            'address': 'Бишкек',
+            'total_minor': 10000,
+            'lines': [
+              {'sku': 'TEST', 'name': 'Манты', 'quantity': 1},
+            ],
+            'claim_cases': [
+              if (submissions > 0) {...claim, 'history': []},
+            ],
+            'claim_photo_cases': [
+              if (submissions > 0) {'id': 'new-claim', 'sku': 'TEST'},
+            ],
+            'claim_eligible_lines': {if (submissions == 0) 'TEST': 1},
+          });
+        case '/api/v1/claims':
+          expect(request.method, 'POST');
+          submissions++;
+          return respond({...claim, 'claim_eligible_lines': {}}, 201);
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(
+        MaterialApp(home: OrderDetailsScreen(api: api, id: 'partner-order')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Подать претензию · Манты'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Причина'), reason);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отправить запрос'));
+    await tester.pumpAndSettle();
+    expect(find.text('Претензия зарегистрирована.'), findsOneWidget);
+    expect(orderReads, 1);
+    final viewClaim = find.text('Открыть претензию');
+    expect(viewClaim, findsOneWidget);
+    await tester.tap(viewClaim);
+    await tester.pumpAndSettle();
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('Фото претензии'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Претензия зарегистрирована.'), findsOneWidget);
+    expect(submissions, 1);
+    expect(orderReads, 2);
+  });
+
   testWidgets('partner opens the claim decision history from a notification',
       (tester) async {
     final api = fakeApi((request) async {
