@@ -134,8 +134,10 @@ void main() {
                 : respond({'items': [], 'next_offset': null});
           }
           expect(site, 'site-one');
-          final first = request.url.queryParameters['offset'] == '0';
-          expect(request.url.queryParameters['offset'], first ? '0' : '25');
+          final params = request.url.queryParameters;
+          final filtered = params['status'] == 'reviewing';
+          final first = params['offset'] == '0' && !filtered;
+          expect(params['offset'], first || filtered ? '0' : '25');
           return respond({
             'items': [
               {
@@ -143,6 +145,7 @@ void main() {
                 'order_id': 'partner-order',
                 'sku': 'TEST',
                 'quantity': 1,
+                'name': 'Манты семейные',
                 'reason': first ? 'Недовес' : 'Повреждена упаковка',
                 'status': first ? 'open' : 'reviewing',
               },
@@ -198,13 +201,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Недовес'), findsNothing);
     expect(find.text('Претензия рассматривается'), findsOneWidget);
+    await tester.tap(find.text('Все статусы'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('На рассмотрении').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Предыдущая страница'), findsNothing);
+    expect(find.text('Следующая страница'), findsNothing);
+    expect(find.text('Манты семейные × 1'), findsOneWidget);
     await tester.tap(find.text('Повреждена упаковка'));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Повреждена упаковка')).dy,
         lessThan(tester.getTopLeft(find.text('Недовес')).dy));
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Предыдущая страница'));
+    expect(find.text('На рассмотрении'), findsOneWidget);
+    expect(find.text('Повреждена упаковка'), findsOneWidget);
+    await tester.tap(find.text('На рассмотрении'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Все статусы').last);
     await tester.pumpAndSettle();
     expect(find.text('Недовес'), findsOneWidget);
     await tester.pageBack();

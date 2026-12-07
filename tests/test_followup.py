@@ -166,7 +166,7 @@ class ExceptionFlowTests(TestCase):
             Order.objects.filter(pk=order.pk).update(site=site)
             claims.append(Claim.objects.create(
                 line=order.lines.get(), user=self.partner, quantity=1, reason=f"Claim {index}",
-                idempotency_key=f"feed-claim-{index}",
+                status="accepted" if index != 1 else "open", idempotency_key=f"feed-claim-{index}",
             ))
         self.client.force_login(self.partner)
         url = API + "/claims"
@@ -180,6 +180,15 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(self.client.get(url, {"site_id": str(private_site.pk)}).json()["items"], [])
         self.assertEqual(self.client.get(url, {"site_id": "invalid"}).status_code, 400)
         self.assertEqual(len(self.client.get(url).json()["items"]), 3)
+        filtered = self.client.get(url, params | {"status": "accepted"})
+        self.assertEqual(filtered.status_code, 200)
+        page = filtered.json()
+        self.assertEqual([row["id"] for row in page["items"]], [str(claims[0].pk)])
+        self.assertEqual(page["items"][0]["name"], "Манты")
+        self.assertIsNone(page["next_offset"])
+        self.assertEqual(self.client.get(url, {"status": "unknown"}).status_code, 400)
+        hidden = self.client.get(url, {"site_id": str(private_site.pk), "status": "accepted"})
+        self.assertEqual(hidden.json()["items"], [])
 
     def seed_partner_claims(self, order, count):
         line = order.lines.get()
