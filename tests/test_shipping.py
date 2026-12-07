@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 
@@ -96,6 +98,40 @@ class ShippingTests(TestCase):
         self.assertContains(page, "27.11.2026 10:30")
         self.assertContains(page, "Выдача у ворот 2")
         self.assertNotContains(self.login("other").get(self.office), "Выдача у ворот 2")
+
+    def test_shipping_records_optional_warehouse_temperature_per_handoff(self):
+        delivery = self.order("b2c")
+        courier = self.login("courier")
+        warehouse = self.login("warehouse")
+        counts = {"places": 1, "actual_lines": [{"sku": "BOX", "quantity": 2}]}
+        self.assertEqual(self.post(courier, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertContains(warehouse.get(self.office), 'name="temperature_c"')
+        fields = {"id": delivery.pk, "version": delivery.version}
+        bad = warehouse.post(self.office, fields | {"decision": "confirm", "temperature_c": "-18.001"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(delivery.handoffs.get().status, "waiting")
+        rejected = warehouse.post(self.office, fields | {"decision": "reject", "reason": "Нужна пересверка",
+                                                         "temperature_c": "-12,50"})
+        self.assertEqual(rejected.status_code, 302)
+        self.assertEqual(self.post(courier, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        accepted = warehouse.post(self.office, {"id": delivery.pk, "version": delivery.version,
+                                               "decision": "confirm", "temperature_c": "0"})
+        self.assertEqual(accepted.status_code, 302)
+        self.assertEqual(list(delivery.handoffs.order_by("delivery_version").values_list(
+            "status", "warehouse_temperature_c")), [("discrepancy", Decimal("-12.50")), ("confirmed", Decimal(0))])
+        shipping_filter = {"state": "handed_off"}
+        page = self.login("logist").get(self.office, shipping_filter)
+        self.assertContains(page, "Температура на складе -12,50 °C")
+        self.assertContains(page, "Температура на складе 0 °C")
+        self.assertNotContains(self.login("other").get(self.office, shipping_filter), "-12,50 °C")
+
+        older = self.order("b2b")
+        self.assertEqual(self.post(self.login("expediter"), older, **counts).status_code, 200)
+        older.refresh_from_db()
+        self.assertEqual(confirm_handoff(warehouse, older).status_code, 302)
+        self.assertIsNone(older.handoffs.get().warehouse_temperature_c)
 
     def test_reassignment_waits_until_the_warehouse_resolves_pending_receipt(self):
         delivery = self.order("b2c")
