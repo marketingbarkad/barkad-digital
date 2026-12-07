@@ -63,6 +63,27 @@
     <p>Заказ {{ row.line.order_id }} · {{ row.line.name }} × {{ row.quantity }}</p>
     <p>{{ row.reason }} · {{ row.status }}</p>
     <p>Категория причины · {% if row.cause %}{{ row.get_cause_display }}{% else %}Без категории{% endif %}</p>
+    {% if row.linked_lot_codes %}<p>Партии в претензии · {{ row.linked_lot_codes|join:', ' }}</p>{% endif %}
+    {% if row.can_decide and row.lot_choices %}
+    <details>
+      <summary>Подтверждённые партии</summary>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="flow" value="claim_lots">
+        <input type="hidden" name="id" value="{{ row.pk }}">
+        <input type="hidden" name="version" value="{{ row.version|unlocalize }}">
+        <fieldset>
+          <legend>Отметьте партии, к которым относится претензия</legend>
+          <p>Сверьте номер партии на товаре. Количество указано на момент передачи со склада.</p>
+          {% for lot in row.lot_choices %}
+          <label><input type="checkbox" name="lot_codes" value="{{ lot.code }}"{% if lot.code in row.linked_lot_codes %} checked{% endif %}>
+            {{ lot.code }} · передано {{ lot.quantity }}</label>
+          {% endfor %}
+        </fieldset>
+        <button>Сохранить партии претензии</button>
+      </form>
+    </details>
+    {% endif %}
     {% with support_url=request.path repeat_link=row.repeat_link repeats=row.repeat_links.all %}
     {% if repeat_link %}
     <p>Исходная претензия <a href="{{ support_url }}?claim_q={{ repeat_link.original_id }}#claim-{{ repeat_link.original_id }}">{{ repeat_link.original_id }}</a></p>

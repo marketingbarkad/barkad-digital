@@ -183,6 +183,7 @@ def support_claims(user, filters, today):
     return claim_photos.with_photos(rows, user).prefetch_related(
         Prefetch("assignments", queryset=history),
         Prefetch("repeat_links", queryset=ClaimRepeatLink.objects.all()),
+        "lot_links",
     )
 
 
@@ -254,6 +255,11 @@ def support(request):
                 row_id, data = submission(request)
                 claims.link_original(request.user, row_id, data)
                 anchor = "support-claims"
+            elif flow == "claim_lots":
+                row_id, data = submission(request)
+                data["lot_codes"] = request.POST.getlist("lot_codes")
+                claims.set_claim_lots(request.user, row_id, data)
+                anchor = "support-claims"
             elif flow == "claim_assignment":
                 row_id, data = submission(request)
                 try:
@@ -286,7 +292,14 @@ def support(request):
         page_params.get("cancellations_page"),
     )
     managers = list(claims.active_managers())
+    handoffs = {
+        row.delivery.order_id: row.lots for row in claims.delivered_handoffs(
+            {claim.line.order_id for claim in claims_page},
+        ).select_related("delivery")
+    }
     for row in claims_page:
+        row.lot_choices = handoffs.get(row.line.order_id, {}).get(row.line.sku, [])
+        row.linked_lot_codes = sorted(link.code for link in row.lot_links.all())
         if row.has_original and str(row.pk) == claim_query and not hasattr(row, "repeat_link"):
             row.original_choices = claims.eligible_originals(row.line_id, row.user_id, row.created_at)
         manager_id = claims.company_manager_id(row.line.order)

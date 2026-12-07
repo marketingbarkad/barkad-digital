@@ -425,7 +425,8 @@ def b2b_partner_activity(user, params):
 
 
 CLAIM_REPORT_GROUPS = {
-    "product": "По товарам", "site": "По торговым точкам", "cause": "По причинам", "zone": "По зонам доставки",
+    "product": "По товарам", "site": "По торговым точкам", "cause": "По причинам",
+    "zone": "По зонам доставки", "lot": "По партиям",
 }
 CLAIM_REPORT_CAUSES = {"": "Все категории", "unclassified": "Без категории", **dict(ClaimCause.choices)}
 
@@ -453,6 +454,9 @@ def claim_report(user, params):
             recorded_name=Max(KeyTextTransform("name", recorded_zone)),
         )
         ordering = ("-total", F("zone_id").asc(nulls_last=True))
+    elif group == "lot":
+        rows = rows.values(sku=F("line__sku"), lot_code=F("lot_links__code")).annotate(label=Max("line__name"))
+        ordering = ("-total", "sku", F("lot_code").asc(nulls_last=True))
     elif group == "product":
         rows = rows.values(sku=F("line__sku")).annotate(label=Max("line__name"))
         ordering = ("-total", "sku")

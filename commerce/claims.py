@@ -6,7 +6,7 @@ from django.db import transaction
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import remaining_claim_quantities, require_role
-from .models import Claim, ClaimCause, ClaimRepeatLink, Delivery
+from .models import Claim, ClaimCause, ClaimLot, ClaimRepeatLink, Delivery, DeliveryHandoff
 from .sales import audit, visible_orders
 
 
@@ -90,6 +90,38 @@ def lock_for_handling(user, claim_id):
     if claim is None:
         raise missing()
     return order, claim
+
+
+def delivered_handoffs(order_ids):
+    return DeliveryHandoff.objects.filter(
+        delivery__order_id__in=order_ids, delivery__is_current=True,
+        delivery__status__in=("delivered", "partial"), status="confirmed",
+    ).order_by("delivery_version", "pk")
+
+
+@transaction.atomic
+def set_claim_lots(user, claim_id, data):
+    order, claim = lock_for_handling(user, claim_id)
+    check_version(claim, data)
+    if claim.assigned_to_id not in (None, user.pk):
+        raise forbidden()
+    handoff = delivered_handoffs([order.pk]).last()
+    available = {lot["code"] for lot in handoff.lots.get(claim.line.sku, [])} if handoff else set()
+    submitted = data["lot_codes"]
+    selected = set(submitted)
+    if len(selected) != len(submitted) or len(selected) > claim.quantity or not selected.issubset(available):
+        raise Problem("invalid_input", "Выберите партии этой позиции из подтверждённой передачи.",
+                      field_errors={"lot_codes": "invalid"})
+    previous = set(claim.lot_links.values_list("code", flat=True))
+    if selected == previous:
+        return
+    claim.lot_links.filter(code__in=previous - selected).delete()
+    ClaimLot.objects.bulk_create([
+        ClaimLot(claim=claim, handoff=handoff, code=code) for code in sorted(selected - previous)
+    ])
+    claim.version += 1
+    claim.save(update_fields=("version",))
+    audit(order, user, "claim_lots", str(len(previous)), str(len(selected)), f"claim_id={claim.pk}")
 
 
 def eligible_originals(line_id, user_id, before):

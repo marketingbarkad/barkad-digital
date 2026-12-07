@@ -339,6 +339,15 @@ class Claim(Identified):
         ]
 
 
+class ClaimLot(models.Model):
+    claim = models.ForeignKey(Claim, related_name="lot_links", on_delete=models.PROTECT)
+    handoff = models.ForeignKey(DeliveryHandoff, on_delete=models.PROTECT)
+    code = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("claim", "code"), name="unique_claim_lot_code")]
+
+
 class ClaimRepeatLink(models.Model):
     repeat = models.OneToOneField(Claim, related_name="repeat_link", on_delete=models.PROTECT)
     original = models.ForeignKey(Claim, related_name="repeat_links", on_delete=models.PROTECT)
