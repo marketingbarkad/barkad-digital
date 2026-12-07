@@ -6,7 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Cancellation, Claim, ClaimDecision, ClaimRepeatLink, Company, Delivery, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Cancellation, Claim, ClaimDecision, ClaimRepeatLink, Company, Delivery, DeliveryWindow, DeliveryZone, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -787,6 +787,45 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(self.client.get(path, date_filter).status_code, 403)
         self.client.force_login(self.warehouse)
         self.assertEqual(self.client.get(path, date_filter).status_code, 403)
+
+    def test_claim_report_groups_by_recorded_delivery_zone_and_keeps_unknown_separate(self):
+        north = DeliveryZone.objects.create(name="Север Бишкека")
+        south = DeliveryZone.objects.create(name="Юг Бишкека", active=True)
+        now = timezone.now()
+        # The window was moved to the southern zone after the older order was placed.
+        window = DeliveryWindow.objects.create(name="Утро", channel="b2b", capacity=5, zone=south,
+                                               starts_at=now, ends_at=now + timedelta(hours=2), fee_minor=0)
+        other_manager = get_user_model().objects.create_user("other-zone-manager")
+        StaffProfile.objects.create(user=other_manager, role="manager")
+        hidden_site = Site.objects.create(name="Закрытая точка", company=Company.objects.create(
+            name="Другая компания", manager=other_manager,
+        ))
+        for key, zone, label, site in (
+            ("north-old", north, "Старая северная зона", self.site),
+            ("north-new", north, north.name, self.site),
+            ("south", south, south.name, self.site),
+            ("legacy", None, "", self.site),
+            ("hidden", south, south.name, hidden_site),
+        ):
+            order = self.direct_order(partner=True, key=key)
+            order.site, order.delivery_window = site, window
+            if zone:
+                order.pricing = {"delivery_window": {"zone": {"id": str(zone.pk), "name": label}}}
+            order.save(update_fields=["site", "delivery_window", "pricing"])
+            Claim.objects.create(line=order.lines.get(), user=order.user, quantity=1,
+                                 reason=f"Private {key}", idempotency_key=key, cause="damage")
+        self.client.force_login(self.manager)
+        params = {"group": "zone", "channel": "b2b", "cause": "damage"}
+        page = self.client.get(reverse("claim_report_office"), params)
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual({row["zone_id"]: row["total"] for row in page.context["items"]},
+                         {str(north.pk): 2, str(south.pk): 1, None: 1})
+        self.assertContains(page, "Север Бишкека")
+        self.assertContains(page, "Юг Бишкека")
+        self.assertContains(page, "Зона не указана")
+        self.assertNotContains(page, "Private")
+        limited = self.client.get(reverse("claim_report_office"), params | {"limit": 1})
+        self.assertContains(limited, 'group=zone&amp;channel=b2b&amp;cause=damage&amp;limit=1&amp;offset=1')
 
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
