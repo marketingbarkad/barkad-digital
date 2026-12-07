@@ -5,11 +5,12 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .access import token_digest
-from .contracts import Problem, bad_input, check_version, forbidden, missing, text_field
+from .contracts import Problem, bad_input, check_version, forbidden, missing, phone_number, text_field
 from .models import ApiSession, StaffInvitation, StaffProfile
 
 
@@ -50,11 +51,42 @@ def staff_detail(actor, employee):
     row = staff_list(actor).filter(user_id=employee).first()
     if row is None:
         raise missing()
-    return staff_view(row) | {"history": [
+    contact = {"client_phone": row.client_phone, "client_email": row.client_email} if actor.is_superuser else {}
+    return staff_view(row) | contact | {"history": [
         {"action": event.action, "previous": event.previous, "current": event.current,
          "actor": event.actor.username, "reason": event.reason, "created_at": event.created_at.isoformat()}
         for event in row.changes.select_related("actor").order_by("created_at", "pk")
     ]}
+
+
+@transaction.atomic
+def change_client_contacts(actor, employee, data):
+    if not actor.is_superuser:
+        raise forbidden()
+    profile = StaffProfile.objects.select_for_update().filter(user_id=employee, role=StaffProfile.Role.MANAGER).first()
+    if profile is None:
+        raise missing()
+    try:
+        version = int(data.get("version", ""))
+    except ValueError:
+        raise bad_input("version") from None
+    check_version(profile, {"version": version})
+    reason = text_field(data, "reason", 400)
+    phone = text_field(data, "client_phone", 32, required=False)
+    if phone:
+        phone = phone_number(data, "client_phone")
+    email = text_field(data, "client_email", 254, required=False)
+    if email:
+        try:
+            validate_email(email)
+        except ValidationError:
+            raise bad_input("client_email") from None
+    if (phone, email) == (profile.client_phone, profile.client_email):
+        return
+    profile.client_phone, profile.client_email = phone, email
+    profile.version += 1
+    profile.save(update_fields=("client_phone", "client_email", "version"))
+    profile.changes.create(actor=actor, action="client_contacts", reason=reason)
 
 
 def issue(profile):

@@ -9,13 +9,26 @@
   <section class="work-item" aria-labelledby="employee-name">
     <h2 id="employee-name">{{ record.name|default:record.username }}</h2>
     <p>{{ record.username }} · {{ role_label }} · {{ status_label }}</p>
+    {% if request.user.is_superuser and record.role == 'manager' %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="version" value="{{ record.version }}">
+      <h3>Рабочие контакты для B2B-претензий</h3>
+      <p>Эти контакты увидят партнёры компаний, закреплённых за менеджером. Чтобы убрать контакт, очистите поле.</p>
+      <label>Рабочий телефон для партнёров <input type="tel" name="client_phone" value="{{ record.client_phone }}" maxlength="32"></label>
+      <label>Рабочий email для партнёров <input type="email" name="client_email" value="{{ record.client_email }}" maxlength="254"></label>
+      <label>Основание <input name="reason" maxlength="400" required></label>
+      <button type="submit">Сохранить рабочие контакты</button>
+    </form>
+    {% endif %}
     <ol>
       {% for event in events reversed %}
       <li>
         <strong>{{ event.action_label }}</strong> · <time datetime="{{ event.created_at }}">{{ event.timestamp|date:"d.m.Y H:i" }}</time>
         <dl>
+          {% if event.action != 'client_contacts' %}
           <dt>Предыдущий статус</dt><dd>{{ event.previous_label }}</dd>
           <dt>Новый статус</dt><dd>{{ event.current_label }}</dd>
+          {% endif %}
           <dt>Кто изменил</dt><dd>{{ event.actor }}</dd>
           {% if event.reason %}<dt>Основание</dt><dd>{{ event.reason }}</dd>{% endif %}
         </dl>

@@ -15,7 +15,7 @@ from . import delivery_review, order_tracking, referrals, retail_rewards, site_o
 from .access import financial_sites, staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .models import (Claim, ClaimDecision, Delivery, DeliveryActionReceipt, DeliveryHandoff, Order,
-                     Picking, PickingCheck, WarehouseReturn)
+                     Picking, PickingCheck, StaffProfile, WarehouseReturn)
 from .sales import audit, order_view, require_user, visible_orders
 
 
@@ -544,7 +544,8 @@ def remaining_claim_quantities(order, delivery):
 
 
 def order_details(user, order_id):
-    order = visible_orders(user).filter(pk=identity(order_id)).first()
+    order = (visible_orders(user).select_related("site__company__manager__staff_profile")
+             .filter(pk=identity(order_id)).first())
     if order is None:
         raise missing()
     data = order_view(order)
@@ -573,6 +574,11 @@ def order_details(user, order_id):
     if order.site_id:
         options = site_options.public_view()
         data["claim_support"] = {"phone": options.get("support_phone", ""), "email": options.get("support_email", "")}
+        manager = order.site.company.manager
+        profile = getattr(manager, "staff_profile", None)
+        if (manager and manager.is_active and profile and profile.role == StaffProfile.Role.MANAGER
+                and (profile.client_phone or profile.client_email)):
+            data["claim_support"] = {"phone": profile.client_phone, "email": profile.client_email, "recipient": "manager"}
         decisions = ClaimDecision.objects.order_by("created_at", "pk")
         cases = (Claim.objects.filter(line__order=order).select_related("line")
                  .prefetch_related(Prefetch("decisions", queryset=decisions)).order_by("-created_at", "pk")[:60])

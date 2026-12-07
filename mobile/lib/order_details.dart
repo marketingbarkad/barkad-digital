@@ -244,6 +244,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       Set<String> claimIdsWithPhotoActions, Json? support) {
     final phone = support?['phone'] as String? ?? '';
     final email = support?['email'] as String? ?? '';
+    final isManager = support?['recipient'] == 'manager';
     final headings = Theme.of(context).textTheme;
     return [
       const SizedBox(height: 16),
@@ -271,7 +272,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         TextButton(
                           onPressed: () =>
                               openClaimContact(Uri(scheme: 'tel', path: phone)),
-                          child: const Text('Позвонить в поддержку'),
+                          child: Text(isManager
+                              ? 'Позвонить менеджеру'
+                              : 'Позвонить в поддержку'),
                         ),
                       if (email.isNotEmpty)
                         TextButton(
@@ -283,7 +286,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                             openClaimContact(
                                 Uri.parse('mailto:$address?subject=$subject'));
                           },
-                          child: const Text('Написать в поддержку'),
+                          child: Text(isManager
+                              ? 'Написать менеджеру'
+                              : 'Написать в поддержку'),
                         ),
                     ],
                   ),

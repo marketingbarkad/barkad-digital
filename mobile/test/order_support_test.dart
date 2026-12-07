@@ -26,7 +26,8 @@ void main() {
           'lines': [],
           'claim_support': {
             'phone': phone,
-            'email': 'claims+partner@example.com'
+            'email': 'claims+partner@example.com',
+            if (isManager) 'recipient': 'manager',
           },
           'claim_cases': [
             {

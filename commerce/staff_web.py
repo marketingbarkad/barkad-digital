@@ -58,16 +58,20 @@ def office(request):
 
 @never_cache
 @login_required
-@require_http_methods(["GET"])
+@require_http_methods(["GET", "POST"])
 def history(request, employee):
     template = "commerce/staff_history.html"
     try:
+        if request.method == "POST":
+            staff.change_client_contacts(request.user, employee, request.POST)
+            return redirect("staff_history", employee=employee)
         record = staff.staff_detail(request.user, employee)
     except Problem as problem:
         return render(request, template, {"error": str(problem)}, status=problem.status)
     states = {"invited": "Приглашён", "active": "Активен", "inactive": "Отключён"}
     actions = {"invite": "Приглашение создано", "activate": "Доступ активирован",
-               "deactivate": "Доступ отключён", "reinvite": "Выдан новый код"}
+               "deactivate": "Доступ отключён", "reinvite": "Выдан новый код",
+               "client_contacts": "Рабочие контакты изменены"}
     events = [
         {**event, "action_label": actions.get(event["action"], event["action"]),
          "previous_label": states.get(event["previous"], "—"), "current_label": states.get(event["current"], "—"),

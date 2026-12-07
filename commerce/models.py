@@ -66,6 +66,8 @@ class StaffProfile(models.Model):
     role = models.CharField(max_length=24, choices=Role.choices)
     display_name = models.CharField(max_length=160, blank=True)
     lifecycle = models.CharField(max_length=16, blank=True)
+    client_phone = models.CharField(max_length=16, blank=True)
+    client_email = models.EmailField(blank=True)
     version = models.PositiveIntegerField(default=1)
 
     class Meta:
