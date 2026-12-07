@@ -77,16 +77,23 @@ void main() {
     expect(find.text('Карточка товара'), findsOneWidget);
     expect(detailSites, ['south']);
     expect(find.text('210,00 сом / уп.'), findsOneWidget);
+    expect(find.text('Минимум для заказа: 3 уп.'), findsOneWidget);
+    expect(find.text('Кратность заказа: 3 уп.'), findsOneWidget);
     expect(find.text('Количество: 3'), findsOneWidget);
+    expect(find.text('За выбранное количество: 630,00 сом'), findsOneWidget);
     final increase = find.byWidgetPredicate((widget) =>
         widget is IconButton && widget.tooltip == 'Увеличить количество');
     await tester.tap(increase);
     await tester.pumpAndSettle();
     expect(find.text('Количество: 6'), findsOneWidget);
+    expect(find.text('За выбранное количество: 1260,00 сом'), findsOneWidget);
     expect(tester.widget<IconButton>(increase).onPressed, isNull);
     await tester.tap(find.widgetWithText(FilledButton, 'Добавить в корзину'));
     await tester.pumpAndSettle();
     expect(find.text('В корзине: 6'), findsOneWidget);
+    expect(find.text('Остаток для добавления: 2 уп. Минимальная партия — 3 уп.'),
+        findsOneWidget);
+    expect(find.textContaining('За выбранное количество:'), findsNothing);
     expect(find.text('450 г'), findsOneWidget);
     expect(
         tester
