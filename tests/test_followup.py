@@ -613,6 +613,66 @@ class ExceptionFlowTests(TestCase):
         self.client.force_login(self.manager)
         self.assertRedirects(self.client.post(support, assignment), support)
 
+    def test_support_links_repeat_claim_to_earlier_claim_without_changing_resolution(self):
+        order = self.direct_order(partner=True)
+        first = self.seed_partner_claims(order, 1)
+        repeat = Claim.objects.create(line=first.line, user=first.user, quantity=2, reason="Уточнение недовеса",
+                                      idempotency_key="repeat-claim")
+        support = reverse("support_office")
+        focused_url = f"{support}?claim_q={repeat.pk}"
+        original_url = f"{support}?claim_q={first.pk}#claim-{first.pk}"
+        fields = {"flow": "claim_link_original", "id": repeat.pk, "version": 1,
+                  "original_id": first.pk, "note": "Уточнение по исходной поставке"}
+        self.client.force_login(self.manager)
+        page = self.client.get(focused_url)
+        self.assertEqual([row.pk for row in page.context["claims"]], [repeat.pk])
+        self.assertContains(page, "Связать с исходной претензией")
+        self.assertContains(page, f'<option value="{first.pk}">')
+        self.assertNotContains(page, f'<option value="{repeat.pk}">')
+        self.assertRedirects(self.client.post(focused_url, fields), f"{focused_url}#support-claims")
+        self.assertEqual(self.client.post(focused_url, fields).status_code, 409)
+        self.assertEqual(self.client.post(focused_url, fields | {"version": 2}).status_code, 409)
+        repeat.refresh_from_db()
+        self.assertEqual((repeat.version, repeat.status, repeat.quantity), (2, "open", 2))
+        first.refresh_from_db()
+        self.assertEqual((first.version, first.status, first.quantity), (1, "rejected", 1))
+        page = self.client.get(focused_url)
+        self.assertContains(page, f'href="{original_url}"')
+        self.assertContains(page, fields["note"], count=1)
+        self.assertContains(page, self.manager.username)
+        original = self.client.get(original_url.split("#")[0])
+        self.assertContains(original, f'id="claim-{first.pk}"')
+        self.assertContains(original, f'href="{focused_url}#claim-{repeat.pk}"')
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.post(focused_url, fields).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("partner_order", args=[order.pk])), fields["note"])
+
+    def test_support_rejects_unrelated_and_forward_claim_links(self):
+        order = self.direct_order(partner=True)
+        first = self.seed_partner_claims(order, 1)
+        repeat = Claim.objects.create(line=first.line, user=first.user, quantity=1, reason="Repeat",
+                                      idempotency_key="repeat-case")
+        future = Claim.objects.create(line=first.line, user=first.user, quantity=1, reason="Newer",
+                                      idempotency_key="later-case")
+        other_order = self.direct_order(partner=True, key="different-order")
+        other_line = Claim.objects.create(line=other_order.lines.get(), user=first.user, quantity=1, reason="Other line",
+                                          idempotency_key="other-line")
+        colleague = get_user_model().objects.create_user("other-claimant")
+        Membership.objects.create(user=colleague, site=self.site)
+        other_author = Claim.objects.create(line=first.line, user=colleague, quantity=1, reason="Other author",
+                                            idempotency_key="other-author")
+        Claim.objects.filter(pk__in=[other_line.pk, other_author.pk]).update(created_at=first.created_at)
+        support = reverse("support_office")
+        body = {"flow": "claim_link_original", "id": repeat.pk, "version": 1, "note": "Проверили связь"}
+        self.client.force_login(self.manager)
+        for target in (repeat, future, other_line, other_author):
+            with self.subTest(target=target.reason):
+                response = self.client.post(support, body | {"original_id": target.pk})
+                self.assertEqual(response.status_code, 400)
+        repeat.refresh_from_db()
+        self.assertEqual(repeat.version, 1)
+        self.assertRedirects(self.client.post(support, body | {"original_id": first.pk}), support)
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
