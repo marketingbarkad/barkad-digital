@@ -53,9 +53,42 @@
       {% endfor %}
     </ul>
     {% endif %}
+    <p>Ответственный: {{ row.assigned_to.username|default:"Не назначен" }}{% if row.due_on %} · Срок: {{ row.due_on|date:"d.m.Y" }}{% endif %}</p>
+    {% with history=row.assignments.all %}
+    {% if history %}
+    <details>
+      <summary>История назначения</summary>
+      <ul>
+        {% for event in history %}
+        <li>{{ event.created_at|date:"d.m.Y H:i" }} · {{ event.actor.username }} → {{ event.assignee.username }}{% if event.due_on %} · Срок: {{ event.due_on|date:"d.m.Y" }}{% endif %}{% if event.note %} · {{ event.note }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% endwith %}
     {% if row.status == 'open' or row.status == 'reviewing' %}
+    {% if row.eligible_managers %}
     <form method="post">
-      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
+      {% csrf_token %}
+      <input type="hidden" name="flow" value="claim_assignment">
+      <input type="hidden" name="id" value="{{ row.pk }}">
+      <input type="hidden" name="version" value="{{ row.version|unlocalize }}">
+      <label>Ответственный
+        <select name="assignee_id" required>
+          <option value="">Выберите менеджера</option>
+          {% for manager in row.eligible_managers %}
+          <option value="{{ manager.pk|unlocalize }}"{% if manager.pk == row.assigned_to_id %} selected{% endif %}>{{ manager.username }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Срок <input type="date" name="due_on" value="{{ row.due_on|date:'Y-m-d' }}" required></label>
+      <label>Внутренний комментарий <input name="note" maxlength="400" required></label>
+      <button>{% if row.assigned_to_id %}Изменить назначение{% else %}Назначить ответственного{% endif %}</button>
+    </form>
+    {% endif %}
+    {% if row.can_decide %}
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version|unlocalize }}">
       <input type="hidden" name="flow" value="claim">
       <label>Решение <select name="action">
         {% if row.status == 'open' %}<option value="review">Взять на рассмотрение</option>{% else %}<option value="accept">Одобрить претензию</option>{% endif %}
@@ -63,6 +96,7 @@
       <label>Обоснование для клиента <input name="reason" maxlength="400" required></label>
       <button>Сохранить решение</button>
     </form>
+    {% endif %}
     {% endif %}
   </article>
   {% empty %}<p>{% if claim_query or claim_status %}По заданным условиям претензий нет.{% else %}Претензий пока нет.{% endif %}</p>{% endfor %}

@@ -1,8 +1,10 @@
+from datetime import date
+
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from .access import staff_role
-from .contracts import Problem, check_version, forbidden, identity, missing, natural, operation_key, text_field
+from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import remaining_claim_quantities, require_role
 from .models import Claim, Delivery
 from .sales import audit, visible_orders
@@ -31,7 +33,7 @@ def create_claim(user, data, key):
     quantity = natural(data, "quantity", maximum=10000)
     reason = text_field(data, "reason", 400)
     get_user_model().objects.select_for_update().get(pk=user.pk)
-    order = visible_orders(user).select_for_update().filter(pk=order_id).first()
+    order = visible_orders(user).select_for_update(of=("self",)).filter(pk=order_id).first()
     if order is None:
         raise missing()
     line = order.lines.filter(sku=sku).first()
@@ -67,15 +69,57 @@ def claim_detail(user, claim_id):
     ]}
 
 
-@transaction.atomic
-def decide_claim(user, claim_id, data):
+def active_managers():
+    return get_user_model().objects.filter(is_active=True, staff_profile__role="manager").order_by("username", "pk")
+
+
+def company_manager_id(order):
+    return order.site.company.manager_id if order.site_id else None
+
+
+def lock_for_handling(user, claim_id):
     require_role(user, "manager")
     order_id = Claim.objects.filter(pk=claim_id).values_list("line__order_id", flat=True).first()
-    if order_id is None:
+    order = visible_orders(user).select_for_update(of=("self",)).filter(pk=order_id).first()
+    if order is None:
         raise missing()
-    order = visible_orders(user).select_for_update().get(pk=order_id)
-    claim = Claim.objects.select_for_update().get(pk=claim_id)
+    claim = Claim.objects.select_for_update(of=("self",)).filter(pk=claim_id, line__order=order).first()
+    if claim is None:
+        raise missing()
+    return order, claim
+
+
+@transaction.atomic
+def assign_claim(user, claim_id, data):
+    order, claim = lock_for_handling(user, claim_id)
     check_version(claim, data)
+    if claim.status not in {"open", "reviewing"}:
+        raise Problem("invalid_transition", "Назначение закрытой претензии недоступно.", 409)
+    assignee_id = natural(data, "assignee_id", maximum=2**63 - 1)
+    manager_id = company_manager_id(order)
+    if (manager_id is not None and manager_id != assignee_id) or not active_managers().filter(pk=assignee_id).exists():
+        raise bad_input("assignee_id")
+    due_on = text_field(data, "due_on", 10)
+    try:
+        parsed = date.fromisoformat(due_on)
+    except ValueError:
+        raise bad_input("due_on") from None
+    if parsed.isoformat() != due_on:
+        raise bad_input("due_on")
+    note = text_field(data, "note", 400)
+    claim.assigned_to_id = assignee_id
+    claim.due_on = parsed
+    claim.version += 1
+    claim.save(update_fields=("assigned_to", "due_on", "version"))
+    claim.assignments.create(actor=user, assignee_id=assignee_id, due_on=parsed, note=note)
+
+
+@transaction.atomic
+def decide_claim(user, claim_id, data):
+    order, claim = lock_for_handling(user, claim_id)
+    check_version(claim, data)
+    if claim.assigned_to_id is not None and claim.assigned_to_id != user.pk:
+        raise forbidden()
     action = text_field(data, "action", 16)
     transitions = {"review": ("reviewing", {"open"}), "reject": ("rejected", {"open", "reviewing"}),
                    "accept": ("accepted", {"reviewing"})}
@@ -84,9 +128,12 @@ def decide_claim(user, claim_id, data):
         raise Problem("invalid_transition", "Действие недоступно для этой претензии.", 409)
     previous = claim.status
     reason = text_field(data, "reason", 400)
+    if claim.assigned_to_id is None:
+        claim.assigned_to = user
+        claim.assignments.create(actor=user, assignee=user)
     claim.status = transition[0]
     claim.version += 1
-    claim.save(update_fields=("status", "version"))
+    claim.save(update_fields=("status", "version", "assigned_to"))
     claim.decisions.create(actor=user, state=claim.status, reason=reason)
     audit(order, user, "claim_" + action, previous, claim.status, f"claim_id={claim.pk}")
     return claim_detail(user, claim_id)

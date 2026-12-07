@@ -309,6 +309,9 @@ class DeliveryActionReceipt(models.Model):
 
 
 class Claim(Identified):
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                    related_name="assigned_claims", on_delete=models.PROTECT)
+    due_on = models.DateField(null=True, blank=True)
     line = models.ForeignKey(OrderLine, on_delete=models.PROTECT)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField()
@@ -322,6 +325,18 @@ class Claim(Identified):
         constraints = [
             models.UniqueConstraint(fields=["user", "idempotency_key"], name="unique_claim_replay"),
         ]
+
+
+class ClaimAssignment(models.Model):
+    claim = models.ForeignKey(Claim, related_name="assignments", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="claim_allocations", on_delete=models.PROTECT)
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    due_on = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=400, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
 
 
 class ClaimComment(Identified):

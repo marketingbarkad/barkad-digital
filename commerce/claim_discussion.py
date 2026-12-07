@@ -1,7 +1,7 @@
 from django.db import transaction
 
 from .access import staff_role
-from .claims import visible_claims
+from .claims import company_manager_id, visible_claims
 from .contracts import Problem, missing, operation_key, text_field
 from .models import Audit
 
@@ -44,7 +44,13 @@ def add_comment(user, claim_id, data, key):
     role = "manager" if staff_role(user) == "manager" else "partner"
     comment = claim.comments.create(actor=user, author=role, body=body, idempotency_key=key)
     order = claim.line.order
-    recipient = claim.user if role == "manager" else order.site.company.manager
+    if role == "manager":
+        recipient = claim.user
+    else:
+        manager_id = company_manager_id(order)
+        recipient = (claim.assigned_to if manager_id is None or claim.assigned_to_id == manager_id else None)
+        if recipient is None or not recipient.is_active or staff_role(recipient) != "manager":
+            recipient = order.site.company.manager
     if recipient and recipient.is_active and recipient.pk != user.pk and staff_role(recipient) == (
         None if role == "manager" else "manager"
     ):

@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods
 from . import claim_photos, claims, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
-from .models import Audit
+from .models import Audit, ClaimAssignment
 from .fulfillment import require_role
 from .redelivery import REDISPATCH_DECISION, may_release
 
@@ -159,7 +159,10 @@ def support_claims(user, query, state):
     if query:
         rows = rows.filter(Q(line__sku__icontains=query) | Q(line__name__icontains=query)
                            | Q(reason__icontains=query) | order_search(query, "line__order"))
-    return claim_photos.with_photos(rows.select_related("line__order"), user)
+    history = ClaimAssignment.objects.select_related("actor", "assignee")
+    return claim_photos.with_photos(rows.select_related("line__order__site__company", "assigned_to"), user).prefetch_related(
+        Prefetch("assignments", queryset=history),
+    )
 
 
 def cancellation_queue(user, query, state):
@@ -222,6 +225,14 @@ def support(request):
                     request.user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1),
                 )
                 anchor = "support-notifications"
+            elif flow == "claim_assignment":
+                row_id, data = submission(request)
+                try:
+                    data["assignee_id"] = int(data.get("assignee_id", ""))
+                except ValueError:
+                    raise bad_input("assignee_id") from None
+                claims.assign_claim(request.user, row_id, data)
+                anchor = "support-claims"
             elif flow == "claim":
                 row_id, data = submission(request)
                 claims.decide_claim(request.user, row_id, data)
@@ -244,6 +255,11 @@ def support(request):
     cancellations_page = Paginator(cancellation_queue(request.user, cancel_query, cancel_status), 60).get_page(
         page_params.get("cancellations_page"),
     )
+    managers = list(claims.active_managers())
+    for row in claims_page:
+        manager_id = claims.company_manager_id(row.line.order)
+        row.eligible_managers = [manager for manager in managers if manager_id is None or manager.pk == manager_id]
+        row.can_decide = row.assigned_to_id is None or row.assigned_to_id == request.user.pk
     prev_claim, next_claim = page_links(claims_page, "claims_page", filters)
     prev_cancel, next_cancel = page_links(cancellations_page, "cancellations_page", filters)
     for row in cancellations_page:
