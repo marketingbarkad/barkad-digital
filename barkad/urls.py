@@ -39,6 +39,7 @@ urlpatterns = [
     path("office/staff/<int:employee>/", staff_web.history, name="staff_history"),
     path("office/clients/", registry_web.clients, name="crm_office"),
     path("office/reports/", registry_web.reports, name="report_office"),
+    path("office/reports/claims/", registry_web.claim_report, name="claim_report_office"),
     path("office/reports/b2b/", registry_web.b2b_purchases, name="b2b_purchases_office"),
     path("office/reports/b2b/categories/", registry_web.b2b_category_trends, name="b2b_category_trends_office"),
     path("office/reports/b2b/partners/", registry_web.b2b_partner_activity, name="b2b_partner_activity_office"),

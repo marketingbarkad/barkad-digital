@@ -14,6 +14,7 @@ from django.http import HttpResponse
 from django.utils import timezone
 
 from .access import sales_companies, staff_role
+from .claims import ACTIVE_CLAIM_STATUSES
 from .contracts import Problem, bad_input, missing, text_field
 from .fulfillment import require_role, visible_picking
 from .models import (
@@ -73,11 +74,15 @@ class Period:
             raise bad_input("channel")
         return cls(start, end, channel)
 
+    def filter_dates(self, queryset, prefix=""):
+        if self.start is None:
+            return queryset
+        start_at = datetime.combine(self.start, time.min, BISHKEK)
+        end_at = datetime.combine(self.end + timedelta(days=1), time.min, BISHKEK)
+        return queryset.filter(**{prefix + "created_at__gte": start_at, prefix + "created_at__lt": end_at})
+
     def filter(self, queryset, prefix=""):
-        if self.start is not None:
-            start_at = datetime.combine(self.start, time.min, BISHKEK)
-            end_at = datetime.combine(self.end + timedelta(days=1), time.min, BISHKEK)
-            queryset = queryset.filter(**{prefix + "created_at__gte": start_at, prefix + "created_at__lt": end_at})
+        queryset = self.filter_dates(queryset, prefix)
         if self.channel != "all":
             queryset = queryset.filter(**{prefix + "site__isnull": self.channel == "b2c"})
         return queryset
@@ -415,6 +420,33 @@ def b2b_partner_activity(user, params):
         "inactive_days": inactive_days, "as_of": period.end,
     }
     return metadata, rows
+
+
+CLAIM_REPORT_GROUPS = {"product": "По товарам", "site": "По торговым точкам"}
+
+
+def claim_report(user, params):
+    require_role(user, "manager", "director")
+    period = Period.read(params)
+    group = params.get("group", "product")
+    if group not in CLAIM_REPORT_GROUPS:
+        raise bad_input("group")
+    rows = period.filter_dates(Claim.objects.filter(line__order__in=office_orders(user)))
+    if period.channel != "all":
+        rows = rows.filter(line__order__site__isnull=period.channel == "b2c")
+    if group == "product":
+        rows = rows.values(sku=F("line__sku")).annotate(label=Max("line__name"))
+        ordering = ("-total", "sku")
+    else:
+        rows = rows.values(site=F("line__order__site_id"), label=F("line__order__site__name"),
+                           company=F("line__order__site__company__name"))
+        ordering = ("-total", "site")
+    rows = rows.annotate(
+        total=Count("pk"), active=Count("pk", filter=Q(status__in=ACTIVE_CLAIM_STATUSES)),
+        accepted=Count("pk", filter=Q(status="accepted")), rejected=Count("pk", filter=Q(status="rejected")),
+        repeats=Count("repeat_link"),
+    ).order_by(*ordering)
+    return {"period": period.params(), "group": group, "groups": CLAIM_REPORT_GROUPS}, rows
 
 
 def assortment(user, params):

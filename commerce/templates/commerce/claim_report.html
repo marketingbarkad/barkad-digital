@@ -1,0 +1,46 @@
+{% extends "commerce/base.html" %}
+{% block title %}Аналитика претензий · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <p><a href="{% url 'report_office' %}">Отчёты по заказам</a></p>
+  <h1>Аналитика претензий</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% else %}
+  <p>Период считается по дате регистрации претензии в Бишкеке. Повторные претензии входят в общее число и показаны отдельно.</p>
+  <form method="get" class="filters" aria-label="Фильтры аналитики претензий">
+    {% include "commerce/report_filters.html" %}
+    <label>Группировка
+      <select name="group">
+        {% for value, label in groups.items %}<option value="{{ value }}"{% if value == group %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button>Показать</button>
+  </form>
+  {% if items %}
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr><th scope="col">{% if group == 'product' %}Товар{% else %}Торговая точка{% endif %}</th>
+          <th scope="col">Всего</th><th scope="col">В работе</th><th scope="col">Одобрено</th>
+          <th scope="col">Отклонено</th><th scope="col">Из них повторные</th></tr>
+      </thead>
+      <tbody>
+        {% for row in items %}
+        <tr>
+          <th scope="row">
+            {% if group == 'product' %}{{ row.label }} · {{ row.sku }}
+            {% elif row.site %}{{ row.company }} · {{ row.label }}
+            {% else %}Розничные заказы{% endif %}
+          </th>
+          <td>{{ row.total }}</td><td>{{ row.active }}</td><td>{{ row.accepted }}</td><td>{{ row.rejected }}</td><td>{{ row.repeats }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p>За выбранный период претензий нет.</p>{% endif %}
+  {% if prev_query %}<a href="?{{ prev_query }}">Назад</a>{% endif %}
+  {% if next_query %}<a href="?{{ next_query }}">Дальше</a>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

@@ -425,6 +425,17 @@ def b2b_partner_activity(request):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
+def claim_report(request):
+    def load_rows():
+        metadata, rows = reporting.claim_report(request.user, request.GET)
+        return metadata | listing(request, rows, dict)
+
+    return register_page(request, "commerce/claim_report.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
 def assortment(request):
     def load_rows():
         metadata, rows = reporting.assortment(request.user, request.GET)

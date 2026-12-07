@@ -15,6 +15,9 @@
     <p><a href="/api/v1/office/orders.csv?{{ overview.export_query }}">Скачать CSV</a></p>
   {% endif %}
   <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
+  {% if staff_role == 'manager' or staff_role == 'director' %}
+  <p><a href="{% url 'claim_report_office' %}">Аналитика претензий</a></p>
+  {% endif %}
   <p><a href="{% url 'b2b_purchases_office' %}">Закупки B2B по компаниям</a></p>
   <p><a href="{% url 'b2b_partner_activity_office' %}">Регистрация и активность B2B-партнёров</a></p>
   <form method="post" class="work-item">
