@@ -938,14 +938,12 @@ class ExceptionFlowTests(TestCase):
         ):
             order = self.direct_order(key=key)
             delivery = Delivery.objects.create(order=order, assignee=self.courier, status="delivered")
-            if has_completion:
-                Audit.objects.create(order=order, actor=self.courier, delivery=delivery,
-                                     action="delivery_deliver", current="delivered")
             claim = Claim.objects.create(line=order.lines.get(), user=self.customer, quantity=1,
                                          reason=key, idempotency_key=key)
-            if not has_completion:
-                Audit.objects.create(order=order, actor=self.courier, delivery=delivery,
-                                     action="delivery_deliver", current="delivered")
+            event = Audit.objects.create(order=order, actor=self.courier, delivery=delivery,
+                                         action="delivery_deliver", current="delivered")
+            offset = timedelta(seconds=-1 if has_completion else 1)
+            Audit.objects.filter(pk=event.pk).update(happened_at=claim.created_at + offset)
             self.client.force_login(self.manager)
             self.assertContains(self.client.get(support, {"claim_q": claim.pk}), expected)
 

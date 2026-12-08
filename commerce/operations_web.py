@@ -10,10 +10,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import claim_photos, claims, exchange, operations
+from . import claim_photos, claims, cold_chain, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
-from .models import Audit, ClaimAssignment, ClaimCause, ClaimRepeatLink
+from .models import Audit, ClaimAssignment, ClaimCause, ClaimLot, ClaimRepeatLink
 from .fulfillment import require_role
 from .redelivery import REDISPATCH_DECISION, may_release
 
@@ -188,7 +188,7 @@ def support_claims(user, filters, today):
     return claim_photos.with_photos(rows, user).prefetch_related(
         Prefetch("assignments", queryset=history),
         Prefetch("repeat_links", queryset=ClaimRepeatLink.objects.all()),
-        "lot_links",
+        Prefetch("lot_links", queryset=ClaimLot.objects.select_related("handoff__delivery")),
     )
 
 
@@ -302,7 +302,14 @@ def support(request):
             {claim.line.order_id for claim in claims_page},
         ).select_related("delivery")
     }
+    attempts = claims.delivery_attempts_for_claims(claims_page)
+    histories = cold_chain.history_for_orders({row.line.order_id for row in claims_page if row.pk in attempts})
     for row in claims_page:
+        row.delivery_attempt = attempts.get(row.pk)
+        order_history = histories.get(row.line.order_id, [])
+        row.has_cold_chain_history = bool(order_history)
+        row.cold_chain_events = next((group["events"] for group in order_history
+                                      if group["attempt"] == row.delivery_attempt), [])
         row.lot_choices = handoffs.get(row.line.order_id, {}).get(row.line.sku, [])
         row.linked_lot_codes = sorted(link.code for link in row.lot_links.all())
         if row.has_original and str(row.pk) == claim_query and not hasattr(row, "repeat_link"):

@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -6,7 +7,7 @@ from django.db import transaction
 from .access import staff_role
 from .contracts import Problem, bad_input, check_version, forbidden, identity, missing, natural, operation_key, text_field
 from .fulfillment import remaining_claim_quantities, require_role
-from .models import Claim, ClaimCause, ClaimLot, ClaimRepeatLink, Delivery, DeliveryHandoff
+from .models import Audit, Claim, ClaimCause, ClaimLot, ClaimRepeatLink, Delivery, DeliveryHandoff
 from .sales import audit, visible_orders
 
 
@@ -90,6 +91,32 @@ def lock_for_handling(user, claim_id):
     if claim is None:
         raise missing()
     return order, claim
+
+
+def delivery_attempts_for_claims(rows):
+    completions = defaultdict(list)
+    events = Audit.objects.filter(
+        order_id__in={row.line.order_id for row in rows},
+        action__in=("delivery_deliver", "delivery_partial"),
+        delivery__status__in=("delivered", "partial"),
+    ).select_related("delivery")
+    for event in events:
+        completions[event.order_id].append(event)
+    attempts = {}
+    for row in rows:
+        order_id, sku = row.line.order_id, row.line.sku
+        linked = list(row.lot_links.all())
+        if linked:
+            candidates = {link.handoff.delivery.attempt for link in linked
+                          if link.handoff.status == "confirmed" and link.handoff.delivery.order_id == order_id
+                          and link.handoff.delivery.status in {"delivered", "partial"}}
+        else:
+            candidates = {event.delivery.attempt for event in completions[order_id]
+                          if event.happened_at <= row.created_at and event.delivery.order_id == order_id
+                          and (event.delivery.status == "delivered" or event.delivery.actual_lines.get(sku, 0) > 0)}
+        if len(candidates) == 1:
+            attempts[row.pk] = candidates.pop()
+    return attempts
 
 
 def delivered_handoffs(order_ids):

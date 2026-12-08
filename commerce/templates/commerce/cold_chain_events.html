@@ -1,0 +1,11 @@
+<ol class="operations-lines">
+      {% for event in events %}
+      <li><div>
+        <strong>{{ event.stage }}</strong>
+        <p><time datetime="{{ event.at|date:'c' }}">{{ event.at|date:"d.m.Y H:i:s" }}</time>{% if event.actor %} · {{ event.actor }}{% endif %}</p>
+        {% if event.temperature is not None %}<p>Температура {{ event.temperature|floatformat:"-2" }} °C</p>{% endif %}
+        {% if event.minutes is not None %}<p>Вне условий хранения {{ event.minutes }} мин</p>{% endif %}
+        {% if event.result %}<p>{{ event.result }}</p>{% endif %}
+      </div></li>
+      {% endfor %}
+    </ol>

@@ -64,6 +64,19 @@
     <p>{{ row.reason }} · {{ row.status }}</p>
     <p>Категория причины · {% if row.cause %}{{ row.get_cause_display }}{% else %}Без категории{% endif %}</p>
     {% if row.linked_lot_codes %}<p>Партии в претензии · {{ row.linked_lot_codes|join:', ' }}</p>{% endif %}
+    <details>
+      <summary>Замеры по претензии</summary>
+      {% if row.delivery_attempt %}
+      <p>Попытка доставки {{ row.delivery_attempt }}</p>
+      {% if row.cold_chain_events %}
+      {% include "commerce/cold_chain_events.html" with events=row.cold_chain_events only %}
+      {% else %}<p>Для подтверждённой попытки замеры не записаны.</p>{% endif %}
+      {% if row.has_cold_chain_history %}
+      <p><a href="{% url 'sales_order' row.line.order_id %}#order-cold-chain">Вся история замеров заказа</a></p>
+      {% endif %}
+      {% else %}<p>Попытка доставки для претензии не подтверждена.</p>{% endif %}
+      {% if not row.linked_lot_codes %}<p>Партия в претензии не подтверждена.</p>{% endif %}
+    </details>
     {% if row.can_decide and row.lot_choices %}
     <details>
       <summary>Подтверждённые партии</summary>
