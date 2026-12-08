@@ -2,8 +2,10 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
 
-from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
+from commerce.models import Audit, Company, Delivery, DeliveryPlan, Membership, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
 
 
 def receive_full_handoff(client, warehouse_user, delivery):
@@ -33,7 +35,8 @@ class ShippingTests(TestCase):
         users = get_user_model().objects
         self.staff = {}
         for username, role in (("warehouse", "warehouse"), ("other", "warehouse"), ("reserve", "courier"),
-                               ("logist", "logist"), ("courier", "courier"), ("expediter", "expediter")):
+                               ("logist", "logist"), ("courier", "courier"), ("expediter", "expediter"),
+                               ("director", "director")):
             user = users.create_user(username)
             StaffProfile.objects.create(user=user, role=role)
             self.staff[username] = user
@@ -79,6 +82,53 @@ class ShippingTests(TestCase):
         self.assertNotContains(response, unfinished.order_id)
         self.assertNotContains(self.login("other").get(self.office), retail.order_id)
         self.assertEqual(self.login("courier").get(self.office).status_code, 403)
+
+    def test_director_can_review_ready_and_handed_off_shipments(self):
+        retail = self.order("b2c")
+        partner = self.order("b2b")
+        retail.plan = DeliveryPlan.objects.create(
+            name="Учебный маршрут", day=timezone.localdate(), shift="Утро", vehicle="Фургон",
+            channel="b2c", capacity=1, assignee=retail.assignee,
+        )
+        retail.save(update_fields=["plan"])
+        director = self.login("director")
+        self.assertContains(director.get(reverse("office")), f'href="{self.office}"')
+        ready = director.get(self.office, {"plan": retail.plan_id, "channel": "b2c"})
+        self.assertContains(ready, "Режим просмотра")
+        self.assertContains(ready, "Учебный маршрут")
+        self.assertContains(ready, retail.order_id)
+        self.assertContains(ready, "1C-b2c-ready")
+        self.assertNotContains(ready, partner.order_id)
+        self.assertNotContains(director.get(self.office, {"plan": retail.plan_id, "channel": "b2b"}), retail.order_id)
+        self.assertNotContains(ready, 'value="schedule"')
+        self.assertContains(ready, f'href="{reverse("sales_order", args=[retail.order_id])}"')
+
+        received = self.post(self.login("courier"), retail, places=1, temperature_c="-18.25",
+                             actual_lines=[{"sku": "BOX", "quantity": 2}])
+        self.assertEqual(received.status_code, 200)
+        retail.refresh_from_db()
+        pending = director.get(self.office)
+        self.assertContains(pending, "Ожидает подтверждения склада")
+        self.assertNotIn('method="post"', pending.content.decode().split("<main", 1)[1].split("</main>", 1)[0])
+        self.assertEqual(confirm_handoff(director, retail).status_code, 403)
+        self.assertEqual(confirm_handoff(director, retail, decision="reject", reason="Расхождение").status_code, 403)
+        self.assertEqual(retail.handoffs.get().status, "waiting")
+        self.assertEqual(confirm_handoff(self.login("warehouse"), retail).status_code, 302)
+        self.assertNotContains(director.get(self.office), retail.order_id)
+        history = director.get(self.office, {"state": "handed_off", "plan": retail.plan_id})
+        self.assertContains(history, retail.order_id)
+        self.assertContains(history, "Температура при получении -18,25 °C")
+        self.assertContains(history, "Передано")
+
+    def test_director_cannot_schedule_or_mark_logistics_notices(self):
+        delivery = self.order("b2c")
+        director = self.login("director")
+        for data in ({"decision": "schedule", "id": delivery.pk, "version": delivery.version,
+                      "scheduled_at": "2026-12-09T08:00"}, {"decision": "read_notice", "notice_id": 1}):
+            with self.subTest(decision=data["decision"]):
+                self.assertEqual(director.post(self.office, data).status_code, 403)
+        delivery.refresh_from_db()
+        self.assertIsNone(delivery.handoff_scheduled_at)
 
     def test_logist_sees_readiness_notice_and_plans_warehouse_pickup(self):
         delivery = self.order("b2b")
