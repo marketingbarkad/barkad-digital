@@ -104,10 +104,32 @@ class BackOfficeAcceptanceTests(TestCase):
             self.assertEqual(dashboard.context["delivery_today"]["total"], 1)
             self.assertContains(director.get(picking, {"task": self.order.pk}), "Учебный товар")
             self.assertContains(director.get(reverse("delivery_control")), self.order.pk)
+            routes = reverse("director_overview", args=["routes"])
+            route_url = f"{plans}?plan={delivery.plan_id}"
+            shipping = reverse("shipping_office")
+            self.assertContains(director.get(routes), f'href="{route_url}">Учебный маршрут')
+            self.assertRedirects(director.get(plans), routes)
+            route = director.get(route_url)
+            self.assertContains(route, "Режим просмотра")
+            self.assertContains(route, self.order.pk)
+            self.assertContains(route, "Точка добавлена")
+            self.assertContains(route, self.actors["logist"].username)
+            self.assertContains(route, f'href="{shipping}?plan={delivery.plan_id}"')
+            self.assertContains(route, f'href="{shipping}?plan={delivery.plan_id}&amp;state=handed_off"')
+            main = route.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
+            self.assertNotIn('method="post"', main)
+            self.assertEqual(director.post(route_url, {"action": "reorder", "plan_id": delivery.plan_id,
+                                                      "sequence": self.order.pk, "reason": "Проверка"}).status_code, 403)
+            self.assertEqual(director.get(plans, {"plan": self.order.pk}).status_code, 404)
+            self.assertEqual(manager.get(route_url).status_code, 403)
+            self.assertContains(director.get(shipping, {"plan": delivery.plan_id}), self.order.pk)
 
         courier = Client()
         courier.force_login(self.actors["courier"])
         receive_full_handoff(courier, self.actors["warehouse"], delivery)
+        shipped = director.get(reverse("shipping_office"), {"plan": delivery.plan_id, "state": "handed_off"})
+        self.assertContains(shipped, self.order.pk)
+        self.assertContains(shipped, "Передано")
         for action in ("depart", "deliver"):
             response = courier.post(f"/api/v1/deliveries/{delivery.pk}/actions",
                                     {"version": delivery.version, "action": action, "reason": "Учебная доставка"},
