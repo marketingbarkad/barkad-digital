@@ -14,7 +14,7 @@ from .models import (Audit, Cancellation, Claim, Delivery, NotificationReceipt, 
                      ReturnMeasurement, UnidentifiedReturn, WarehouseReturn)
 from .order_tracking import STAGE_LABELS
 from .redelivery import REDISPATCH_DECISION, may_release
-from .sales import audit, visible_orders
+from .sales import audit, office_orders, visible_orders
 
 
 EVENT_LABELS = {
@@ -263,9 +263,9 @@ def externally_cancellable(order):
 def support_cancellations(user):
     assigned_stop = Delivery.objects.filter(order_id=OuterRef("order_id"), is_current=True, attempt=1,
                                             plan__isnull=False, position__isnull=False, status="assigned")
-    return cancellations(user).select_related("order__picking", "order__retailreceipt", "order__outbox").annotate(
-        assigned_stop=Exists(assigned_stop),
-    )
+    return (Cancellation.objects.filter(order__in=office_orders(user)).order_by("-created_at", "pk")
+            .select_related("order__picking", "order__retailreceipt", "order__outbox")
+            .annotate(assigned_stop=Exists(assigned_stop)))
 
 
 def confirm_external_cancellation(order_id, actor, reason):

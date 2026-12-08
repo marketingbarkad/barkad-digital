@@ -13,9 +13,10 @@ from django.views.decorators.http import require_http_methods
 from . import claim_photos, claims, cold_chain, exchange, operations
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
-from .models import Audit, ClaimAssignment, ClaimCause, ClaimLot, ClaimRepeatLink
+from .models import Audit, Claim, ClaimAssignment, ClaimCause, ClaimLot, ClaimRepeatLink
 from .fulfillment import require_role
 from .redelivery import REDISPATCH_DECISION, may_release
+from .sales import office_orders
 
 
 def submission(request):
@@ -162,7 +163,7 @@ def order_search(query, relation):
 
 
 def support_claims(user, filters, today):
-    rows = claims.visible_claims(user)
+    rows = Claim.objects.filter(line__order__in=office_orders(user)).order_by("-created_at", "pk")
     if state := filters.get("claim_status"):
         rows = rows.filter(status=state)
     if query := filters.get("claim_q"):
@@ -185,7 +186,9 @@ def support_claims(user, filters, today):
     rows = rows.select_related("line__order__site__company", "assigned_to", "repeat_link__actor").annotate(
         has_original=Exists(claims.eligible_originals(OuterRef("line_id"), OuterRef("user_id"), OuterRef("created_at"))),
     )
-    return claim_photos.with_photos(rows, user).prefetch_related(
+    if staff_role(user) == "manager":
+        rows = claim_photos.with_photos(rows, user)
+    return rows.prefetch_related(
         Prefetch("assignments", queryset=history),
         Prefetch("repeat_links", queryset=ClaimRepeatLink.objects.all()),
         Prefetch("lot_links", queryset=ClaimLot.objects.select_related("handoff__delivery")),
@@ -227,8 +230,12 @@ def page_links(page, page_key, filters):
 @login_required
 @require_http_methods(["GET", "POST"])
 def support(request):
+    can_manage = staff_role(request.user) == "manager"
     try:
-        require_role(request.user, "manager")
+        if request.method == "POST":
+            require_role(request.user, "manager")
+        else:
+            require_role(request.user, "manager", "director")
     except Problem as problem:
         return render(request, "commerce/support.html", {"error": str(problem)}, status=problem.status)
 
@@ -296,12 +303,12 @@ def support(request):
     cancellations_page = Paginator(cancellation_queue(request.user, cancel_query, cancel_status), 60).get_page(
         page_params.get("cancellations_page"),
     )
-    managers = list(claims.active_managers())
+    managers = list(claims.active_managers()) if can_manage else []
     handoffs = {
         row.delivery.order_id: row.lots for row in claims.delivered_handoffs(
             {claim.line.order_id for claim in claims_page},
         ).select_related("delivery")
-    }
+    } if can_manage else {}
     attempts = claims.delivery_attempts_for_claims(claims_page)
     histories = cold_chain.history_for_orders({row.line.order_id for row in claims_page if row.pk in attempts})
     for row in claims_page:
@@ -312,11 +319,11 @@ def support(request):
                                       if group["attempt"] == row.delivery_attempt), [])
         row.lot_choices = handoffs.get(row.line.order_id, {}).get(row.line.sku, [])
         row.linked_lot_codes = sorted(link.code for link in row.lot_links.all())
-        if row.has_original and str(row.pk) == claim_query and not hasattr(row, "repeat_link"):
+        if can_manage and row.has_original and str(row.pk) == claim_query and not hasattr(row, "repeat_link"):
             row.original_choices = claims.eligible_originals(row.line_id, row.user_id, row.created_at)
         manager_id = claims.company_manager_id(row.line.order)
         row.eligible_managers = [manager for manager in managers if manager_id is None or manager.pk == manager_id]
-        row.can_decide = row.assigned_to_id is None or row.assigned_to_id == request.user.pk
+        row.can_decide = can_manage and row.assigned_to_id in (None, request.user.pk)
         row.active_claim = row.status in claims.ACTIVE_CLAIM_STATUSES
         if row.active_claim and row.due_on is not None:
             row.overdue = row.due_on < today
@@ -325,15 +332,16 @@ def support(request):
     prev_cancel, next_cancel = page_links(cancellations_page, "cancellations_page", filters)
     for row in cancellations_page:
         task = getattr(row.order, "picking", None)
-        row.can_confirm_external = (row.status == "external_pending" and row.assigned_stop
+        row.can_confirm_external = (can_manage and row.status == "external_pending" and row.assigned_stop
                                     and task is not None and task.status == "pending"
                                     and operations.externally_cancellable(row.order))
     claim_context = claim_filters | {key: value for key, value in page_params.items() if key == "claims_page"}
     cancel_context = cancel_filters | {key: value for key, value in page_params.items() if key == "cancellations_page"}
     return render(request, "commerce/support.html", {
-        "error": error, "claims": claims_page, "cancellations": cancellations_page,
+        "error": error, "claims": claims_page, "cancellations": cancellations_page, "can_manage": can_manage,
         "claim_notices": [operations.notification_view(event) | {"created_at": event.happened_at}
-                          for event in operations.notifications(request.user).filter(already_read=False)[:30]],
+                          for event in operations.notifications(request.user).filter(already_read=False)[:30]]
+        if can_manage else [],
         "claim_query": claim_query, "claim_status": claim_status, "claim_statuses": CLAIM_STATUSES,
         "claim_causes": ClaimCause.choices,
         "claim_assignees": CLAIM_ASSIGNEES, "claim_deadlines": CLAIM_DEADLINES,

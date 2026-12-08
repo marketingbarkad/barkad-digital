@@ -21,9 +21,7 @@
       {% endwith %}
       {% include 'commerce/office_link.html' with route='crm_office' label='Клиенты и партнёры' %}
       {% include 'commerce/office_link.html' with route='partner_office' label='Заявки партнёров' %}
-      {% if staff_role == 'manager' %}
       {% include 'commerce/office_link.html' with route='support_office' label='Претензии и отмены' %}
-      {% endif %}
     </div>
     {% endif %}
     {% if staff_role == 'director' %}

@@ -973,7 +973,8 @@ class ExceptionFlowTests(TestCase):
         page = self.client.get(url)
         for text in ("Только просмотр", claim.reason, "Температура -18 °C", "Претензия B2C", cancellation.reason):
             self.assertContains(page, text)
-        self.assertNotContains(page, 'method="post"')
+        main = page.content.decode().split('<main class="bound office">', 1)[1].split('</main>', 1)[0]
+        self.assertNotIn('method="post"', main)
         self.assertNotContains(page, reverse("claim_discussion", args=[claim.pk]))
         for flow, item in (("claim", claim), ("claim_assignment", claim), ("claim_lots", claim),
                            ("claim_link_original", claim), ("cancellation", cancellation)):

@@ -7,6 +7,7 @@
   <h1>Претензии и отмены</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if claim_statuses %}
+  {% if can_manage %}
   <section id="support-notifications" class="work-item" aria-labelledby="support-notifications-title">
     <h2 id="support-notifications-title">Уведомления по претензиям</h2>
     <ul>
@@ -24,6 +25,9 @@
     </ul>
   </section>
   <h2 id="support-claims">Претензии</h2>
+  {% else %}
+  <p>Только просмотр</p>
+  {% endif %}
   <form class="work-item" method="get" action="{% url 'support_office' %}#support-claims">
     {% for name, value in cancel_context.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <label>Поиск по претензиям
@@ -135,7 +139,7 @@
     </details>
     {% endif %}
     {% endwith %}
-    {% if row.line.order.site_id %}<p><a href="{% url 'claim_discussion' row.pk %}">Обсуждение претензии</a></p>{% endif %}
+    {% if can_manage and row.line.order.site_id %}<p><a href="{% url 'claim_discussion' row.pk %}">Обсуждение претензии</a></p>{% endif %}
     {% if row.visible_photos %}
     <ul>
       {% for photo in row.visible_photos %}
@@ -230,7 +234,7 @@
   <article class="work-item">
     <p>Заказ {{ row.order_id }} · {{ row.status }}</p>
     <p>{{ row.reason }}</p>
-    {% if row.status == 'pending_review' %}
+    {% if can_manage and row.status == 'pending_review' %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ row.pk }}"><input type="hidden" name="version" value="{{ row.version }}">
       <input type="hidden" name="flow" value="cancellation">
