@@ -889,6 +889,66 @@ class ExceptionFlowTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertNotContains(detail, "BATCH-A")
 
+    def test_claim_shows_only_the_successful_delivery_attempt_and_verified_lot(self):
+        order = self.direct_order(partner=True)
+        failed = Delivery.objects.create(order=order, assignee=self.expeditor, status="failed",
+                                         is_current=False, completion_temperature_c="-5.5")
+        delivered = Delivery.objects.create(order=order, assignee=self.expeditor, status="partial", attempt=2,
+                                            actual_lines={self.product.sku: 2}, completion_temperature_c="-18")
+        for delivery, action in ((failed, "delivery_fail"), (delivered, "delivery_partial")):
+            Audit.objects.create(order=order, actor=self.expeditor, delivery=delivery, action=action,
+                                 current=delivery.status)
+        DeliveryHandoff.objects.create(delivery=delivered, collector=self.expeditor, delivery_version=1,
+                                       status="confirmed", packed_lines={}, received_lines={}, places=1,
+                                       lots={self.product.sku: [{"code": "VERIFIED-LOT", "quantity": 2}]})
+        claim = Claim.objects.create(line=order.lines.get(), user=self.partner, quantity=1,
+                                     reason="Проверьте температуру", idempotency_key="cold-chain")
+        support = reverse("support_office")
+        self.client.force_login(self.manager)
+        page = self.client.get(support)
+        self.assertContains(page, "Замеры по претензии")
+        self.assertContains(page, "Попытка доставки 2")
+        self.assertContains(page, "Температура -18 °C")
+        self.assertContains(page, "Партия в претензии не подтверждена")
+        self.assertNotContains(page, "Неудачная доставка")
+        link = reverse("sales_order", args=[order.pk]) + "#order-cold-chain"
+        self.assertContains(page, f'href="{link}"')
+        self.assertRedirects(self.client.post(support, {
+            "flow": "claim_lots", "id": claim.pk, "version": 1, "lot_codes": ["VERIFIED-LOT"],
+        }), support)
+        page = self.client.get(support)
+        self.assertContains(page, "Партии в претензии · VERIFIED-LOT")
+        self.assertNotContains(page, "Партия в претензии не подтверждена")
+        self.assertNotContains(page, "Неудачная доставка")
+
+        for user in (self.partner, self.logist):
+            self.client.force_login(user)
+            self.assertNotContains(self.client.get(support), "Замеры по претензии", status_code=403)
+        order.site.company.manager = get_user_model().objects.create_user("other-manager")
+        order.site.company.save(update_fields=["manager"])
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(support), "VERIFIED-LOT")
+        self.assertNotContains(self.client.get(support), "Температура -18 °C")
+
+    def test_claim_explains_unconfirmed_attempt_and_missing_measurements(self):
+        support = reverse("support_office")
+        for key, has_completion, expected in (
+            ("no-attempt", False, "Попытка доставки для претензии не подтверждена"),
+            ("no-measurements", True, "Для подтверждённой попытки замеры не записаны"),
+        ):
+            order = self.direct_order(key=key)
+            delivery = Delivery.objects.create(order=order, assignee=self.courier, status="delivered")
+            if has_completion:
+                Audit.objects.create(order=order, actor=self.courier, delivery=delivery,
+                                     action="delivery_deliver", current="delivered")
+            claim = Claim.objects.create(line=order.lines.get(), user=self.customer, quantity=1,
+                                         reason=key, idempotency_key=key)
+            if not has_completion:
+                Audit.objects.create(order=order, actor=self.courier, delivery=delivery,
+                                     action="delivery_deliver", current="delivered")
+            self.client.force_login(self.manager)
+            self.assertContains(self.client.get(support, {"claim_q": claim.pk}), expected)
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
