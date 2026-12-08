@@ -158,6 +158,25 @@ class RedeliveryTests(TestCase):
             (2, [("quality", Decimal("-20")), ("next", Decimal("-19.50")), ("warehouse", Decimal("-19")),
                  ("next", Decimal("-18"))]),
         ])
+        chain = reverse("order_cold_chain", args=[self.order.pk])
+        monitor = reverse("delivery_control")
+        second_id = created.json()["id"]
+        for role in ("logist", "director"):
+            with self.subTest(role=role):
+                self.client.force_login(self.users[role])
+                second_url = f"{chain}?delivery_id={second_id}"
+                self.assertContains(self.client.get(monitor, {"delivery_id": second_id}), f'href="{second_url}"')
+                specific = self.client.get(second_url)
+                self.assertContains(specific, "Попытка доставки 2")
+                self.assertContains(specific, "Температура -20,00 °C")
+                self.assertNotContains(specific, "Попытка доставки 1")
+                self.assertNotContains(specific, "-15,25 °C")
+                self.assertContains(specific, f'href="{monitor}?delivery_id={second_id}"')
+                self.assertContains(self.client.get(chain, {"delivery_id": self.first.pk}), "Температура -15,25 °C")
+                self.assertEqual(self.client.get(chain, {"delivery_id": self.order.pk}).status_code, 404)
+                self.assertEqual(self.client.get(chain, {"delivery_id": "invalid"}).status_code, 404)
+        self.client.force_login(self.users["quality"])
+        self.assertEqual(self.client.get(chain, {"delivery_id": second_id}).status_code, 404)
         self.client.force_login(self.users["manager"])
         self.assertContains(self.client.get(url), "Холодовая цепь")
         for user in (self.buyer, self.users["courier"], self.users["logist"]):
@@ -173,24 +192,30 @@ class RedeliveryTests(TestCase):
         card = reverse("sales_order", args=[self.order.pk])
         without_return = Order.objects.create(user=self.buyer, address="Другой адрес", total_minor=600,
                                                idempotency_key="no-return", request_hash="hash")
-        Delivery.objects.create(order=without_return, assignee=self.users["courier"])
+        other_delivery = Delivery.objects.create(order=without_return, assignee=self.users["courier"])
         other_history = f"/office/orders/{without_return.pk}/cold-chain/"
         workspaces = {"logist": reverse("delivery_control"), "quality": reverse("return_office")}
         for role, workspace in workspaces.items():
             with self.subTest(role=role):
                 self.client.force_login(self.users[role])
-                self.assertContains(self.client.get(workspace), f'href="{history}"')
-                page = self.client.get(history)
+                exact = f"{history}?delivery_id={self.first.pk}"
+                self.assertContains(self.client.get(workspace), f'href="{exact}"')
+                self.assertContains(self.client.get(history), "Температура -15,25 °C")
+                page = self.client.get(exact)
                 self.assertContains(page, "Холодовая цепь")
                 self.assertContains(page, "Температура -15,25 °C")
-                self.assertContains(page, f'href="{workspace}"')
+                filter_key = "delivery_id" if role == "logist" else "return_q"
+                self.assertContains(page, f'href="{workspace}?{filter_key}={self.first.pk}"')
                 self.assertNotContains(page, self.order.contact)
                 self.assertNotContains(page, '<dt>Оплата</dt>')
                 self.assertEqual(self.client.get(card).status_code, 403)
                 self.assertEqual(self.client.post(history, {"temperature_c": "0"}).status_code, 405)
         self.assertEqual(self.client.get(other_history).status_code, 404)
         self.client.force_login(self.users["logist"])
-        self.assertContains(self.client.get(other_history), "Замеров пока нет.")
+        empty = self.client.get(other_history, {"delivery_id": other_delivery.pk})
+        self.assertContains(empty, "Попытка доставки 1")
+        self.assertContains(empty, "Замеров пока нет.")
+        self.assertEqual(self.client.get(history, {"delivery_id": other_delivery.pk}).status_code, 404)
         Delivery.objects.filter(order=without_return).update(status="cancelled")
         self.assertEqual(self.client.get(other_history).status_code, 404)
         for user in (self.buyer, self.users["courier"], self.users["warehouse"]):
