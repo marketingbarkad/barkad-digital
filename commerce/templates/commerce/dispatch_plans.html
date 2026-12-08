@@ -4,6 +4,9 @@
 <main class="bound office operations-office">
   <header class="operations-heading">
     <h1>Маршруты</h1>
+    {% if read_only and can_view %}
+    <p>Режим просмотра · <a href="{% url 'director_overview' section='routes' %}">К списку маршрутов</a></p>
+    {% endif %}
     {% if can_view %}<div class="office-shortcuts"><a href="{% url 'delivery_summary' %}">Сводка доставки</a><a href="{% url 'delivery_control' %}">Контроль доставок</a></div>{% endif %}
   </header>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
@@ -11,7 +14,11 @@
   {% if selected %}
   <section class="work-item operations-panel">
     <h2>{{ selected.name }}</h2>
-    <p><a href="#route-history">К истории изменений</a> · <a href="{% url 'shipping_office' %}?plan={{ selected.id }}">Отгрузка по маршруту</a></p>
+    <p>
+      <a href="#route-history">К истории изменений</a> ·
+      <a href="{% url 'shipping_office' %}?plan={{ selected.id }}">Отгрузка по маршруту</a> ·
+      <a href="{% url 'shipping_office' %}?plan={{ selected.id }}&amp;state=handed_off">Переданные отгрузки</a>
+    </p>
     <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>
     <ol>{% for row in selected.stops %}<li>{{ row.address }} · {{ row.status }} · {{ row.order_id }}</li>{% endfor %}</ol>
     {% if selected.report %}
@@ -28,7 +35,7 @@
       {% endif %}
     {% endfor %}
     {% endif %}
-    {% if not selected.closed_at %}
+    {% if not read_only and not selected.closed_at %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
       <label>Номера заказов в нужной последовательности <textarea name="sequence" rows="4" required>{{ selected.sequence }}</textarea></label>
@@ -51,6 +58,7 @@
   </section>
   {% include "commerce/dispatch_history.html" %}
   {% endif %}
+  {% if not read_only %}
   <div class="operations-layout">
     <form method="post" class="work-item operations-panel">
       {% csrf_token %}
@@ -74,6 +82,7 @@
       <ul>{% for row in rows %}<li><a href="?plan={{ row.pk }}">{{ row.name }}</a> · {{ row.day|date:"d.m.Y" }} · {{ row.assignee.username }}</li>{% empty %}<li>Маршрутов нет.</li>{% endfor %}</ul>
     </aside>
   </div>
+  {% endif %}
   {% endif %}
 </main>
 {% endblock %}

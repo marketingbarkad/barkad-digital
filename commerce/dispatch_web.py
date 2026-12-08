@@ -13,7 +13,7 @@ from . import dispatch, dispatch_history, expediter_reports, fulfillment
 from .access import staff_role
 from .api import listing
 from .contracts import Problem, bad_input, identity, missing, text_field
-from .models import Order, Picking
+from .models import DeliveryPlan, Order, Picking
 from .operations_web import submission
 from .registry_web import register_page, status_metrics
 
@@ -25,7 +25,19 @@ def plans(request):
     rows, selected, employees, candidates, history = [], None, [], [], None
     replacements = []
     error, status = "", 200
+    read_only = staff_role(request.user) == "director"
     try:
+        if read_only and request.method == "GET":
+            plan_id = request.GET.get("plan")
+            if not plan_id:
+                return redirect("director_overview", section="routes")
+            plan = DeliveryPlan.objects.filter(pk=identity(plan_id)).first()
+            if plan is None:
+                raise missing()
+            return render(request, "commerce/dispatch_plans.html", {
+                "selected": dispatch.plan_view(plan), "can_view": True, "read_only": True,
+                "history": dispatch_history.timeline(request.user, plan.pk, request.GET.get("history_page")),
+            })
         fulfillment.require_role(request.user, "logist")
         plan_id = request.GET.get("plan")
         if request.method == "POST":
@@ -65,7 +77,7 @@ def plans(request):
     return render(request, "commerce/dispatch_plans.html", {
         "rows": rows, "selected": selected, "employees": employees, "candidates": candidates, "error": error,
         "can_view": status != 403, "today": timezone.localdate().isoformat(), "history": history,
-        "replacements": replacements,
+        "replacements": replacements, "read_only": read_only,
     }, status=status)
 
 

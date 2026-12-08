@@ -15,7 +15,7 @@ LABELS = {ASSIGN: "Точка добавлена", REASSIGN: "Смена исп�
 
 
 def timeline(actor, plan_id, page_number):
-    require_role(actor, "logist")
+    require_role(actor, "logist", "director")
     # Older events have only the order reference. Its original "assign" event identifies the route.
     legacy_assignment = Q(action=ASSIGN, reason=str(plan_id), delivery__isnull=True)
     original_orders = Audit.objects.filter(legacy_assignment).values("order_id")

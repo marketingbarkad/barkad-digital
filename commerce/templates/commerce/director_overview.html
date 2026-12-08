@@ -9,7 +9,13 @@
     <div class="table-wrap" role="region" aria-label="{{ title }}" tabindex="0">
       <table>
         <thead><tr>{% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        <tbody>
+          {% for row in rows %}<tr>
+            {% for value in row.values %}<td>
+              {% if forloop.first and row.route_id %}<a href="{% url 'delivery_plan_office' %}?plan={{ row.route_id }}">{{ value }}</a>{% else %}{{ value }}{% endif %}
+            </td>{% endfor %}
+          </tr>{% endfor %}
+        </tbody>
       </table>
     </div>
     {% else %}<p>Пока здесь нет записей.</p>{% endif %}

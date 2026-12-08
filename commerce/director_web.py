@@ -88,5 +88,6 @@ def overview(request, section):
     title, columns, queryset, present = sections[section]
     page = Paginator(queryset, 25).get_page(request.GET.get('page'))
     return render(request, 'commerce/director_overview.html', {
-        'title': title, 'columns': columns, 'page': page, 'rows': [present(row) for row in page],
+        'title': title, 'columns': columns, 'page': page,
+        'rows': [{'values': present(row), 'route_id': row.pk if section == 'routes' else None} for row in page],
     })
