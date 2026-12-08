@@ -431,7 +431,13 @@ CLAIM_REPORT_GROUPS = {
 CLAIM_REPORT_CAUSES = {"": "Все категории", "unclassified": "Без категории", **dict(ClaimCause.choices)}
 CLAIM_ZONE_PATH = "line__order__pricing__delivery_window__zone"
 CLAIM_GROUP_KEYS = {"product": "sku", "site": "site", "cause": "cause", "zone": "zone_id", "lot": "lot_code"}
-CLAIM_REPORT_SELECTION_FIELDS = ("start", "end", "channel", "cause", "group", "key", "sku")
+CLAIM_REPORT_SELECTION_FIELDS = ("start", "end", "channel", "cause", "group", "key", "sku", "metric")
+CLAIM_REPORT_METRICS = {
+    "active": ("В работе", Q(status__in=ACTIVE_CLAIM_STATUSES)),
+    "accepted": ("Одобрено", Q(status="accepted")),
+    "rejected": ("Отклонено", Q(status="rejected")),
+    "repeats": ("Из них повторные", Q(repeat_link__isnull=False)),
+}
 
 
 def filter_claim_report(rows, period, cause):
@@ -464,6 +470,10 @@ def filter_claim_report_selection(rows, selection):
     if period.start is None:
         raise bad_input("report_start")
     rows = filter_claim_report(rows, period, selection.get("cause", ""))
+    if metric := selection.get("metric"):
+        if metric not in CLAIM_REPORT_METRICS:
+            raise bad_input("report_metric")
+        rows = rows.filter(CLAIM_REPORT_METRICS[metric][1])
     key = selection.get("key")
     if group == "product":
         return rows.filter(line__sku=text_field(selection, "key", 64))
@@ -511,11 +521,9 @@ def claim_report(user, params):
         rows = rows.values(site=F("line__order__site_id"), label=F("line__order__site__name"),
                            company=F("line__order__site__company__name"))
         ordering = ("-total", "site")
-    rows = rows.annotate(
-        total=Count("pk"), active=Count("pk", filter=Q(status__in=ACTIVE_CLAIM_STATUSES)),
-        accepted=Count("pk", filter=Q(status="accepted")), rejected=Count("pk", filter=Q(status="rejected")),
-        repeats=Count("repeat_link"),
-    ).order_by(*ordering)
+    rows = rows.annotate(total=Count("pk"), **{
+        name: Count("pk", filter=condition) for name, (_, condition) in CLAIM_REPORT_METRICS.items()
+    }).order_by(*ordering)
     return {
         "period": period.params(), "group": group, "groups": CLAIM_REPORT_GROUPS,
         "cause": cause, "causes": CLAIM_REPORT_CAUSES,

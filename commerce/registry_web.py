@@ -466,10 +466,17 @@ def claim_report(request):
             names = {str(pk): zone.name for pk, zone in DeliveryZone.objects.in_bulk(zone_ids).items()}
             for row in page["items"]:
                 row["label"] = names.get(row["zone_id"]) or row["recorded_name"] or "Зона не указана"
+        metric_labels = {name: label for name, (label, _) in reporting.CLAIM_REPORT_METRICS.items()}
         for row in page["items"]:
-            row["claims_url"] = reverse("support_office", query=reporting.claim_report_selection(metadata, row),
-                                        fragment="support-claims")
-        return metadata | page
+            selection = reporting.claim_report_selection(metadata, row)
+            row["claims_url"] = reverse("support_office", query=selection, fragment="support-claims")
+            row["metric_cells"] = {
+                name: {"label": label, "count": row[name],
+                       "url": reverse("support_office", query=selection | {"report_metric": name},
+                                      fragment="support-claims") if row[name] else ""}
+                for name, label in metric_labels.items()
+            }
+        return metadata | page | {"metric_labels": metric_labels.values()}
 
     return register_page(request, "commerce/claim_report.html", load_rows)
 

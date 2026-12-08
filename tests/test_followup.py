@@ -788,7 +788,7 @@ class ExceptionFlowTests(TestCase):
         for field, (expected, label) in metrics.items():
             with self.subTest(metric=field):
                 self.assertContains(page, f'aria-label="Открыть претензии: {label}"')
-                selection = self.client.get(row["metric_urls"][field])
+                selection = self.client.get(row["metric_cells"][field]["url"])
                 self.assertContains(selection, label)
                 self.assertContains(selection, f'name="report_metric" value="{field}"')
                 self.assertEqual(list(selection.context["claims"]), [expected])
@@ -801,7 +801,7 @@ class ExceptionFlowTests(TestCase):
         self.assertContains(page, self.site.name)
         self.assertNotContains(page, "Hidden point")
         self.assertEqual([row["total"] for row in page.context["items"]], [2])
-        self.assertNotIn("rejected", page.context["items"][0]["metric_urls"])
+        self.assertFalse(page.context["items"][0]["metric_cells"]["rejected"]["url"])
         self.assertContains(self.client.get(reverse("report_office")), f'href="{path}"')
         self.assertEqual(self.client.get(path, date_filter | {"group": "anything"}).status_code, 400)
         self.assertEqual(self.client.get(path, date_filter | {"end": "2026-12-06"}).status_code, 400)
@@ -857,6 +857,8 @@ class ExceptionFlowTests(TestCase):
                         expected = [all_claims[0] if row["lot_code"] else all_claims[1]]
                     self.assertCountEqual(list(selection.context["claims"]), expected)
                     self.assertEqual(len(expected), row["total"])
+                    active = self.client.get(row["metric_cells"]["active"]["url"])
+                    self.assertCountEqual(list(active.context["claims"]), expected)
         self.client.force_login(self.partner)
         self.assertEqual(self.client.get(reverse("support_office"), {"report_group": "lot"}).status_code, 403)
 

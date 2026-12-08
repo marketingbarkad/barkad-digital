@@ -360,8 +360,9 @@ def support(request):
         "claim_context": claim_context, "cancel_context": cancel_context,
         "report_filters": {key: value for key, value in claim_filters.items() if key.startswith("report_")},
         "report_group_label": reporting.CLAIM_REPORT_GROUPS.get(selection.get("group")),
+        "report_metric_label": reporting.CLAIM_REPORT_METRICS.get(selection.get("metric"), ("",))[0],
         "report_url": reverse("claim_report_office", query={key: value for key, value in selection.items()
-                                                           if key not in {"key", "sku"}}),
+                                                           if key not in {"key", "sku", "metric"}}),
         "claim_context_query": urlencode(claim_context), "cancel_context_query": urlencode(cancel_context),
     }, status=status)
 

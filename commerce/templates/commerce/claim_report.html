@@ -28,8 +28,9 @@
     <table>
       <thead>
         <tr><th scope="col">{% if group == 'product' %}Товар{% elif group == 'cause' %}Причина{% elif group == 'zone' %}Зона доставки{% elif group == 'lot' %}Партия товара{% else %}Торговая точка{% endif %}</th>
-          <th scope="col">Всего</th><th scope="col">В работе</th><th scope="col">Одобрено</th>
-          <th scope="col">Отклонено</th><th scope="col">Из них повторные</th></tr>
+          <th scope="col">Всего</th>
+          {% for label in metric_labels %}<th scope="col">{{ label }}</th>{% endfor %}
+        </tr>
       </thead>
       <tbody>
         {% for row in items %}
@@ -41,7 +42,10 @@
             {% elif row.site %}{{ row.company }} · {{ row.label }}
             {% else %}Розничные заказы{% endif %}
           </th>
-          <td>{{ row.total }} <a href="{{ row.claims_url }}">Открыть претензии</a></td><td>{{ row.active }}</td><td>{{ row.accepted }}</td><td>{{ row.rejected }}</td><td>{{ row.repeats }}</td>
+          <td>{{ row.total }} <a href="{{ row.claims_url }}">Открыть претензии</a></td>
+          {% for cell in row.metric_cells.values %}
+          <td>{% if cell.url %}<a href="{{ cell.url }}" aria-label="Открыть претензии: {{ cell.label }}">{{ cell.count }}</a>{% else %}{{ cell.count }}{% endif %}</td>
+          {% endfor %}
         </tr>
         {% endfor %}
       </tbody>
