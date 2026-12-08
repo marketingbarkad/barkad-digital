@@ -25,6 +25,7 @@
       <option value="">Все</option><option value="b2c"{% if channel == 'b2c' %} selected{% endif %}>Розница</option>
       <option value="b2b"{% if channel == 'b2b' %} selected{% endif %}>Опт</option>
     </select></label>
+    <label>ID заказа <input type="search" name="order" maxlength="36" value="{{ order_filter }}"></label>
     {% if plan %}<input type="hidden" name="plan" value="{{ plan }}">{% endif %}
     <button>Показать</button><a href="{% url 'shipping_office' %}">Сбросить</a>
   </form>
@@ -32,7 +33,8 @@
   <section class="work-item operations-panel">
     <h2>Заказ {% if read_only %}<a href="{% url 'sales_order' task.order_id %}">{{ task.order_id }}</a>{% else %}{{ task.order_id }}{% endif %} · {% if task.order.site_id %}B2B{% else %}B2C{% endif %}</h2>
     <dl>
-      <dt>Задание склада</dt><dd>{{ task.pk }}</dd>
+      <dt>Задание склада</dt>
+      <dd>{% if read_only %}<a href="{% url 'picking_office' %}?task={{ task.order_id }}#picking-detail">{{ task.pk }}</a>{% else %}{{ task.pk }}{% endif %}</dd>
       {% if task.order.site_id %}<dt>Торговая точка</dt><dd>{{ task.order.site.name }}</dd>{% endif %}
       <dt>Адрес</dt><dd>{{ task.order.address }}</dd>
       <dt>Готов с</dt><dd>{{ task.ready_at|date:"d.m.Y H:i"|default:"Время не зафиксировано" }}</dd>

@@ -49,6 +49,11 @@
     <section class="work-item operations-panel" id="picking-detail" tabindex="-1" aria-labelledby="picking-detail-title">
       <h2 id="picking-detail-title">Задание на сборку</h2>
       <p class="operations-id">{{ row.order_id }}</p>
+      {% if role == 'director' %}
+        {% if row.status == 'ready' or row.status == 'handed_off' %}
+        <p><a href="{% url 'shipping_office' %}?order={{ row.order_id }}&amp;state={{ row.status }}">К отгрузке заказа</a></p>
+        {% endif %}
+      {% endif %}
       <p><span class="operations-status" data-state="{{ row.status }}">{{ row.label }}</span> {{ row.assignee.username|default:"Без исполнителя" }}</p>
       <dl>
         <dt>Приоритет</dt><dd>{{ row.get_priority_display }}</dd>

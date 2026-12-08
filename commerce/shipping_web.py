@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.db.models import OuterRef, Prefetch, Subquery
@@ -57,6 +59,13 @@ def shipping(request):
         else:
             rows = fulfillment.visible_picking(actor)
         rows = rows.filter(status=state)
+        order_filter = request.GET.get("order", "").strip()
+        if order_filter:
+            try:
+                order_id = UUID(order_filter)
+            except ValueError:
+                raise bad_input("order") from None
+            rows = rows.filter(order_id=order_id)
         channel = request.GET.get("channel", "")
         if channel:
             if channel not in ("b2b", "b2c"):
@@ -96,7 +105,8 @@ def shipping(request):
                     receipt.quantities = [(sku, count, receipt.received_lines.get(sku))
                                           for sku, count in receipt.packed_lines.items()]
         notices = operations.notifications(actor).filter(already_read=False) if role == "logist" else None
-        return {**page, "state": state, "channel": channel, "plan": plan, "read_only": role == "director",
+        return {**page, "state": state, "channel": channel, "plan": plan, "order_filter": order_filter,
+                "read_only": role == "director",
                 "notice_count": notices.count() if notices is not None else 0,
                 "notices": list(notices[:5]) if notices is not None else []}
 
