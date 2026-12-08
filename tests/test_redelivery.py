@@ -1,10 +1,12 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Delivery, Order, OrderLine, Picking, Product, StaffProfile, WarehouseReturn
+from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, PickingCheck, Product, Site, StaffProfile, WarehouseReturn
 
 
 class RedeliveryTests(TestCase):
@@ -12,7 +14,8 @@ class RedeliveryTests(TestCase):
         users = get_user_model()
         self.users = {}
         for key, role in (("logist", "logist"), ("courier", "courier"), ("next", "courier"),
-                          ("warehouse", "warehouse"), ("quality", "quality")):
+                          ("warehouse", "warehouse"), ("quality", "quality"),
+                          ("director", "director"), ("manager", "manager")):
             user = users.objects.create_user(key)
             StaffProfile.objects.create(user=user, role=role)
             self.users[key] = user
@@ -25,10 +28,12 @@ class RedeliveryTests(TestCase):
                                           idempotency_key="order", request_hash="hash")
         OrderLine.objects.create(order=self.order, product=product, sku="P", name=product.name,
                                  unit=product.unit, unit_price_minor=300, quantity=2)
-        Picking.objects.create(order=self.order, status="handed_off")
+        picking = Picking.objects.create(order=self.order, status="handed_off")
+        event = Audit.objects.create(order=self.order, actor=self.users["quality"], action="picking_quality", current="ready")
+        PickingCheck.objects.create(task=picking, audit=event, temperature_c=Decimal("-18.50"))
         self.first = Delivery.objects.create(order=self.order, assignee=self.users["courier"], status="in_transit")
         failed = self.post("courier", f"/deliveries/{self.first.pk}/actions",
-                           {"version": 1, "action": "fail", "reason": "Покупателя не было"})
+                           {"version": 1, "action": "fail", "reason": "Покупателя не было", "temperature_c": "-15,25"})
         self.assertEqual(failed.status_code, 200)
         self.returned = WarehouseReturn.objects.get(delivery=self.first)
         self.path = f"/deliveries/{self.first.pk}/retry"
@@ -82,6 +87,73 @@ class RedeliveryTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual([self.order.status, self.order.payment_status, self.order.total_minor],
                          ["confirmed", "unpaid", 600])
+
+    @override_settings(BARKAD_DEMO=True)
+    def test_sales_card_shows_scoped_cold_chain_for_both_delivery_attempts(self):
+        base = f"/warehouse-returns/{self.returned.pk}"
+        received = self.post("warehouse", base + "/receive", {
+            "version": 1, "actual_lines": [{"sku": "P", "quantity": 2, "condition": "intact"}],
+            "minutes_outside_storage": 0,
+        })
+        self.assertEqual(received.status_code, 200, received.content)
+        for version, decision, value in ((2, "recheck", "-14"), (3, "redelivery", "-17,25")):
+            assessed = self.post("quality", base + "/quality", {
+                "version": version, "decision": decision, "reason": "Упаковка цела", "temperature_c": value,
+            })
+            self.assertEqual(assessed.status_code, 200, assessed.content)
+
+        created = self.post("logist", self.path, self.retry)
+        self.assertEqual(created.status_code, 201, created.content)
+        delivery = f"/deliveries/{created.json()['id']}/actions"
+        picking = f"/picking-tasks/{self.order.pk}"
+        version = Picking.objects.get(order=self.order).version
+        packaging = {"packaging_intact": True, "label_readable": True}
+        for suffix, actor, data in (
+            ("actions", "warehouse", {"action": "start", "version": version}),
+            ("actions", "warehouse", {"action": "submit", "version": version + 1,
+                                      "actual_lines": [{"sku": "P", "quantity": 2}], "packaging": packaging}),
+            ("quality", "quality", {"version": version + 2, "decision": "accept", "reason": "Проверено",
+                                    "inspection": packaging | {"items_match": True, "quantity_verified": True},
+                                    "temperature_c": "-20"}),
+        ):
+            result = self.post(actor, f"{picking}/{suffix}", data)
+            self.assertEqual(result.status_code, 200, result.content)
+        collected = self.post("next", delivery, {"version": 1, "action": "collect", "places": 1,
+            "actual_lines": [{"sku": "P", "quantity": 2}], "temperature_c": "-19,50"})
+        self.assertEqual(collected.status_code, 200, collected.content)
+        self.client.force_login(self.users["warehouse"])
+        confirmed = self.client.post(reverse("shipping_office"), {"id": created.json()["id"], "version": 2,
+                                       "decision": "confirm", "temperature_c": "-19"})
+        self.assertEqual(confirmed.status_code, 302, confirmed.content)
+        self.assertEqual(self.post("next", delivery, {"version": 3, "action": "depart"}).status_code, 200)
+        delivered = self.post("next", delivery, {"version": 4, "action": "deliver",
+                              "reason": "Заказ принят", "temperature_c": "-18"})
+        self.assertEqual(delivered.status_code, 200, delivered.content)
+
+        url = reverse("sales_order", args=[self.order.pk])
+        self.client.force_login(self.users["director"])
+        page = self.client.get(url)
+        self.assertContains(page, "Холодовая цепь")
+        self.assertContains(page, "Вне условий хранения 0 мин")
+        self.assertContains(page, "Разрешить повторную доставку")
+        self.assertContains(page, '<time datetime=', count=9)
+        groups = page.context["cold_chain"]
+        self.assertEqual([(group["attempt"], [(row["actor"], row["temperature"]) for row in group["events"]])
+                          for group in groups], [
+            (1, [("quality", Decimal("-18.50")), ("courier", Decimal("-15.25")), ("warehouse", None),
+                 ("quality", Decimal("-14")), ("quality", Decimal("-17.25"))]),
+            (2, [("quality", Decimal("-20")), ("next", Decimal("-19.50")), ("warehouse", Decimal("-19")),
+                 ("next", Decimal("-18"))]),
+        ])
+        self.client.force_login(self.users["manager"])
+        self.assertContains(self.client.get(url), "Холодовая цепь")
+        for user in (self.buyer, self.users["courier"], self.users["logist"]):
+            self.client.force_login(user)
+            self.assertNotContains(self.client.get(url), "Холодовая цепь", status_code=403)
+        company = Company.objects.create(name="Чужая компания", manager=self.users["director"])
+        Order.objects.filter(pk=self.order.pk).update(site=Site.objects.create(company=company, name="Чужая точка"))
+        self.client.force_login(self.users["manager"])
+        self.assertNotContains(self.client.get(url), "Холодовая цепь", status_code=404)
 
     def test_short_return_cannot_be_reused_for_the_full_order(self):
         rejected = self.receive(1)
