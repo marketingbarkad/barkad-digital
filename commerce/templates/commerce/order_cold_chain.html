@@ -1,0 +1,18 @@
+{% extends "commerce/base.html" %}
+{% block title %}Холодовая цепь · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Холодовая цепь</h1>
+  {% if error %}
+  <p role="alert">{{ error }}</p>
+  {% else %}
+  <p><a href="{{ back_url }}">{{ back_label }}</a></p>
+  <p>Заказ {{ order_id }}</p>
+  {% if cold_chain %}
+  {% include "commerce/cold_chain_history.html" with section_title="Замеры по попыткам" %}
+  {% else %}
+  <p>Замеров пока нет.</p>
+  {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

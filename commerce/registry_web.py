@@ -20,7 +20,7 @@ from . import (
 )
 from .access import staff_role
 from .api import listing, paging
-from .contracts import Problem, bad_input, identity
+from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import order_action, require_role
 from .models import Claim, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
 from .sales import office_orders
@@ -224,6 +224,30 @@ def delivery_control(request):
         return {**rows, "metrics": metrics, "statuses": delivery_monitor.STATUSES, "employees": employees,
                 "can_dispatch": can_dispatch, "dispatchers": dispatchers, "plan": plan, "plan_id": plan_id}
     return register_page(request, "commerce/delivery_monitor.html", load_rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def order_cold_chain(request, order_id):
+    user = request.user
+    template = "commerce/order_cold_chain.html"
+    try:
+        require_role(user, "logist", "quality")
+        if staff_role(user) == "logist":
+            visible = delivery_monitor.delivery_rows(user, {}).filter(order_id=order_id)
+            back_url = reverse("delivery_control")
+            back_label = "К реестру доставок"
+        else:
+            visible = operations.return_tasks(user).filter(delivery__order_id=order_id)
+            back_url = reverse("return_office")
+            back_label = "К возвратам на склад"
+        if not visible.exists():
+            raise missing()
+    except Problem as problem:
+        return render(request, template, {"error": str(problem)}, status=problem.status)
+    return render(request, template, {"cold_chain": cold_chain.history(order_id), "order_id": order_id,
+                                      "back_url": back_url, "back_label": back_label})
 
 
 def order_return_results(user, order_id):

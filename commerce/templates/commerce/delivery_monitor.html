@@ -37,7 +37,9 @@
   <div class="table-wrap" tabindex="0" role="region" aria-label="Список доставок"><table>
     <thead><tr><th scope="col">Заказ</th><th scope="col">Исполнитель</th><th scope="col">Статус</th><th scope="col">Интервал заказа</th><th scope="col">В работе</th><th scope="col">Завершено</th><th scope="col">Срок</th></tr></thead>
     <tbody>{% for row in items %}<tr>
-      <th scope="row"><span class="operations-id">{{ row.order_id }}</span><small>{{ row.channel|upper }} · Попытка {{ row.attempt }}</small></th>
+      <th scope="row"><span class="operations-id">{{ row.order_id }}</span><small>{{ row.channel|upper }} · Попытка {{ row.attempt }}</small>
+        {% if can_dispatch %}<a href="{% url 'order_cold_chain' row.order_id %}" aria-label="Холодовая цепь заказа {{ row.order_id }}">Холодовая цепь</a>{% endif %}
+      </th>
       <td>{{ row.assignee }}{% if row.plan %}<small>{{ row.plan }}</small>{% endif %}</td>
       <td><span class="operations-status" data-state="{{ row.delivery_status }}">{{ row.status_label }}</span></td>
       <td>{% if row.promised_start %}{{ row.promised_start|date:"d.m.Y H:i" }} – {{ row.promised_end|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
