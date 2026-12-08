@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, PickingCheck, Product, Site, StaffProfile, WarehouseReturn
+from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, PickingCheck, Product, Site, StaffProfile, UnidentifiedReturn, WarehouseReturn
 
 
 class RedeliveryTests(TestCase):
@@ -183,6 +183,52 @@ class RedeliveryTests(TestCase):
         for user in (self.buyer, self.users["courier"], self.users["warehouse"]):
             self.client.force_login(user)
             self.assertNotContains(self.client.get(history), "-15,25 °C", status_code=403)
+
+    def test_director_can_review_warehouse_returns_with_filters(self):
+        queue_item = UnidentifiedReturn.objects.create(
+            registered_by=self.users["warehouse"], reported_product="Учебный возврат", quantity=3,
+            condition="unknown", notes="Поставка уточняется",
+        )
+        url = reverse("return_office")
+        self.client.force_login(self.users["director"])
+        self.assertContains(self.client.get(reverse("sales_order", args=[self.order.pk])), f'href="{url}"')
+        expected = self.client.get(url, {"return_q": str(self.first.pk), "return_status": "expected"})
+        self.assertContains(expected, str(self.order.pk))
+        self.assertContains(expected, "Ожидаемые позиции")
+        self.assertContains(expected, "P × 2")
+        self.assertContains(expected, queue_item.reported_product)
+        self.assertContains(expected, "Температура при завершении доставки -15,25 °C")
+        self.assertNotContains(self.client.get(url, {"return_status": "assessed"}), str(self.first.pk))
+        self.assertNotIn('method="post"', expected.content.decode().split("<main", 1)[1].split("</main>", 1)[0])
+        self.assertEqual(self.client.get("/api/v1/warehouse-returns").status_code, 200)
+        self.assertEqual(self.receive(2).status_code, 200)
+        self.client.force_login(self.users["director"])
+        assessed = self.client.get(url, {"return_q": str(self.order.pk), "return_status": "assessed"})
+        self.assertContains(assessed, "Оценка качества проведена")
+        self.assertContains(assessed, "Упаковка цела")
+        history_url = reverse("sales_order", args=[self.order.pk]) + "#order-cold-chain"
+        self.assertContains(assessed, f'href="{history_url}"')
+        for user in (self.users["manager"], self.users["logist"], self.buyer):
+            with self.subTest(user=user):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_director_cannot_change_warehouse_returns(self):
+        url = reverse("return_office")
+        self.client.force_login(self.users["director"])
+        self.assertEqual(self.client.post(url, {
+            "id": self.returned.pk, "version": 1, "quantity": 2, "condition": "intact", "reason": "Приёмка",
+        }).status_code, 403)
+        self.assertEqual(self.client.post(url, {
+            "flow": "register_unidentified", "quantity": 1, "notes": "Тестовая запись",
+        }).status_code, 403)
+        self.assertEqual(self.post("director", f"/warehouse-returns/{self.returned.pk}/receive", {
+            "version": 1, "actual_lines": [{"sku": "P", "quantity": 2, "condition": "intact"}], "reason": "Приёмка",
+        }).status_code, 403)
+        self.returned.refresh_from_db()
+        self.assertEqual(self.returned.status, "expected")
+        self.assertEqual(self.returned.version, 1)
+        self.assertFalse(UnidentifiedReturn.objects.exists())
 
     def test_short_return_cannot_be_reused_for_the_full_order(self):
         rejected = self.receive(1)
