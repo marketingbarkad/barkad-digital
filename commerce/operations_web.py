@@ -30,6 +30,7 @@ def submission(request):
 
 
 def submit_return(request, rows, role):
+    require_role(request.user, "warehouse", "quality")
     flow = request.POST.get("flow")
     if flow == "register_unidentified":
         require_role(request.user, "warehouse")

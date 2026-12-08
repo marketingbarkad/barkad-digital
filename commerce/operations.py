@@ -46,12 +46,12 @@ RETURN_DECISIONS = {
 
 
 def return_tasks(user):
-    require_role(user, "warehouse", "quality")
+    require_role(user, "warehouse", "quality", "director")
     return WarehouseReturn.objects.select_related("delivery").order_by("-created_at", "pk")
 
 
 def unidentified_returns(user):
-    require_role(user, "warehouse", "quality")
+    require_role(user, "warehouse", "quality", "director")
     return (UnidentifiedReturn.objects.filter(warehouse_return__isnull=True)
             .select_related("registered_by").order_by("created_at", "pk"))
 

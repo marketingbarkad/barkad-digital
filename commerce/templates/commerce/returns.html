@@ -5,6 +5,7 @@
 <main class="bound office">
   <h1>Возвраты на склад</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if role == 'director' %}<p>Режим просмотра</p>{% endif %}
   {% if role %}
   <section class="work-item" aria-labelledby="unknown-returns">
     <h2 id="unknown-returns">Неопознанные возвраты</h2>
@@ -62,7 +63,15 @@
     <h2>Возврат по заказу {{ row.delivery.order_id }} · попытка {{ row.delivery.attempt }}</h2>
     <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision_label }}{% endif %}</p>
     <p>ID поставки <code>{{ row.delivery_id }}</code></p>
-    {% if role == 'quality' %}<p><a href="{% url 'order_cold_chain' row.delivery.order_id %}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}">Холодовая цепь</a></p>{% endif %}
+    {% if role == 'quality' %}
+    <p><a href="{% url 'order_cold_chain' row.delivery.order_id %}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}">Холодовая цепь</a></p>
+    {% elif role == 'director' %}
+    <p><a href="{% url 'sales_order' row.delivery.order_id %}#order-cold-chain" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}">Холодовая цепь</a></p>
+    {% endif %}
+    {% if role == 'director' and row.status == 'expected' %}
+    <h3>Ожидаемые позиции</h3>
+    <ul>{% for sku, qty in row.expected %}<li>{{ sku }} × {{ qty }}</li>{% endfor %}</ul>
+    {% endif %}
     {% for entry in row.identified_entries.all %}
     <p>Запись из очереди разбора · {{ entry.reported_product|default:"Товар не определён" }} × {{ entry.quantity }} · {{ entry.notes }} · {{ entry.registered_by.get_username }} · {{ entry.created_at|date:"d.m.Y H:i" }}{% for value, label in conditions.items %}{% if value == entry.condition %} · {{ label }}{% endif %}{% endfor %}</p>
     <p>{{ entry.resolution }} · {{ entry.identified_by.get_username }} · {{ entry.identified_at|date:"d.m.Y H:i" }}</p>

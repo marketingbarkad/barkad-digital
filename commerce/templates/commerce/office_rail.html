@@ -35,9 +35,7 @@
     <div class="office-nav-group">
       <p>Склад и качество</p>
       {% include 'commerce/office_link.html' with route='picking_office' label='Комплектация' %}
-      {% if staff_role == 'warehouse' or staff_role == 'quality' %}
-        {% include 'commerce/office_link.html' with route='return_office' label='Возвраты на склад' %}
-      {% endif %}
+      {% include 'commerce/office_link.html' with route='return_office' label='Возвраты на склад' %}
       {% if staff_role == 'warehouse' %}
         {% include 'commerce/office_link.html' with route='shipping_office' label='Готовые к отгрузке' %}
       {% endif %}
