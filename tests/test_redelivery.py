@@ -84,6 +84,19 @@ class RedeliveryTests(TestCase):
         self.assertIsNotNone(rows[1]["finished_at"])
         self.assertIsNone(rows[2]["finished_at"])
         self.assertEqual(rows[2]["timing"], "pending")
+        url = reverse("delivery_control")
+        for role in ("logist", "director"):
+            with self.subTest(role=role):
+                self.client.force_login(self.users[role])
+                first = self.client.get(url, {"delivery_id": self.first.pk})
+                self.assertContains(first, "Попытка 1")
+                self.assertNotContains(first, "Попытка 2")
+                self.assertContains(first, "Сбой доставки")
+                current = self.client.get(url, {"delivery_id": second["id"], "current": "1"})
+                self.assertContains(current, "Попытка 2")
+                self.assertNotContains(current, "Попытка 1")
+                self.assertContains(self.client.get(url, {"delivery_id": self.first.pk, "current": "1"}), "Доставок нет.")
+                self.assertEqual(self.client.get(url, {"delivery_id": "invalid"}).status_code, 400)
         self.order.refresh_from_db()
         self.assertEqual([self.order.status, self.order.payment_status, self.order.total_minor],
                          ["confirmed", "unpaid", 600])

@@ -112,6 +112,15 @@ class BackOfficeAcceptanceTests(TestCase):
             route = director.get(route_url)
             self.assertContains(route, "Режим просмотра")
             self.assertContains(route, self.order.pk)
+            monitoring = reverse("delivery_control")
+            stop_url = f"{monitoring}?plan_id={delivery.plan_id}&delivery_id={delivery.pk}"
+            for staff in (director, logist):
+                self.assertContains(staff.get(route_url), stop_url.replace("&", "&amp;"))
+                stop_page = staff.get(stop_url)
+                self.assertContains(stop_page, f'href="{route_url}">Учебный маршрут')
+                self.assertEqual([row["id"] for row in stop_page.context["items"]], [str(delivery.pk)])
+                self.assertContains(stop_page, 'data-state="assigned">Назначено')
+            self.assertEqual(manager.get(stop_url).status_code, 403)
             self.assertContains(route, "Точка добавлена")
             self.assertContains(route, self.actors["logist"].username)
             self.assertContains(route, f'href="{shipping}?plan={delivery.plan_id}"')
@@ -136,6 +145,7 @@ class BackOfficeAcceptanceTests(TestCase):
                                     content_type="application/json")
             self.assertEqual(response.status_code, 200, response.content)
             delivery.refresh_from_db()
+        self.assertContains(director.get(stop_url), 'data-state="delivered">Доставлено')
         task.refresh_from_db()
         self.assertEqual(task.status, "handed_off")
         self.order.refresh_from_db()
