@@ -767,7 +767,7 @@ class ExceptionFlowTests(TestCase):
         first = record(partner, "Private reason", "accepted", start)
         repeat = record(partner, "Second reason", "reviewing", start + timedelta(hours=1))
         ClaimRepeatLink.objects.create(repeat=repeat, original=first, actor=self.manager, note="Private note")
-        record(retail, "Retail reason", "rejected", start + timedelta(hours=23, minutes=59))
+        rejected = record(retail, "Retail reason", "rejected", start + timedelta(hours=23, minutes=59))
         record(other, "Other private reason", "open", start)
         record(partner, "Previous day", "open", start - timedelta(seconds=1))
         record(partner, "Next day", "open", start + timedelta(days=1))
@@ -783,11 +783,25 @@ class ExceptionFlowTests(TestCase):
         [row] = page.context["items"]
         self.assertEqual((row["total"], row["active"], row["accepted"], row["rejected"], row["repeats"]),
                          (3, 1, 1, 1, 1))
+        metrics = {"active": (repeat, "В работе"), "accepted": (first, "Одобрено"),
+                   "rejected": (rejected, "Отклонено"), "repeats": (repeat, "Из них повторные")}
+        for field, (expected, label) in metrics.items():
+            with self.subTest(metric=field):
+                self.assertContains(page, f'aria-label="Открыть претензии: {label}"')
+                selection = self.client.get(row["metric_urls"][field])
+                self.assertContains(selection, label)
+                self.assertContains(selection, f'name="report_metric" value="{field}"')
+                self.assertEqual(list(selection.context["claims"]), [expected])
+        self.assertEqual(self.client.get(reverse("support_office"), {
+            "report_group": "product", "report_start": date_filter["start"], "report_end": date_filter["end"],
+            "report_key": self.product.sku, "report_metric": "wrong",
+        }).status_code, 400)
         params = date_filter | {"channel": "b2b", "group": "site"}
         page = self.client.get(path, params)
         self.assertContains(page, self.site.name)
         self.assertNotContains(page, "Hidden point")
         self.assertEqual([row["total"] for row in page.context["items"]], [2])
+        self.assertNotIn("rejected", page.context["items"][0]["metric_urls"])
         self.assertContains(self.client.get(reverse("report_office")), f'href="{path}"')
         self.assertEqual(self.client.get(path, date_filter | {"group": "anything"}).status_code, 400)
         self.assertEqual(self.client.get(path, date_filter | {"end": "2026-12-06"}).status_code, 400)
