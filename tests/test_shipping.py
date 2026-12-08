@@ -120,6 +120,37 @@ class ShippingTests(TestCase):
         self.assertContains(history, "Температура при получении -18,25 °C")
         self.assertContains(history, "Передано")
 
+    def test_director_can_follow_one_order_from_picking_to_shipping_and_back(self):
+        retail = self.order("b2c")
+        partner = self.order("b2b")
+        unfinished = self.order("b2c", status="quality_pending")
+        director = self.login("director")
+        picking_url = reverse("picking_office") + f"?task={retail.order_id}#picking-detail"
+        ready_url = self.office + f"?order={retail.order_id}&state=ready"
+        self.assertContains(director.get(picking_url), ready_url.replace("&", "&amp;"))
+        ready = director.get(ready_url)
+        self.assertContains(ready, f'href="{picking_url}"')
+        self.assertContains(ready, f'name="order" maxlength="36" value="{retail.order_id}"')
+        self.assertNotContains(ready, partner.order_id)
+        hidden = director.get(ready_url + "&channel=b2b")
+        self.assertContains(hidden, "Заказов по этому фильтру нет.")
+        unfinished_url = reverse("picking_office") + f"?task={unfinished.order_id}"
+        self.assertNotContains(director.get(unfinished_url), "К отгрузке заказа")
+
+        receive_full_handoff(self.login("courier"), self.staff["warehouse"], retail)
+        history_url = self.office + f"?order={retail.order_id}&state=handed_off"
+        self.assertContains(director.get(picking_url), history_url.replace("&", "&amp;"))
+        self.assertContains(director.get(history_url), "Передано")
+        self.assertContains(director.get(ready_url), "Заказов по этому фильтру нет.")
+
+    def test_shipping_order_filter_preserves_access_rules(self):
+        order = self.order("b2c")
+        filters = {"order": str(order.order_id)}
+        self.assertContains(self.login("other").get(self.office, filters), "Заказов по этому фильтру нет.")
+        self.assertEqual(self.login("courier").get(self.office, filters).status_code, 403)
+        response = self.login("director").get(self.office, {"order": "invalid"})
+        self.assertEqual(response.status_code, 400)
+
     def test_director_cannot_schedule_or_mark_logistics_notices(self):
         delivery = self.order("b2c")
         director = self.login("director")
