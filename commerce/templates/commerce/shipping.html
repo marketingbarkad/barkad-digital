@@ -2,7 +2,10 @@
 {% block title %}Готовые к отгрузке · Barkad Digital{% endblock %}
 {% block content %}
 <main class="bound office operations-office">
-  <header class="operations-heading"><h1>Готовые к отгрузке</h1></header>
+  <header class="operations-heading">
+    <h1>Готовые к отгрузке</h1>
+    {% if read_only %}<p>Режим просмотра</p>{% endif %}
+  </header>
   {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'shipping_office' %}">К очереди отгрузки</a></p>
   {% else %}
   {% if notices %}<section class="work-item operations-panel" aria-label="Уведомления логистики">
@@ -27,7 +30,7 @@
   </form>
   {% for task in items %}
   <section class="work-item operations-panel">
-    <h2>Заказ {{ task.order_id }} · {% if task.order.site_id %}B2B{% else %}B2C{% endif %}</h2>
+    <h2>Заказ {% if read_only %}<a href="{% url 'sales_order' task.order_id %}">{{ task.order_id }}</a>{% else %}{{ task.order_id }}{% endif %} · {% if task.order.site_id %}B2B{% else %}B2C{% endif %}</h2>
     <dl>
       <dt>Задание склада</dt><dd>{{ task.pk }}</dd>
       {% if task.order.site_id %}<dt>Торговая точка</dt><dd>{{ task.order.site.name }}</dd>{% endif %}

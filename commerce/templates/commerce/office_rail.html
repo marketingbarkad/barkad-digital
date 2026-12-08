@@ -36,7 +36,7 @@
       <p>Склад и качество</p>
       {% include 'commerce/office_link.html' with route='picking_office' label='Комплектация' %}
       {% include 'commerce/office_link.html' with route='return_office' label='Возвраты на склад' %}
-      {% if staff_role == 'warehouse' %}
+      {% if staff_role == 'warehouse' or staff_role == 'director' %}
         {% include 'commerce/office_link.html' with route='shipping_office' label='Готовые к отгрузке' %}
       {% endif %}
       {% if staff_role == 'warehouse' or staff_role == 'director' %}

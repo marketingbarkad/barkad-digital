@@ -48,11 +48,11 @@ def shipping(request):
         return redirect("shipping_office")
 
     def load_rows():
-        fulfillment.require_role(actor, "warehouse", "logist")
+        fulfillment.require_role(actor, "warehouse", "logist", "director")
         state = request.GET.get("state", "ready")
         if state not in ("ready", "handed_off"):
             raise bad_input("state")
-        if role == "logist" or actor.has_perm("commerce.dispatch_picking"):
+        if role in ("logist", "director") or actor.has_perm("commerce.dispatch_picking"):
             rows = Picking.objects.all()
         else:
             rows = fulfillment.visible_picking(actor)
@@ -96,7 +96,7 @@ def shipping(request):
                     receipt.quantities = [(sku, count, receipt.received_lines.get(sku))
                                           for sku, count in receipt.packed_lines.items()]
         notices = operations.notifications(actor).filter(already_read=False) if role == "logist" else None
-        return {**page, "state": state, "channel": channel, "plan": plan,
+        return {**page, "state": state, "channel": channel, "plan": plan, "read_only": role == "director",
                 "notice_count": notices.count() if notices is not None else 0,
                 "notices": list(notices[:5]) if notices is not None else []}
 
