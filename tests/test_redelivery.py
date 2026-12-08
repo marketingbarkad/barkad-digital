@@ -155,6 +155,35 @@ class RedeliveryTests(TestCase):
         self.client.force_login(self.users["manager"])
         self.assertNotContains(self.client.get(url), "Холодовая цепь", status_code=404)
 
+    def test_workspaces_link_to_read_only_cold_chain_with_role_scope(self):
+        history = f"/office/orders/{self.order.pk}/cold-chain/"
+        card = reverse("sales_order", args=[self.order.pk])
+        without_return = Order.objects.create(user=self.buyer, address="Другой адрес", total_minor=600,
+                                               idempotency_key="no-return", request_hash="hash")
+        Delivery.objects.create(order=without_return, assignee=self.users["courier"])
+        other_history = f"/office/orders/{without_return.pk}/cold-chain/"
+        workspaces = {"logist": reverse("delivery_control"), "quality": reverse("return_office")}
+        for role, workspace in workspaces.items():
+            with self.subTest(role=role):
+                self.client.force_login(self.users[role])
+                self.assertContains(self.client.get(workspace), f'href="{history}"')
+                page = self.client.get(history)
+                self.assertContains(page, "Холодовая цепь")
+                self.assertContains(page, "Температура -15,25 °C")
+                self.assertContains(page, f'href="{workspace}"')
+                self.assertNotContains(page, self.order.contact)
+                self.assertNotContains(page, '<dt>Оплата</dt>')
+                self.assertEqual(self.client.get(card).status_code, 403)
+                self.assertEqual(self.client.post(history, {"temperature_c": "0"}).status_code, 405)
+        self.assertEqual(self.client.get(other_history).status_code, 404)
+        self.client.force_login(self.users["logist"])
+        self.assertContains(self.client.get(other_history), "Замеров пока нет.")
+        Delivery.objects.filter(order=without_return).update(status="cancelled")
+        self.assertEqual(self.client.get(other_history).status_code, 404)
+        for user in (self.buyer, self.users["courier"], self.users["warehouse"]):
+            self.client.force_login(user)
+            self.assertNotContains(self.client.get(history), "-15,25 °C", status_code=403)
+
     def test_short_return_cannot_be_reused_for_the_full_order(self):
         rejected = self.receive(1)
         self.assertEqual(rejected.status_code, 409, rejected.content)
