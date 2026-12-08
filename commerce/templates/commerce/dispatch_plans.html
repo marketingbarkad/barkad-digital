@@ -20,7 +20,12 @@
       <a href="{% url 'shipping_office' %}?plan={{ selected.id }}&amp;state=handed_off">Переданные отгрузки</a>
     </p>
     <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>
-    <ol>{% for row in selected.stops %}<li>{{ row.address }} · {{ row.status }} · {{ row.order_id }}</li>{% endfor %}</ol>
+    <ol>
+      {% for row in selected.stops %}<li>
+        {{ row.address }} · {{ row.status }} ·
+        <a href="{% url 'delivery_control' %}?plan_id={{ selected.id }}&amp;delivery_id={{ row.id }}">Заказ {{ row.order_id }}</a>
+      </li>{% empty %}<li>В маршруте нет остановок.</li>{% endfor %}
+    </ol>
     {% if selected.report %}
     <h3>Отчёт по рейсу</h3>
     <p>{% if selected.closed_at %}Рейс закрыт{% else %}Рейс открыт{% endif %}</p>

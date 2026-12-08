@@ -1,5 +1,6 @@
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
+from uuid import UUID
 
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
@@ -39,6 +40,12 @@ def delivery_rows(user, params):
         if channel not in ("b2c", "b2b"):
             raise bad_input("channel")
         rows = rows.filter(order__site_id__isnull=channel == "b2c")
+    if delivery_id := params.get("delivery_id", "").strip():
+        try:
+            delivery_id = UUID(delivery_id)
+        except ValueError:
+            raise bad_input("delivery_id") from None
+        rows = rows.filter(pk=delivery_id)
     if plan_id := params.get("plan_id"):
         rows = rows.filter(plan_id=identity(plan_id))
     if assignee:

@@ -7,10 +7,11 @@
     {% if statuses %}<div class="office-shortcuts"><a href="{% url 'delivery_summary' %}">Сводка доставки</a>{% if can_dispatch %}<a href="{% url 'delivery_plan_office' %}">Планирование маршрутов</a>{% endif %}</div>{% endif %}
   </header>
   {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'delivery_control' %}">Вернуться к доставкам</a></p>{% else %}
-  {% if plan %}<p>Маршрут <strong>{{ plan.name }}</strong> · {{ plan.day|date:"d.m.Y" }}</p>{% endif %}
+  {% if plan %}<p>Маршрут <a href="{% url 'delivery_plan_office' %}?plan={{ plan.pk }}">{{ plan.name }}</a> · {{ plan.day|date:"d.m.Y" }}</p>{% endif %}
   {% include "commerce/operations_metrics.html" %}
   <form method="get" class="filters" aria-label="Фильтры доставок">
     {% if plan_id %}<input type="hidden" name="plan_id" value="{{ plan_id }}">{% endif %}
+    <label>ID попытки доставки <input type="search" name="delivery_id" maxlength="36" value="{{ request.GET.delivery_id }}"></label>
     <label>Дата доставки <input type="date" name="day" value="{{ request.GET.day }}"></label>
     <label><input type="checkbox" name="current" value="1"{% if request.GET.current == '1' %} checked{% endif %}> Только текущие попытки</label>
     <label>Канал <select name="channel">
