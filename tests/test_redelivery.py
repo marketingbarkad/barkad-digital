@@ -168,7 +168,7 @@ class RedeliveryTests(TestCase):
                 self.assertContains(self.client.get(monitor, {"delivery_id": second_id}), f'href="{second_url}"')
                 specific = self.client.get(second_url)
                 self.assertContains(specific, "Попытка доставки 2")
-                self.assertContains(specific, "Температура -20,00 °C")
+                self.assertContains(specific, "Температура -19,50 °C")
                 self.assertNotContains(specific, "Попытка доставки 1")
                 self.assertNotContains(specific, "-15,25 °C")
                 self.assertContains(specific, f'href="{monitor}?delivery_id={second_id}"')

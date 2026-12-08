@@ -22,7 +22,7 @@ from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import order_action, require_role
-from .models import Claim, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
+from .models import Claim, Delivery, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
 from .sales import office_orders
 
 
@@ -232,21 +232,34 @@ def delivery_control(request):
 def order_cold_chain(request, order_id):
     user = request.user
     template = "commerce/order_cold_chain.html"
+    attempt = None
     try:
-        require_role(user, "logist", "quality")
-        if staff_role(user) == "logist":
-            visible = delivery_monitor.delivery_rows(user, {}).filter(order_id=order_id)
-            back_url = reverse("delivery_control")
-            back_label = "К реестру доставок"
+        require_role(user, "logist", "quality", "director")
+        quality = staff_role(user) == "quality"
+        if quality:
+            visible = Delivery.objects.filter(warehouse_return__in=operations.return_tasks(user))
+            back_url, back_label = reverse("return_office"), "К возвратам на склад"
         else:
-            visible = operations.return_tasks(user).filter(delivery__order_id=order_id)
-            back_url = reverse("return_office")
-            back_label = "К возвратам на склад"
-        if not visible.exists():
+            visible = delivery_monitor.delivery_rows(user, {})
+            back_url, back_label = reverse("delivery_control"), "К реестру доставок"
+        visible = visible.filter(order_id=order_id)
+        if delivery_id := request.GET.get("delivery_id"):
+            delivery = visible.filter(pk=identity(delivery_id)).only("attempt", "plan_id").first()
+            if delivery is None:
+                raise missing()
+            attempt = delivery.attempt
+            filters = {"return_q": delivery.pk} if quality else {"delivery_id": delivery.pk}
+            if not quality and delivery.plan_id:
+                filters["plan_id"] = delivery.plan_id
+            back_url += "?" + urlencode(filters)
+        elif not visible.exists():
             raise missing()
     except Problem as problem:
         return render(request, template, {"error": str(problem)}, status=problem.status)
-    return render(request, template, {"cold_chain": cold_chain.history(order_id), "order_id": order_id,
+    groups = cold_chain.history(order_id)
+    if attempt is not None:
+        groups = [group for group in groups if group["attempt"] == attempt]
+    return render(request, template, {"cold_chain": groups, "order_id": order_id, "attempt": attempt,
                                       "back_url": back_url, "back_label": back_label})
 
 

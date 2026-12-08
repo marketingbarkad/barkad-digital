@@ -11,6 +11,7 @@
   {% if cold_chain %}
   {% include "commerce/cold_chain_history.html" with section_title="Замеры по попыткам" %}
   {% else %}
+  {% if attempt %}<h2>Попытка доставки {{ attempt }}</h2>{% endif %}
   <p>Замеров пока нет.</p>
   {% endif %}
   {% endif %}

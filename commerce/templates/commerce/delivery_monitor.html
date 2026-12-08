@@ -39,7 +39,7 @@
     <thead><tr><th scope="col">Заказ</th><th scope="col">Исполнитель</th><th scope="col">Статус</th><th scope="col">Интервал заказа</th><th scope="col">В работе</th><th scope="col">Завершено</th><th scope="col">Срок</th></tr></thead>
     <tbody>{% for row in items %}<tr>
       <th scope="row"><span class="operations-id">{{ row.order_id }}</span><small>{{ row.channel|upper }} · Попытка {{ row.attempt }}</small>
-        {% if can_dispatch %}<a href="{% url 'order_cold_chain' row.order_id %}" aria-label="Холодовая цепь заказа {{ row.order_id }}">Холодовая цепь</a>{% endif %}
+        <a href="{% url 'order_cold_chain' row.order_id %}?delivery_id={{ row.id }}" aria-label="Холодовая цепь заказа {{ row.order_id }}, попытка {{ row.attempt }}">Холодовая цепь</a>
       </th>
       <td>{{ row.assignee }}{% if row.plan %}<small>{{ row.plan }}</small>{% endif %}</td>
       <td><span class="operations-status" data-state="{{ row.delivery_status }}">{{ row.status_label }}</span></td>

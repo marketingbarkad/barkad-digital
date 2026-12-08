@@ -64,7 +64,7 @@
     <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision_label }}{% endif %}</p>
     <p>ID поставки <code>{{ row.delivery_id }}</code></p>
     {% if role == 'quality' %}
-    <p><a href="{% url 'order_cold_chain' row.delivery.order_id %}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}">Холодовая цепь</a></p>
+    <p><a href="{% url 'order_cold_chain' row.delivery.order_id %}?delivery_id={{ row.delivery_id }}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}, попытка {{ row.delivery.attempt }}">Холодовая цепь</a></p>
     {% elif role == 'director' %}
     <p><a href="{% url 'sales_order' row.delivery.order_id %}#order-cold-chain" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}">Холодовая цепь</a></p>
     {% endif %}
