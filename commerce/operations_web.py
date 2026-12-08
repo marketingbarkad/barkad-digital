@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import claim_photos, claims, cold_chain, exchange, operations
+from . import claim_photos, claims, cold_chain, exchange, operations, reporting
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
 from .models import Audit, Claim, ClaimAssignment, ClaimCause, ClaimLot, ClaimRepeatLink
@@ -162,8 +162,8 @@ def order_search(query, relation):
     return matches | Q(**{f"{relation}_id": order_id})
 
 
-def support_claims(user, filters, today):
-    rows = Claim.objects.filter(line__order__in=office_orders(user)).order_by("-created_at", "pk")
+def support_claims(user, rows, filters, today):
+    rows = rows.order_by("-created_at", "pk")
     if state := filters.get("claim_status"):
         rows = rows.filter(status=state)
     if query := filters.get("claim_q"):
@@ -244,6 +244,15 @@ def support(request):
         value = request.GET.get(key)
         if value in options:
             claim_filters[key] = value
+    selection = {name: request.GET[f"report_{name}"] for name in reporting.CLAIM_REPORT_SELECTION_FIELDS
+                 if f"report_{name}" in request.GET}
+    claim_rows = Claim.objects.filter(line__order__in=office_orders(request.user))
+    if selection:
+        try:
+            claim_rows = reporting.filter_claim_report_selection(claim_rows, selection)
+        except Problem as problem:
+            return render(request, "commerce/support.html", {"error": str(problem)}, status=problem.status)
+        claim_filters |= {f"report_{name}": value for name, value in selection.items()}
     cancel_filters = list_filters(request.GET, "cancel", CANCELLATION_STATUSES)
     claim_query, claim_status = claim_filters.get("claim_q", ""), claim_filters.get("claim_status", "")
     cancel_query, cancel_status = cancel_filters.get("cancel_q", ""), cancel_filters.get("cancel_status", "")
@@ -297,7 +306,7 @@ def support(request):
             error, status = str(problem), problem.status
 
     today = timezone.localdate(timezone=timezone.get_default_timezone())
-    claims_page = Paginator(support_claims(request.user, claim_filters, today), 60).get_page(
+    claims_page = Paginator(support_claims(request.user, claim_rows, claim_filters, today), 60).get_page(
         page_params.get("claims_page"),
     )
     cancellations_page = Paginator(cancellation_queue(request.user, cancel_query, cancel_status), 60).get_page(
@@ -349,6 +358,10 @@ def support(request):
         "prev_claim_query": prev_claim, "next_claim_query": next_claim,
         "prev_cancel_query": prev_cancel, "next_cancel_query": next_cancel,
         "claim_context": claim_context, "cancel_context": cancel_context,
+        "report_filters": {key: value for key, value in claim_filters.items() if key.startswith("report_")},
+        "report_group_label": reporting.CLAIM_REPORT_GROUPS.get(selection.get("group")),
+        "report_url": reverse("claim_report_office", query={key: value for key, value in selection.items()
+                                                           if key not in {"key", "sku"}}),
         "claim_context_query": urlencode(claim_context), "cancel_context_query": urlencode(cancel_context),
     }, status=status)
 

@@ -41,7 +41,7 @@
             {% elif row.site %}{{ row.company }} · {{ row.label }}
             {% else %}Розничные заказы{% endif %}
           </th>
-          <td>{{ row.total }}</td><td>{{ row.active }}</td><td>{{ row.accepted }}</td><td>{{ row.rejected }}</td><td>{{ row.repeats }}</td>
+          <td>{{ row.total }} <a href="{{ row.claims_url }}">Открыть претензии</a></td><td>{{ row.active }}</td><td>{{ row.accepted }}</td><td>{{ row.rejected }}</td><td>{{ row.repeats }}</td>
         </tr>
         {% endfor %}
       </tbody>

@@ -8,7 +8,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.db import InterfaceError, OperationalError
-from django.db.models import BigIntegerField, Case, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models import BigIntegerField, Case, CharField, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Coalesce, TruncDate
 from django.http import HttpResponse
@@ -429,6 +429,60 @@ CLAIM_REPORT_GROUPS = {
     "zone": "По зонам доставки", "lot": "По партиям",
 }
 CLAIM_REPORT_CAUSES = {"": "Все категории", "unclassified": "Без категории", **dict(ClaimCause.choices)}
+CLAIM_ZONE_PATH = "line__order__pricing__delivery_window__zone"
+CLAIM_GROUP_KEYS = {"product": "sku", "site": "site", "cause": "cause", "zone": "zone_id", "lot": "lot_code"}
+CLAIM_REPORT_SELECTION_FIELDS = ("start", "end", "channel", "cause", "group", "key", "sku")
+
+
+def filter_claim_report(rows, period, cause):
+    if cause not in CLAIM_REPORT_CAUSES:
+        raise bad_input("cause")
+    rows = period.filter_dates(rows)
+    if period.channel != "all":
+        rows = rows.filter(line__order__site__isnull=period.channel == "b2c")
+    if cause:
+        rows = rows.filter(cause="" if cause == "unclassified" else cause)
+    return rows
+
+
+def claim_report_selection(metadata, row):
+    group = metadata["group"]
+    values = metadata["period"] | {"cause": metadata["cause"], "group": group}
+    key = row[CLAIM_GROUP_KEYS[group]]
+    if key is not None:
+        values["key"] = key
+    if group == "lot":
+        values["sku"] = row["sku"]
+    return {f"report_{name}": value for name, value in values.items()}
+
+
+def filter_claim_report_selection(rows, selection):
+    group = selection.get("group")
+    if group not in CLAIM_REPORT_GROUPS:
+        raise bad_input("report_group")
+    period = Period.read(selection, default_today=False)
+    if period.start is None:
+        raise bad_input("report_start")
+    rows = filter_claim_report(rows, period, selection.get("cause", ""))
+    key = selection.get("key")
+    if group == "product":
+        return rows.filter(line__sku=text_field(selection, "key", 64))
+    if group == "cause":
+        if key not in CLAIM_REPORT_CAUSES or key == "unclassified":
+            raise bad_input("report_key")
+        return rows.filter(cause=key)
+    if group == "site":
+        if key is None:
+            return rows.filter(line__order__site__isnull=True)
+        try:
+            site_id = UUID(key)
+        except ValueError:
+            raise bad_input("report_key") from None
+        return rows.filter(line__order__site_id=site_id)
+    if group == "zone":
+        zone = Cast(KeyTextTransform("id", CLAIM_ZONE_PATH), output_field=CharField())
+        return rows.alias(report_zone=zone).filter(report_zone=key)
+    return rows.filter(line__sku=text_field(selection, "sku", 64), lot_links__code=key)
 
 
 def claim_report(user, params):
@@ -438,20 +492,13 @@ def claim_report(user, params):
     if group not in CLAIM_REPORT_GROUPS:
         raise bad_input("group")
     cause = params.get("cause", "")
-    if cause not in CLAIM_REPORT_CAUSES:
-        raise bad_input("cause")
-    rows = period.filter_dates(Claim.objects.filter(line__order__in=office_orders(user)))
-    if period.channel != "all":
-        rows = rows.filter(line__order__site__isnull=period.channel == "b2c")
-    if cause:
-        rows = rows.filter(cause="" if cause == "unclassified" else cause)
+    rows = filter_claim_report(Claim.objects.filter(line__order__in=office_orders(user)), period, cause)
     if group == "cause":
         rows = rows.values("cause")
         ordering = ("-total", "cause")
     elif group == "zone":
-        recorded_zone = "line__order__pricing__delivery_window__zone"
-        rows = rows.values(zone_id=KeyTextTransform("id", recorded_zone)).annotate(
-            recorded_name=Max(KeyTextTransform("name", recorded_zone)),
+        rows = rows.values(zone_id=KeyTextTransform("id", CLAIM_ZONE_PATH)).annotate(
+            recorded_name=Max(KeyTextTransform("name", CLAIM_ZONE_PATH)),
         )
         ordering = ("-total", F("zone_id").asc(nulls_last=True))
     elif group == "lot":

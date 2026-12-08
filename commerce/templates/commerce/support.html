@@ -28,7 +28,12 @@
   {% else %}
   <p>Только просмотр</p>
   {% endif %}
+  {% if report_filters %}
+  <p>Отбор из аналитики · {{ report_group_label }} · {{ report_filters.report_start }} — {{ report_filters.report_end }}
+    · <a href="{{ report_url }}">Вернуться в аналитику</a></p>
+  {% endif %}
   <form class="work-item" method="get" action="{% url 'support_office' %}#support-claims">
+    {% for name, value in report_filters.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     {% for name, value in cancel_context.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <label>Поиск по претензиям
       <input type="search" name="claim_q" value="{{ claim_query }}" maxlength="160"

@@ -882,6 +882,13 @@ class ExceptionFlowTests(TestCase):
         self.assertContains(page, "Юг Бишкека")
         self.assertContains(page, "Зона не указана")
         self.assertNotContains(page, "Private")
+        for row in page.context["items"]:
+            selection = self.client.get(row["claims_url"])
+            self.assertEqual(selection.context["claims"].paginator.count, row["total"])
+            self.assertNotContains(selection, "Private hidden")
+            if row["zone_id"] is None:
+                self.assertContains(selection, "Private legacy")
+        self.assertEqual(self.client.get(reverse("support_office"), {"report_group": "zone"}).status_code, 400)
         limited = self.client.get(reverse("claim_report_office"), params | {"limit": 1})
         self.assertContains(limited, 'group=zone&amp;channel=b2b&amp;cause=damage&amp;limit=1&amp;offset=1')
 

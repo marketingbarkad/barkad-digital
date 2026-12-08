@@ -466,6 +466,9 @@ def claim_report(request):
             names = {str(pk): zone.name for pk, zone in DeliveryZone.objects.in_bulk(zone_ids).items()}
             for row in page["items"]:
                 row["label"] = names.get(row["zone_id"]) or row["recorded_name"] or "Зона не указана"
+        for row in page["items"]:
+            row["claims_url"] = reverse("support_office", query=reporting.claim_report_selection(metadata, row),
+                                        fragment="support-claims")
         return metadata | page
 
     return register_page(request, "commerce/claim_report.html", load_rows)
