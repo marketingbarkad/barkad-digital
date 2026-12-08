@@ -15,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import (
-    bulk_crm, crm, delivery_monitor, delivery_overview, gopay, operations, order_corrections, redelivery, refunds, reporting, site_options,
+    bulk_crm, cold_chain, crm, delivery_monitor, delivery_overview, gopay, operations, order_corrections, redelivery, refunds, reporting, site_options,
     office_documents, order_tracking, partner_finance, payment_register, receivables, retail_ui, stock_monitor,
 )
 from .access import staff_role
@@ -314,6 +314,7 @@ def sales_order(request, order_id):
     }
     return render(request, "commerce/sales_order.html", {
         **order_return_results(request.user, order_id),
+        "cold_chain": cold_chain.history(order_id),
         "record": record,
         "source_channel": dict(Order.SourceChannel.choices).get(record["source_channel"], Order.SourceChannel.UNKNOWN.label),
         "order_status": retail_ui.ORDER_STATES.get(record["status"], "Статус уточняется"),

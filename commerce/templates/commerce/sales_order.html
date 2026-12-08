@@ -30,6 +30,25 @@
     {% if record.comment %}<p>{{ record.comment }}</p>{% endif %}
     <ul>{% for item in record.lines %}<li>{{ item.name }} × {{ item.quantity }} {{ item.unit }}</li>{% endfor %}</ul>
   </section>
+  {% if cold_chain %}
+  <section class="work-item" aria-labelledby="order-cold-chain">
+    <h2 id="order-cold-chain">Холодовая цепь</h2>
+    {% for group in cold_chain %}
+    <h3>{% if group.attempt %}Попытка доставки {{ group.attempt }}{% else %}До назначения доставки{% endif %}</h3>
+    <ol class="operations-lines">
+      {% for event in group.events %}
+      <li><div>
+        <strong>{{ event.stage }}</strong>
+        <p><time datetime="{{ event.at|date:'c' }}">{{ event.at|date:"d.m.Y H:i:s" }}</time>{% if event.actor %} · {{ event.actor }}{% endif %}</p>
+        {% if event.temperature is not None %}<p>Температура {{ event.temperature|floatformat:"-2" }} °C</p>{% endif %}
+        {% if event.minutes is not None %}<p>Вне условий хранения {{ event.minutes }} мин</p>{% endif %}
+        {% if event.result %}<p>{{ event.result }}</p>{% endif %}
+      </div></li>
+      {% endfor %}
+    </ol>
+    {% endfor %}
+  </section>
+  {% endif %}
   {% if claim_results or warehouse_results or financial_results %}
   {% include "commerce/order_return_results.html" %}
   {% endif %}
