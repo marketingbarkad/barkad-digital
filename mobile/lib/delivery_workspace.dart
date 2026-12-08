@@ -551,6 +551,9 @@ class _DeliveryCard extends StatelessWidget {
                 Text(
                     "Температура при получении ${temperature.replaceAll('.', ',')} °C"),
             ],
+            if (item['completion_temperature_c'] case final String temperature)
+              Text(
+                  "Температура при завершении доставки ${temperature.replaceAll('.', ',')} °C"),
             if (item['ready_for_handoff'] == false)
               const Text('Склад ещё не подтвердил готовность'),
             if ((item['actions'] as List).isNotEmpty)
@@ -584,6 +587,31 @@ String pickupTime(String value) {
   return '${twoDigits(date.day)}.${twoDigits(date.month)} ${clock(date)}';
 }
 
+final _temperatureFormat = RegExp(r'^[+-]?[0-9]{1,3}(?:[.,][0-9]{1,2})?$');
+
+bool _validTemperature(String value) =>
+    value.isEmpty || _temperatureFormat.hasMatch(value);
+
+class _TemperatureField extends StatelessWidget {
+  const _TemperatureField(
+      {super.key, required this.valid, required this.onChanged});
+
+  final bool valid;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        decoration: InputDecoration(
+          labelText: 'Фактическая температура, °C (необязательно)',
+          errorText:
+              valid ? null : 'Укажите температуру с точностью до двух знаков',
+        ),
+        keyboardType:
+            const TextInputType.numberWithOptions(signed: true, decimal: true),
+        onChanged: (value) => onChanged(value.trim()),
+      );
+}
+
 class _WarehouseReceipt extends StatefulWidget {
   final List<Json> lines;
 
@@ -594,8 +622,6 @@ class _WarehouseReceipt extends StatefulWidget {
 }
 
 class _WarehouseReceiptState extends State<_WarehouseReceipt> {
-  static final temperatureFormat =
-      RegExp(r'^[+-]?[0-9]{1,3}(?:[.,][0-9]{1,2})?$');
   int places = -1;
   String temperature = '';
   String reason = '';
@@ -609,8 +635,7 @@ class _WarehouseReceiptState extends State<_WarehouseReceipt> {
     final mismatch = widget.lines.any(
       (row) => quantities[row['sku']] != row['quantity'],
     );
-    final validTemperature =
-        temperature.isEmpty || temperatureFormat.hasMatch(temperature);
+    final validTemperature = _validTemperature(temperature);
     final valid = validTemperature &&
         quantities.values.every((quantity) => quantity >= 0) &&
         places >= (mismatch ? 0 : 1) &&
@@ -643,19 +668,10 @@ class _WarehouseReceiptState extends State<_WarehouseReceipt> {
                 quantities[row['sku'] as String] = int.tryParse(value) ?? -1;
               }),
             ),
-          TextField(
+          _TemperatureField(
             key: const ValueKey('handoff-temperature'),
-            decoration: InputDecoration(
-              labelText: 'Фактическая температура, °C (необязательно)',
-              errorText: validTemperature
-                  ? null
-                  : 'Укажите температуру с точностью до двух знаков',
-            ),
-            keyboardType: const TextInputType.numberWithOptions(
-              signed: true,
-              decimal: true,
-            ),
-            onChanged: (value) => setState(() => temperature = value.trim()),
+            valid: validTemperature,
+            onChanged: (value) => setState(() => temperature = value),
           ),
           if (mismatch)
             TextFormField(
@@ -712,6 +728,7 @@ class DeliveryConfirmation extends StatefulWidget {
 class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
   String reason = '';
   String recipient = '';
+  String temperature = '';
   final returnReasons = <String, String>{};
   late final quantities = {
     for (final row in widget.lines)
@@ -734,7 +751,9 @@ class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
             returned
                 .every((row) => returnReasons[row['sku']]?.isNotEmpty == true)
         : reason.isNotEmpty;
+    final validTemperature = _validTemperature(temperature);
     final valid = evidenceReady &&
+        validTemperature &&
         (widget.lines.isEmpty ||
             (quantities.values.any((quantity) => quantity > 0) &&
                 widget.lines.every((row) =>
@@ -763,6 +782,11 @@ class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
                 quantities[row['sku'] as String] = int.tryParse(value) ?? -1;
               }),
             ),
+          _TemperatureField(
+            key: const ValueKey('completion-temperature'),
+            valid: validTemperature,
+            onChanged: (value) => setState(() => temperature = value),
+          ),
           if (widget.plannedAcceptance) ...[
             TextField(
               key: const ValueKey('acceptance-recipient'),
@@ -799,6 +823,7 @@ class _DeliveryConfirmationState extends State<DeliveryConfirmation> {
             onPressed: !valid
                 ? null
                 : () => Navigator.pop(context, {
+                      if (temperature.isNotEmpty) 'temperature_c': temperature,
                       'reason': widget.plannedAcceptance
                           ? 'Частичная приёмка'
                           : reason,

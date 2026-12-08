@@ -432,6 +432,8 @@ def delivery_view(delivery):
                     **({"collector_temperature_c": format(receipt.collector_temperature_c, ".2f")}
                        if receipt.collector_temperature_c is not None else {})} if receipt else None,
         "actual_lines": delivery.actual_lines,
+        **({"completion_temperature_c": format(delivery.completion_temperature_c, ".2f")}
+           if delivery.completion_temperature_c is not None else {}),
         **({"acceptance": delivery.acceptance} if delivery.acceptance else {}),
         "plan_id": str(delivery.plan_id) if delivery.plan_id else None,
         "position": delivery.position,
@@ -538,6 +540,8 @@ def delivery_action(user, delivery_id, data, key=None):
             raise conflict("Заказ недоступен для передачи.")
         result = receive_handoff(delivery, order, user, data)
     else:
+        if action in {"deliver", "fail", "partial"}:
+            delivery.completion_temperature_c = temperature_celsius(data.get("temperature_c"))
         result = advance_delivery(delivery, order, user, action, reason)
     if key is not None:
         snapshot = {field: value for field, value in result.items() if field not in {"address", "contact"}}
@@ -550,7 +554,7 @@ def advance_delivery(delivery, order, user, action, reason):
     previous = delivery.status
     delivery.status = DELIVERY_STATES[action]
     delivery.version += 1
-    delivery.save(update_fields=("status", "version", "actual_lines", "acceptance"))
+    delivery.save(update_fields=("status", "version", "actual_lines", "acceptance", "completion_temperature_c"))
     audit(order, user, "delivery_" + action, previous, delivery.status, reason, delivery=delivery)
     if action in {"fail", "partial"}:
         shipped = dict(order.lines.values_list("sku", "quantity"))

@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 
-from commerce.models import Audit, Company, Delivery, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
+from commerce.models import Audit, Company, Delivery, Membership, Order, OrderLine, Outbox, Picking, Product, Site, StaffProfile
 
 
 def receive_full_handoff(client, warehouse_user, delivery):
@@ -125,11 +125,18 @@ class ShippingTests(TestCase):
                 delivery.refresh_from_db()
                 self.assertEqual(delivery.status, status)
                 self.assertEqual(delivery.completion_temperature_c, Decimal(expected))
-                registry = self.login("logist").get("/api/v1/office/deliveries", {"channel": channel}).json()
+                logist = self.login("logist")
+                registry = logist.get("/api/v1/office/deliveries", {"channel": channel}).json()
                 self.assertEqual(registry["items"][0]["completion_temperature_c"], expected)
-                buyer = self.login("buyer").get(f"/api/v1/orders/{delivery.order_id}")
+                display = "0" if action == "deliver" else "-11,25"
+                self.assertContains(logist.get("/office/deliveries/", {"channel": channel}),
+                                    f"Температура при завершении доставки {display} °C")
+                if channel == "b2b":
+                    Membership.objects.create(user=self.buyer, site=self.site)
+                self.client.force_login(self.buyer)
+                buyer = self.client.get(f"/api/v1/orders/{delivery.order_id}")
                 self.assertEqual(buyer.status_code, 200)
-                self.assertNotIn("completion_temperature_c", buyer.json())
+                self.assertNotContains(buyer, "completion_temperature_c")
 
     def test_recipient_temperature_is_validated_and_kept_separate_from_warehouse(self):
         for channel, role in (("b2c", "courier"), ("b2b", "expediter")):

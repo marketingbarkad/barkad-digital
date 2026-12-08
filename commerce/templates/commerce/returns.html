@@ -76,6 +76,7 @@
       {% endfor %}</tbody>
     </table>
     {% endif %}
+    {% if row.delivery.completion_temperature_c is not None %}<p>Температура при завершении доставки {{ row.delivery.completion_temperature_c|floatformat:"-2" }} °C</p>{% endif %}
     {% if row.received_at %}
     <p>Принято {{ row.received_at|date:"d.m.Y H:i" }}</p>
     <ul>{% for sku, qty, condition in row.received %}<li>{{ sku }} × {{ qty }}{% if qty %} · {{ condition }}{% endif %}</li>{% endfor %}</ul>

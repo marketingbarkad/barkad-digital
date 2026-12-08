@@ -42,7 +42,7 @@
       <td><span class="operations-status" data-state="{{ row.delivery_status }}">{{ row.status_label }}</span></td>
       <td>{% if row.promised_start %}{{ row.promised_start|date:"d.m.Y H:i" }} – {{ row.promised_end|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
       <td>{% if row.collected_at %}Получено {{ row.collected_at|date:"d.m.Y H:i" }}{% endif %}{% if row.departed_at %}<br>Выезд {{ row.departed_at|date:"d.m.Y H:i" }}{% endif %}</td>
-      <td>{% if row.finished_at %}{{ row.finished_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td><td><span class="operations-status" data-state="{{ row.timing }}">{{ row.timing_label }}</span></td>
+      <td>{% if row.finished_at %}{{ row.finished_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}{% if row.completion_temperature_c is not None %}<small>Температура при завершении доставки {{ row.completion_temperature_c|floatformat:"-2" }} °C</small>{% endif %}</td><td><span class="operations-status" data-state="{{ row.timing }}">{{ row.timing_label }}</span></td>
     </tr>
     {% if can_dispatch and row.can_retry %}
     <tr><td colspan="7">

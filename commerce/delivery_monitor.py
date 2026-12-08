@@ -130,6 +130,8 @@ def view(row, now):
         "timing": result, "timing_label": TIMINGS[result], "promised_start": start, "promised_end": end,
         "collected_at": row.collected_at, "departed_at": row.departed_at,
         "finished_at": row.finished_at,
+        "completion_temperature_c": (format(row.completion_temperature_c, ".2f")
+                                     if row.completion_temperature_c is not None else None),
         "attempt": row.attempt, "current_attempt": row.is_current, "version": row.version,
         "can_retry": bool(returned and returned.status == "assessed" and returned.decision == REDISPATCH_DECISION
                           and may_release(returned)),
