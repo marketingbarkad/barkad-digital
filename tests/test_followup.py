@@ -802,6 +802,50 @@ class ExceptionFlowTests(TestCase):
         self.client.force_login(self.warehouse)
         self.assertEqual(self.client.get(path, date_filter).status_code, 403)
 
+    def test_claim_report_rows_open_exact_registry_selection(self):
+        partner = self.direct_order(partner=True)
+        retail = self.direct_order()
+        sku = self.product.sku
+        zone = DeliveryZone.objects.create(name="Учебная зона")
+        partner.pricing = {"delivery_window": {"zone": {"id": str(zone.pk), "name": zone.name}}}
+        partner.save(update_fields=["pricing"])
+        delivery = Delivery.objects.create(order=partner, assignee=self.expeditor, status="delivered")
+        handoff = DeliveryHandoff.objects.create(delivery=delivery, collector=self.expeditor, delivery_version=1,
+                                                 status="confirmed", packed_lines={}, received_lines={}, places=1,
+                                                 lots={sku: [{"code": "LOT A#1", "quantity": 2}]})
+        start = datetime(2026, 12, 6, 18, tzinfo=utc_timezone.utc)
+        all_claims = []
+        for order, cause, key, created_at in (
+            (partner, "temperature", "in-scope", start),
+            (partner, "temperature", "no-lot", start + timedelta(minutes=5)),
+            (partner, "temperature", "before", start - timedelta(seconds=1)),
+            (partner, "temperature", "after", start + timedelta(days=1)),
+            (partner, "damage", "wrong-cause", start),
+            (retail, "temperature", "wrong-channel", start),
+        ):
+            claim = Claim.objects.create(line=order.lines.get(), user=order.user, quantity=1, cause=cause,
+                                         reason=key, idempotency_key=key)
+            Claim.objects.filter(pk=claim.pk).update(created_at=created_at)
+            all_claims.append(claim)
+        all_claims[0].lot_links.create(handoff=handoff, code="LOT A#1")
+        self.client.force_login(self.manager)
+        params = {"start": "2026-12-07", "end": "2026-12-07", "channel": "b2b", "cause": "temperature"}
+        report_url = reverse("claim_report_office")
+        for group in ("product", "site", "cause", "zone", "lot"):
+            with self.subTest(group=group):
+                report = self.client.get(report_url, params | {"group": group})
+                self.assertContains(report, "Открыть претензии")
+                for row in report.context["items"]:
+                    selection = self.client.get(row["claims_url"])
+                    self.assertContains(selection, "Отбор из аналитики")
+                    expected = all_claims[:2]
+                    if group == "lot":
+                        expected = [all_claims[0] if row["lot_code"] else all_claims[1]]
+                    self.assertCountEqual(list(selection.context["claims"]), expected)
+                    self.assertEqual(len(expected), row["total"])
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.get(reverse("support_office"), {"report_group": "lot"}).status_code, 403)
+
     def test_claim_report_groups_by_recorded_delivery_zone_and_keeps_unknown_separate(self):
         north = DeliveryZone.objects.create(name="Север Бишкека")
         south = DeliveryZone.objects.create(name="Юг Бишкека", active=True)
