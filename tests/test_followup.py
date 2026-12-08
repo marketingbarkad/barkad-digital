@@ -947,6 +947,52 @@ class ExceptionFlowTests(TestCase):
             self.client.force_login(self.manager)
             self.assertContains(self.client.get(support, {"claim_q": claim.pk}), expected)
 
+    def test_director_can_review_claims_and_cancellations_without_editing(self):
+        users = get_user_model().objects
+        director = users.create_user("support-director")
+        StaffProfile.objects.create(user=director, role="director")
+        other_manager = users.create_user("other-company-manager")
+        StaffProfile.objects.create(user=other_manager, role="manager")
+        Company.objects.filter(pk=self.site.company_id).update(manager=other_manager)
+        partner_order = self.direct_order(partner=True)
+        delivery = Delivery.objects.create(order=partner_order, assignee=self.expeditor, status="delivered",
+                                           completion_temperature_c="-18")
+        Audit.objects.create(order=partner_order, delivery=delivery, actor=self.expeditor,
+                             action="delivery_deliver", current="delivered")
+        claim = Claim.objects.create(line=partner_order.lines.get(), user=self.partner, quantity=1,
+                                     reason="Претензия партнёра другого менеджера", idempotency_key="director-claim")
+        retail_order = self.direct_order()
+        Claim.objects.create(line=retail_order.lines.get(), user=self.customer, quantity=1,
+                             reason="Претензия B2C", idempotency_key="director-retail")
+        cancellation = Cancellation.objects.create(order=retail_order, user=self.customer, reason="Отмена B2C")
+        url = reverse("support_office")
+
+        self.client.force_login(director)
+        self.assertContains(self.client.get(reverse("office")), f'href="{url}"')
+        self.assertContains(self.client.get(reverse("claim_report_office")), f'href="{url}#support-claims"')
+        page = self.client.get(url)
+        for text in ("Только просмотр", claim.reason, "Температура -18 °C", "Претензия B2C", cancellation.reason):
+            self.assertContains(page, text)
+        self.assertNotContains(page, 'method="post"')
+        self.assertNotContains(page, reverse("claim_discussion", args=[claim.pk]))
+        for flow, item in (("claim", claim), ("claim_assignment", claim), ("claim_lots", claim),
+                           ("claim_link_original", claim), ("cancellation", cancellation)):
+            with self.subTest(flow=flow):
+                self.assertEqual(self.client.post(url, {"flow": flow, "id": item.pk, "version": item.version,
+                                                       "action": "reject", "reason": "test"}).status_code, 403)
+        claim.refresh_from_db()
+        cancellation.refresh_from_db()
+        self.assertEqual(claim.status, "open")
+        self.assertEqual(cancellation.status, "pending_review")
+        self.assertNotContains(self.client.get(url, {"claim_q": claim.pk}), "Претензия B2C")
+
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(url), claim.reason)
+        self.client.force_login(other_manager)
+        page = self.client.get(url)
+        self.assertContains(page, claim.reason)
+        self.assertContains(page, 'name="flow" value="claim"')
+
     def test_cookie_api_mutation_requires_csrf(self):
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.customer)
