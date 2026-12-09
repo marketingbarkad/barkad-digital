@@ -446,11 +446,12 @@ def customer_order(request, order_id, *, partner):
     except Problem as problem:
         error, status = retail_ui.error_text(language, str(problem)), problem.status
     lines = [] if details is None else [
-        line | {"claim_quantity": details["claim_eligible_lines"][line["sku"]]}
+        line | {"claim_quantity": min(details["claim_eligible_lines"][line["sku"]], claims.MAX_CLAIM_QUANTITY)}
         for line in details["lines"] if line["sku"] in details["claim_eligible_lines"]
     ]
     return render(request, "commerce/partner_order.html", {
         "details": details, "key": key, "cases": cases, "claim_lines": lines, "error": error, "cabinet_url": cabinet_url,
+        "claim_form_max": max((line["claim_quantity"] for line in lines), default=0),
         "payment": payment, "can_pay": can_pay, "payment_available": payment_available, "retail": not partner,
         "language": language, "retail_ui": not partner, "max_claim_photos": claim_photos.MAX_PHOTOS,
         "focused_claim": focused_claim,

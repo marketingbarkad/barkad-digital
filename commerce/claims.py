@@ -27,6 +27,9 @@ def visible_claims(user):
     return Claim.objects.filter(line__order__in=orders).select_related("line").order_by("-created_at", "pk")
 
 
+MAX_CLAIM_QUANTITY = 10000
+
+
 @transaction.atomic
 def create_claim(user, data, key):
     if staff_role(user):
@@ -34,7 +37,7 @@ def create_claim(user, data, key):
     operation_key(key)
     order_id = identity(data.get("order_id"))
     sku = text_field(data, "sku", 64)
-    quantity = natural(data, "quantity", maximum=10000)
+    quantity = natural(data, "quantity", maximum=MAX_CLAIM_QUANTITY)
     reason = text_field(data, "reason", 400)
     get_user_model().objects.select_for_update().get(pk=user.pk)
     order = visible_orders(user).select_for_update(of=("self",)).filter(pk=order_id).first()

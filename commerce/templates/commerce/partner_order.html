@@ -1,5 +1,5 @@
 {% extends "commerce/base.html" %}
-{% load retail_text %}
+{% load retail_text static l10n %}
 {% block title %}{% retail 'Карточка заказа' %} · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
@@ -82,12 +82,12 @@
   </form>
   {% endif %}
   {% if claim_lines %}
-  <form method="post" class="work-item">
+  <form method="post" class="work-item" data-claim-form>
     {% csrf_token %}<input type="hidden" name="flow" value="claim"><input type="hidden" name="key" value="{{ key }}">
     <label>{% retail 'Позиция из поставки' %} <select name="sku" required>
-      {% for line in claim_lines %}<option value="{{ line.sku }}">{{ line.name }} · {% retail 'Доступно для претензии:' %} {{ line.claim_quantity }}</option>{% endfor %}
+      {% for line in claim_lines %}<option value="{{ line.sku }}" data-claim-limit="{{ line.claim_quantity|unlocalize }}">{{ line.name }} · {% retail 'Доступно для претензии:' %} {{ line.claim_quantity }}</option>{% endfor %}
     </select></label>
-    <label>{% retail 'Количество' %} <input name="quantity" type="number" min="1" max="10000" required></label>
+    <label>{% retail 'Количество' %} <input name="quantity" type="number" min="1" max="{{ claim_form_max|unlocalize }}" required></label>
     <label>{% retail 'Причина' %} <input name="reason" maxlength="400" required></label>
     <button>{% retail 'Подать претензию' %}</button>
   </form>
@@ -150,4 +150,8 @@
   </div>
   {% endif %}
 </main>
+{% endblock %}
+
+{% block scripts %}
+{% if claim_lines %}<script type="module" src="{% static 'commerce/order-claim.js' %}"></script>{% endif %}
 {% endblock %}
