@@ -58,10 +58,15 @@ void main() {
         'Повреждена упаковка');
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    final temperature = find.byKey(const ValueKey('completion-temperature'));
+    await tester.ensureVisible(temperature);
+    await tester.enterText(temperature, '-18,75');
+    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(result, {
       'reason': 'Частичная приёмка',
+      'temperature_c': '-18,75',
       'actual_lines': [
         {'sku': 'M', 'quantity': 1},
         {'sku': 'P', 'quantity': 2}

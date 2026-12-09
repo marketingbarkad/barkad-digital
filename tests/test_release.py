@@ -354,9 +354,24 @@ class ReleaseTests(TestCase):
         self.client.force_login(self.warehouse)
         picking = f"/picking-tasks/{order_id}/actions"
         lines = [{"sku": self.product.sku, "quantity": 2}]
-        started = checked(self.post(picking, {"version": 1, "action": "start"}))
-        ready = checked(self.post(picking, {"version": started["version"], "action": "submit", "actual_lines": lines,
-                                            "packaging": {"packaging_intact": True, "label_readable": True}}))
+        lots = [{"code": "PILOT-LOT-A", "quantity": 1}, {"code": "PILOT-LOT-B", "quantity": 1}]
+        assigned = checked(self.post(f"/picking-tasks/{order_id}/assign", {
+            "version": 1, "assignee_id": self.warehouse.pk, "quality_required": True,
+        }))
+        started = checked(self.post(picking, {"version": assigned["version"], "action": "start"}))
+        packaging = {"packaging_intact": True, "label_readable": True}
+        submitted = checked(self.post(picking, {
+            "version": started["version"], "action": "submit", "actual_lines": [lines[0] | {"lots": lots}],
+            "packaging": packaging,
+        }))
+        self.assertEqual(submitted["status"], "quality_pending")
+        quality = get_user_model().objects.create_user("pilot-quality")
+        StaffProfile.objects.create(user=quality, role="quality")
+        self.client.force_login(quality)
+        ready = checked(self.post(f"/picking-tasks/{order_id}/quality", {
+            "version": submitted["version"], "decision": "accept", "reason": "Pilot inspection",
+            "inspection": packaging | {"items_match": True, "quantity_verified": True}, "temperature_c": "-20.25",
+        }))
         self.assertEqual(ready["status"], "ready")
         self.client.force_login(self.logist)
         plan = checked(self.post("/delivery-plans", {
@@ -371,11 +386,20 @@ class ReleaseTests(TestCase):
         point_path = f"/delivery-plans/{plan['id']}/sites/{self.site.pk}"
         stop = checked(self.client.get(API + point_path))["stops"][0]
         checked(self.post(delivery_path + "/review", {"fingerprint": stop["review"]["fingerprint"]}))
-        partial = checked(self.post(delivery_path + "/actions", {
+        mobile = Client()
+        bearer = {"HTTP_AUTHORIZATION": "Bearer " + new_session(self.expediter)["token"]}
+        partial_request = {
             "version": departed["version"], "action": "partial", "reason": "Частичная приёмка",
-            "actual_lines": [{"sku": self.product.sku, "quantity": 1}],
+            "actual_lines": [{"sku": self.product.sku, "quantity": 1}], "temperature_c": "-18,75",
             "acceptance": {"recipient": "Айгуль Т.", "line_reasons": {self.product.sku: "Повреждена упаковка"}},
-        }, HTTP_IDEMPOTENCY_KEY="pilot-partial"))
+        }
+        partial_url = API + delivery_path + "/actions"
+        partial_headers = bearer | {"HTTP_IDEMPOTENCY_KEY": "pilot-partial"}
+        partial = checked(mobile.post(partial_url, partial_request, content_type="application/json", **partial_headers))
+        replay = checked(mobile.post(partial_url, partial_request, content_type="application/json", **partial_headers))
+        self.assertEqual(replay, partial)
+        self.assertEqual(Audit.objects.filter(delivery=delivery, action="delivery_partial").count(), 1)
+        self.assertEqual(delivery.handoffs.get(status="confirmed").lots, {self.product.sku: lots})
         self.assertEqual(partial["status"], "partial")
         self.assertEqual(partial["acceptance"]["recipient"], "Айгуль Т.")
         self.assertEqual(partial["acceptance"]["lines"], [
@@ -390,21 +414,37 @@ class ReleaseTests(TestCase):
         self.assertContains(receipt_form, "Повреждена упаковка")
         self.assertRedirects(self.client.post(return_office, {
             "id": returned.pk, "version": returned.version, "quantity": 1, "condition": "damaged",
-            "transport_notes": "Внутренняя отметка склада",
+            "transport_notes": "Внутренняя отметка склада", "temperature_c": "-17.50",
         }), return_office)
         returned.refresh_from_db()
         self.assertEqual((returned.status, returned.actual_lines), ("received", {self.product.sku: 1}))
+
+        self.client.force_login(quality)
+        assessed = checked(self.post(f"/warehouse-returns/{returned.pk}/quality", {
+            "version": returned.version, "decision": "accounting_review", "reason": "Pilot return inspection",
+            "temperature_c": "-17.25",
+        }))
+        self.assertEqual(assessed["actual_lines"], {self.product.sku: 1})
 
         director = get_user_model().objects.create_user("pilot-b2b-director")
         StaffProfile.objects.create(user=director, role="director")
         self.client.force_login(director)
         director_card = self.client.get(registry_card)
-        self.assertContains(director_card, "Принят на склад")
+        self.assertContains(director_card, "Передать на учётную проверку")
         self.assertContains(director_card, f"{self.product.sku} · ожидается 1 · принято 1")
         dashboard = self.client.get(reverse("office"), {"channel": "b2b"})
         partial_metric = next(row for row in dashboard.context["delivery_today"]["cards"] if row["code"] == "partial")
         self.assertEqual(partial_metric["count"], 1)
         self.assertContains(self.client.get(reverse("delivery_control") + "?" + partial_metric["query"]), order_id)
+
+        route = self.client.get(reverse("delivery_plan_office"), {"plan": delivery.plan_id})
+        stop_path = f'{reverse("delivery_control")}?plan_id={delivery.plan_id}&delivery_id={delivery.pk}'
+        self.assertContains(route, stop_path.replace("&", "&amp;"))
+        cold_path = reverse("order_cold_chain", args=(order_id,)) + f"?delivery_id={delivery.pk}"
+        self.assertContains(self.client.get(stop_path), cold_path)
+        history = self.client.get(cold_path)
+        for temperature in ("-20,25", "-18,75", "-17,50", "-17,25"):
+            self.assertContains(history, temperature)
 
         self.client.force_login(self.partner)
         visible_order = checked(self.client.get(API + order_path))
@@ -429,6 +469,12 @@ class ReleaseTests(TestCase):
         for private in ("Айгуль Т.", "Повреждена упаковка", "Внутренняя отметка склада"):
             self.assertNotContains(page, private)
             self.assertNotIn(private, str(visible_order))
+        self.assertEqual(visible_order["claim_eligible_lines"], {self.product.sku: 1})
+        claim = {"order_id": order_id, "sku": self.product.sku, "reason": "Accepted item was damaged"}
+        oversized = self.post("/claims", claim | {"quantity": 2}, HTTP_IDEMPOTENCY_KEY="pilot-over-limit")
+        self.assertEqual(oversized.json()["code"], "claim_quantity")
+        registered = checked(self.post("/claims", claim | {"quantity": 1}, HTTP_IDEMPOTENCY_KEY="pilot-claim"), 201)
+        self.assertEqual(registered["claim_eligible_lines"], {})
         finance_url = f"{API}/partner/sites/{self.site.pk}/finance"
         download = finance_url + f"/documents/{document['id']}/file"
         self.assertEqual(self.client.get(download).status_code, 404)
