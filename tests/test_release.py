@@ -470,6 +470,8 @@ class ReleaseTests(TestCase):
             self.assertNotContains(page, private)
             self.assertNotIn(private, str(visible_order))
         self.assertEqual(visible_order["claim_eligible_lines"], {self.product.sku: 1})
+        self.assertContains(page, f'value="{self.product.sku}" data-claim-limit="1"')
+        self.assertContains(page, 'name="quantity" type="number" min="1" max="1"')
         claim = {"order_id": order_id, "sku": self.product.sku, "reason": "Accepted item was damaged"}
         oversized = self.post("/claims", claim | {"quantity": 2}, HTTP_IDEMPOTENCY_KEY="pilot-over-limit")
         self.assertEqual(oversized.json()["code"], "claim_quantity")
