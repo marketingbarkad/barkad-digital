@@ -220,7 +220,7 @@ class ExpediterRouteTests(TestCase):
 
     def test_finance_register_shows_only_returns_referred_by_quality(self):
         first = WarehouseReturn.objects.create(delivery_id=self.stop, status="received", version=2,
-                                               expected_lines={"M": 1}, actual_lines={"M": 1})
+                                               expected_lines={"M": 2}, actual_lines={"M": 1})
         WarehouseReturn.objects.create(delivery=Delivery.objects.get(order=self.second), status="assessed",
                                        decision="quarantine", expected_lines={"M": 1})
         other = WarehouseReturn.objects.create(delivery=Delivery.objects.get(order=self.third), status="assessed",
@@ -240,6 +240,8 @@ class ExpediterRouteTests(TestCase):
         self.assertContains(page, "Возвраты на учётной проверке")
         self.assertContains(page, str(self.first.pk))
         self.assertContains(page, str(self.third.pk))
+        self.assertContains(page, "M · ожидалось 2 · принято на склад 2")
+        self.assertNotContains(page, "осталось к сдаче 0")
         self.assertNotContains(page, str(self.second.pk))
         self.assertContains(page, "Сверить количество по заказу")
         self.assertContains(page, "Южная точка")
@@ -247,6 +249,8 @@ class ExpediterRouteTests(TestCase):
         self.assertNotContains(page, "Принять на склад")
         filtered = self.client.get(path, {"q": str(self.stop)})
         self.assertContains(filtered, str(self.first.pk))
+        self.assertContains(filtered, "M · ожидалось 2 · принято на склад 1 · осталось к сдаче 1")
+        self.assertContains(filtered, "Решение зафиксировал: quality")
         self.assertNotContains(filtered, str(self.third.pk))
         self.assertContains(self.client.get(path, {"q": "invalid"}), "По заданным условиям возвратов нет")
         limited = self.client.get(path, {"limit": 1})
