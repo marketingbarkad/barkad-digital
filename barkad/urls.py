@@ -63,6 +63,7 @@ urlpatterns = [
          registry_web.finance_discrepancy_review, name="finance_discrepancy_review"),
     path("office/finance/verification/<uuid:payment_id>/", registry_web.finance_payment_history, name="finance_payment_history"),
     path("office/finance/refunds/", registry_web.refund_cases, name="refund_cases"),
+    path("office/finance/warehouse-returns/", registry_web.finance_warehouse_returns, name="finance_warehouse_returns"),
     path("office/clients/bulk-transfer/", registry_web.bulk_transfer, name="bulk_transfer_office"),
     path("staff/activate/", staff_web.activation, name="staff_activation"),
     path("business/", business_web.apply, name="partner_apply"),

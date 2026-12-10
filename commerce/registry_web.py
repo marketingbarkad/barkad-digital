@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -22,7 +22,8 @@ from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import order_action, require_role
-from .models import Claim, Delivery, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
+from .models import Audit, Claim, Delivery, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
+from .operations_web import filter_returns
 from .sales import office_orders
 
 
@@ -109,6 +110,35 @@ def finance_document_file(request, document_id):
 def finance_receivables(request):
     return register_page(request, "commerce/receivables.html",
                          lambda: listing(request, receivables.sites(request.user, request.GET), receivables.row))
+
+
+def finance_return_row(row):
+    order = row.delivery.order
+    return {
+        "order_id": order.pk, "delivery_id": row.delivery_id, "attempt": row.delivery.attempt,
+        "company": order.site.company.name if order.site_id else "", "site": order.site.name if order.site_id else "",
+        "assessed_at": row.assessed_at, "reason": row.review_reason,
+        "lines": [(sku, row.expected_lines.get(sku, 0), row.actual_lines.get(sku, 0))
+                  for sku in sorted(row.expected_lines.keys() | row.actual_lines.keys())],
+    }
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
+def finance_warehouse_returns(request):
+    def load_rows():
+        office_documents.require_document_access(request.user)
+        query = request.GET.get("q", "").strip()[:160]
+        decision = Audit.objects.filter(delivery_id=OuterRef("delivery_id"), action="warehouse_quality",
+                                        current="accounting_review").order_by("-happened_at", "-pk")
+        rows = (WarehouseReturn.objects.filter(status="assessed", decision="accounting_review")
+                .select_related("delivery__order__site__company")
+                .annotate(review_reason=Subquery(decision.values("reason")[:1]))
+                .order_by("-assessed_at", "-pk"))
+        return listing(request, filter_returns(rows, query, ""), finance_return_row) | {"query": query}
+
+    return register_page(request, "commerce/finance_warehouse_returns.html", load_rows)
 
 
 @never_cache

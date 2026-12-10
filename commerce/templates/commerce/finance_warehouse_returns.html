@@ -1,0 +1,39 @@
+{% extends "commerce/base.html" %}
+{% block title %}Возвраты на учётной проверке · Barkad Digital{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1 id="finance-returns-title">Возвраты на учётной проверке</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+  {% else %}
+    <p>Складские возвраты, переданные ОТК. Учётные корректировки проводятся в 1С.</p>
+    <form method="get" class="filters">
+      <label>ID заказа или поставки <input type="search" name="q" maxlength="160" value="{{ query }}"></label>
+      <button type="submit">Найти</button>
+      {% if query %}<a href="{% url 'finance_warehouse_returns' %}">Сбросить поиск</a>{% endif %}
+    </form>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="finance-returns-title">
+      <table aria-labelledby="finance-returns-title">
+        <thead><tr>
+          <th scope="col">Заказ и поставка</th><th scope="col">Компания и точка</th>
+          <th scope="col">Позиции возврата</th><th scope="col">Решение ОТК</th>
+        </tr></thead>
+        <tbody>
+          {% for row in items %}<tr>
+            <th scope="row">{{ row.order_id }}<br>Поставка {{ row.delivery_id }}<br>Попытка {{ row.attempt }}</th>
+            <td>{{ row.company|default:"—" }}{% if row.site %}<br>{{ row.site }}{% endif %}</td>
+            <td><ul>{% for sku, expected, actual in row.lines %}
+              <li>{{ sku }} · ожидалось {{ expected }} · принято на склад {{ actual }}</li>
+            {% endfor %}</ul></td>
+            <td>{% if row.assessed_at %}<time datetime="{{ row.assessed_at|date:'c' }}">{{ row.assessed_at|date:"d.m.Y H:i" }}</time>{% endif %}
+              {% if row.reason %}<p>{{ row.reason }}</p>{% endif %}</td>
+          </tr>{% empty %}<tr><td colspan="4">{% if query %}По заданным условиям возвратов нет.{% else %}ОТК пока не передал возвраты на учётную проверку.{% endif %}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if prev_query %}<p><a href="?{{ prev_query }}">Предыдущая страница</a></p>{% endif %}
+    {% if next_query %}<p><a href="?{{ next_query }}">Следующая страница</a></p>{% endif %}
+  {% endif %}
+</main>
+{% endblock %}

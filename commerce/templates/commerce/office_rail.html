@@ -60,7 +60,10 @@
     <div class="office-nav-group">
       <p>Финансы и документы</p>
       {% if staff_role == 'director' or perms.commerce.view_accountsnapshot %}{% include 'commerce/office_link.html' with route='finance_receivables' label='Дебиторская задолженность' %}{% endif %}
-      {% if staff_role == 'director' or perms.commerce.view_accountingdocument %}{% include 'commerce/office_link.html' with route='finance_documents' child='finance_document' label='Финансовые документы' %}{% endif %}
+      {% if staff_role == 'director' or perms.commerce.view_accountingdocument %}
+        {% include 'commerce/office_link.html' with route='finance_documents' child='finance_document' label='Финансовые документы' %}
+        {% include 'commerce/office_link.html' with route='finance_warehouse_returns' label='Возвраты на учётной проверке' %}
+      {% endif %}
       {% if perms.commerce.view_gopaypayment %}{% include 'commerce/office_link.html' with route='finance_verification' child='finance_payment_history' label='Проверка платежей' %}{% endif %}
       {% if perms.commerce.add_refundcase or perms.commerce.review_refundcase or perms.commerce.view_refundcase or perms.commerce.execute_refundcase %}{% include 'commerce/office_link.html' with route='refund_cases' label='Возвраты платежей' %}{% endif %}
     </div>
