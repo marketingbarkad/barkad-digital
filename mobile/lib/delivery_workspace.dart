@@ -72,10 +72,47 @@ class _DeliveryListState extends State<DeliveryList> {
     }
   }
 
+  Future<void> openSite(Json stop) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => DeliverySiteScreen(
+        api: widget.api,
+        planId: stop['plan_id'] as String,
+        siteId: stop['site_id'] as String,
+        siteName: stop['site_name'] as String,
+      ),
+    ));
+    if (mounted) refresh();
+  }
+
+  Future<Json?> reviewedStop(Json item, String action) async {
+    final point = await widget.api
+        .get('/delivery-plans/${item['plan_id']}/sites/${item['site_id']}');
+    if (!mounted) return null;
+    for (final stop in (point['stops'] as List).cast<Json>()) {
+      if (stop['id'] != item['id']) continue;
+      if (!(stop['actions'] as List).contains(action)) break;
+      if ((stop['review'] as Json?)?['required'] != false) {
+        await openSite(stop);
+        return null;
+      }
+      return stop;
+    }
+    refresh();
+    throw const ApiFailure(409, 'Задание изменилось. Проверьте список заданий.');
+  }
+
   Future<void> perform(Json item, String action) async {
     if (busy || pending != null) return;
     setState(() => busy = true);
     try {
+      if (!widget.showCourierReport &&
+          item['plan_id'] != null &&
+          item['site_id'] != null &&
+          (action == 'deliver' || action == 'partial')) {
+        final current = await reviewedStop(item, action);
+        if (current == null || !mounted) return;
+        item = current;
+      }
       Json evidence = {};
       if (action == 'collect') {
         final result = await showDialog<Json>(
@@ -283,17 +320,7 @@ class _DeliveryListState extends State<DeliveryList> {
           subtitle: Text(
               'Остановки ${orders.map((row) => row['position']).join(', ')}'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () async {
-            await Navigator.of(context).push<void>(MaterialPageRoute(
-              builder: (_) => DeliverySiteScreen(
-                api: widget.api,
-                planId: stop['plan_id'] as String,
-                siteId: id,
-                siteName: stop['site_name'] as String,
-              ),
-            ));
-            if (mounted) refresh();
-          },
+          onTap: () => openSite(stop),
         ),
       ));
     }

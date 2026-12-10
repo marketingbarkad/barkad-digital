@@ -12,6 +12,10 @@ void main() {
   for (final label in ['Подтвердить передачу', 'Частичная приёмка']) {
     testWidgets('expediter reviews the assigned order before opening $label',
         (tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       var reviewed = false;
       final stop = <String, dynamic>{
         'id': 'stop-a',
@@ -71,7 +75,7 @@ void main() {
       await tester.tap(review);
       await tester.pumpAndSettle();
       expect(reviewed, isTrue);
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
