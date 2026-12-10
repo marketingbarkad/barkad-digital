@@ -9,6 +9,76 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, respond;
 
 void main() {
+  for (final label in ['Подтвердить передачу', 'Частичная приёмка']) {
+    testWidgets('expediter reviews the assigned order before opening $label',
+        (tester) async {
+      var reviewed = false;
+      final stop = <String, dynamic>{
+        'id': 'stop-a',
+        'order_id': 'order-a',
+        'site_id': 'south',
+        'site_name': 'Южная точка',
+        'plan_id': 'route-a',
+        'address': 'Бишкек, учебная улица',
+        'contact': '+996555010101',
+        'status': 'in_transit',
+        'version': 2,
+        'actions': ['deliver', 'partial'],
+        'lines': [
+          {'sku': 'M', 'name': 'Манты', 'quantity': 2, 'unit': 'уп'},
+        ],
+      };
+      final api = fakeApi((request) async {
+        switch (request.url.path) {
+          case '/api/v1/me/contexts':
+            return respond({'role': 'expediter', 'sites': []});
+          case '/api/v1/my/deliveries':
+            return respond({'items': [stop]});
+          case '/api/v1/delivery-plans/route-a/sites/south':
+            return respond({
+              'stops': [
+                {
+                  ...stop,
+                  'id': 'other-stop',
+                  'documents': [],
+                  'review': {'required': false, 'fingerprint': 'other'},
+                },
+                {
+                  ...stop,
+                  'documents': [],
+                  'review': {'required': !reviewed, 'fingerprint': 'current'},
+                },
+              ],
+            });
+          case '/api/v1/deliveries/stop-a/review':
+            expect(jsonDecode(request.body), {'fingerprint': 'current'});
+            reviewed = true;
+            return respond({'required': false, 'fingerprint': 'current'});
+          default:
+            fail('Unexpected request ${request.url}');
+        }
+      });
+      addTearDown(api.close);
+      await tester.pumpWidget(
+          BarkadApp(api: api, store: MemorySession('staff-session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Южная точка'), findsOneWidget);
+      final review = find.text('Подтвердить проверку');
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(reviewed, isTrue);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+  }
+
   testWidgets(
       'expediter closes a route and still sees unsurrendered goods and unpaid order',
       (tester) async {
