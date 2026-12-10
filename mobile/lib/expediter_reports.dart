@@ -114,12 +114,29 @@ class _ExpediterReportState extends State<_ExpediterReport> {
     try {
       final result =
           await widget.api.post('$routePath/close', {'version': version});
-      if (mounted) setState(() => report = Future.value(result));
+      if (mounted)
+        setState(() {
+          report = Future.value(result);
+        });
     } catch (error) {
       if (!mounted) return;
+      // The server may have committed the closure before the response was lost.
+      Json? latest;
+      try {
+        latest = await widget.api.get('$routePath/expediter-report');
+      } catch (_) {
+        // Keep the last loaded report and show the original closure error.
+      }
+      if (!mounted) return;
+      if (latest != null) {
+        final recovered = latest;
+        setState(() {
+          report = Future.value(recovered);
+        });
+        if (recovered['closed_at'] != null) return;
+      }
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(errorMessage(error))));
-      refresh();
     } finally {
       if (mounted) setState(() => closing = false);
     }
