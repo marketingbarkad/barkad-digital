@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:barkad_digital/api.dart';
@@ -37,7 +38,9 @@ void main() {
           case '/api/v1/me/contexts':
             return respond({'role': 'expediter', 'sites': []});
           case '/api/v1/my/deliveries':
-            return respond({'items': [stop]});
+            return respond({
+              'items': [stop]
+            });
           case '/api/v1/delivery-plans/route-a/sites/south':
             return respond({
               'stops': [
@@ -83,73 +86,84 @@ void main() {
     });
   }
 
-  testWidgets(
-      'expediter closes a route and still sees unsurrendered goods and unpaid order',
-      (tester) async {
-    var closed = false;
-    final route = {
-      'id': 'route-a',
-      'name': 'Утренняя смена',
-      'day': '2026-11-26',
-      'version': 1
-    };
-    Json report() => {
-          ...route,
-          'can_close': !closed,
-          'closed_at': closed ? '2026-11-26T10:00:00+06:00' : null,
-          'counts': {'active': 0, 'delivered': 0, 'partial': 1, 'failed': 0},
-          'stops': [
-            {
-              'position': 1,
-              'site_name': 'Южная точка',
-              'status': 'partial',
-              'order_id': 'order-a',
-              'outstanding_return': {'M': 1},
-              'payment_unconfirmed': true,
-            }
-          ],
-        };
-    final api = fakeApi((request) async {
-      switch (request.url.path) {
-        case '/api/v1/me/contexts':
-          return respond({'role': 'expediter', 'sites': []});
-        case '/api/v1/my/deliveries':
-          return respond({'items': []});
-        case '/api/v1/delivery-plans':
-          return respond({
-            'items': [route]
-          });
-        case '/api/v1/delivery-plans/route-a/expediter-report':
-          return respond(report());
-        case '/api/v1/delivery-plans/route-a/close':
-          expect(request.method, 'POST');
-          expect(jsonDecode(request.body), {'version': 1});
-          closed = true;
-          return respond(report());
-        default:
-          fail('Unexpected request ${request.url}');
-      }
+  for (final scenario in [
+    'success',
+    'lost after commit',
+    'lost before commit'
+  ]) {
+    testWidgets(
+        'route closure displays the server state with response scenario $scenario',
+        (tester) async {
+      var closed = false;
+      final route = {
+        'id': 'route-a',
+        'name': 'Утренняя смена',
+        'day': '2026-11-26',
+        'version': 1
+      };
+      Json report() => {
+            ...route,
+            'can_close': !closed,
+            'closed_at': closed ? '2026-11-26T10:00:00+06:00' : null,
+            'counts': {'active': 0, 'delivered': 0, 'partial': 1, 'failed': 0},
+            'stops': [
+              {
+                'position': 1,
+                'site_name': 'Южная точка',
+                'status': 'partial',
+                'order_id': 'order-a',
+                'outstanding_return': {'M': 1},
+                'payment_unconfirmed': true,
+              }
+            ],
+          };
+      final api = fakeApi((request) async {
+        switch (request.url.path) {
+          case '/api/v1/me/contexts':
+            return respond({'role': 'expediter', 'sites': []});
+          case '/api/v1/my/deliveries':
+            return respond({'items': []});
+          case '/api/v1/delivery-plans':
+            return respond({
+              'items': [route]
+            });
+          case '/api/v1/delivery-plans/route-a/expediter-report':
+            return respond(report());
+          case '/api/v1/delivery-plans/route-a/close':
+            expect(request.method, 'POST');
+            expect(jsonDecode(request.body), {'version': 1});
+            closed = scenario != 'lost before commit';
+            if (scenario != 'success') throw TimeoutException('POST timed out');
+            return respond(report());
+          default:
+            fail('Unexpected request ${request.url}');
+        }
+      });
+      addTearDown(api.close);
+      await tester.pumpWidget(
+          BarkadApp(api: api, store: MemorySession('staff-session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Маршрут'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отчёты по рейсам'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Утренняя смена'));
+      await tester.pumpAndSettle();
+      expect(find.text('Остаток к сдаче'), findsOneWidget);
+      await tester.tap(find.text('Закрыть рейс'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Подтвердить закрытие'));
+      await tester.pumpAndSettle();
+      final committed = scenario != 'lost before commit';
+      expect(closed, committed);
+      expect(
+          find.text(committed ? 'Рейс закрыт' : 'Рейс открыт'), findsOneWidget);
+      expect(find.text('Проверьте подключение к сети.'),
+          committed ? findsNothing : findsOneWidget);
+      expect(find.text('M × 1'), findsOneWidget);
+      expect(find.text('Оплата заказа не подтверждена'), findsOneWidget);
     });
-    addTearDown(api.close);
-    await tester
-        .pumpWidget(BarkadApp(api: api, store: MemorySession('staff-session')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Маршрут'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Отчёты по рейсам'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Утренняя смена'));
-    await tester.pumpAndSettle();
-    expect(find.text('Остаток к сдаче'), findsOneWidget);
-    await tester.tap(find.text('Закрыть рейс'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Подтвердить закрытие'));
-    await tester.pumpAndSettle();
-    expect(closed, isTrue);
-    expect(find.text('Рейс закрыт'), findsOneWidget);
-    expect(find.text('M × 1'), findsOneWidget);
-    expect(find.text('Оплата заказа не подтверждена'), findsOneWidget);
-  });
+  }
 
   testWidgets(
       'expediter opens one site with multiple orders and refreshes a changed PDF',
