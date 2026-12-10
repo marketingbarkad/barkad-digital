@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.utils import timezone
 
@@ -216,6 +217,54 @@ class ExpediterRouteTests(TestCase):
         self.first.refresh_from_db()
         self.assertEqual(self.first.total_minor, 10000)
 
+
+    def test_finance_register_shows_only_returns_referred_by_quality(self):
+        first = WarehouseReturn.objects.create(delivery_id=self.stop, status="received", version=2,
+                                               expected_lines={"M": 1}, actual_lines={"M": 1})
+        WarehouseReturn.objects.create(delivery=Delivery.objects.get(order=self.second), status="assessed",
+                                       decision="quarantine", expected_lines={"M": 1})
+        other = WarehouseReturn.objects.create(delivery=Delivery.objects.get(order=self.third), status="assessed",
+                                               decision="accounting_review", assessed_at=timezone.now(),
+                                               expected_lines={"M": 2}, actual_lines={"M": 2})
+        self.login("quality")
+        response = self.post(f"{API}/warehouse-returns/{first.pk}/quality", {
+            "version": 2, "decision": "accounting_review", "reason": "Сверить количество по заказу",
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+
+        finance = get_user_model().objects.create_user("finance")
+        finance.user_permissions.add(Permission.objects.get(codename="view_accountingdocument"))
+        self.client.force_login(finance)
+        path = "/office/finance/warehouse-returns/"
+        page = self.client.get(path)
+        self.assertContains(page, "Возвраты на учётной проверке")
+        self.assertContains(page, str(self.first.pk))
+        self.assertContains(page, str(self.third.pk))
+        self.assertNotContains(page, str(self.second.pk))
+        self.assertContains(page, "Сверить количество по заказу")
+        self.assertContains(page, "Южная точка")
+        self.assertContains(page, "Учебный партнёр")
+        self.assertNotContains(page, "Принять на склад")
+        filtered = self.client.get(path, {"q": str(self.stop)})
+        self.assertContains(filtered, str(self.first.pk))
+        self.assertNotContains(filtered, str(self.third.pk))
+        self.assertContains(self.client.get(path, {"q": "invalid"}), "По заданным условиям возвратов нет")
+        limited = self.client.get(path, {"limit": 1})
+        self.assertContains(limited, str(self.first.pk))
+        self.assertNotContains(limited, str(self.third.pk))
+        self.assertContains(limited, "offset=1")
+        start = self.client.get("/office/finance/documents/")
+        self.assertContains(start, f'href="{path}"')
+        self.assertEqual(self.client.post(path, {"id": first.pk}).status_code, 405)
+        first.refresh_from_db()
+        self.assertEqual((first.status, first.decision, first.version), ("assessed", "accounting_review", 3))
+        self.assertEqual(other.decision, "accounting_review")
+
+    def test_finance_register_rejects_staff_without_documents_permission(self):
+        self.login("warehouse")
+        path = "/office/finance/warehouse-returns/"
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertNotContains(self.client.get("/office/returns/"), f'href="{path}"')
 
     def test_expediter_closes_finished_route_without_clearing_return_or_payment_exceptions(self):
         report_path = self.path + "/expediter-report"
