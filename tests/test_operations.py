@@ -54,6 +54,42 @@ class OperationsTests(TestCase):
         self.assertContains(filtered, "Зафиксировать оценку качества")
         self.assertNotIn("Принять на склад</button>", exact.content.decode())
 
+    def test_return_receipt_shows_shortage_and_actual_condition_after_quality_review(self):
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
+        row = WarehouseReturn.objects.create(delivery=delivery, expected_lines={"MANTI": 4, "TEST": 2})
+        url = reverse("return_office")
+        self.client.force_login(self.warehouse)
+        self.assertNotContains(self.client.get(url), "Возврат принят частично")
+        receipt = {"id": row.pk, "version": 1, "quantity": [1, 0],
+                   "condition": ["damaged", "unknown"], "reason": "Часть груза не доставлена на склад"}
+        self.assertRedirects(self.client.post(url, receipt), url)
+        self.assertContains(self.client.get(url), "Возврат принят частично")
+
+        self.client.force_login(self.quality)
+        decision = {"id": row.pk, "version": 2, "decision": "quarantine", "reason": "Повреждена упаковка"}
+        self.assertRedirects(self.client.post(url, decision), url)
+        page = self.client.get(url)
+        self.assertContains(page, "Оценка качества проведена")
+        self.assertContains(page, "Возврат принят частично")
+        self.assertContains(page, "<caption>Фактическая приёмка возврата</caption>", html=True)
+        self.assertContains(page, '<tr><th scope="row">MANTI</th><td>4</td><td>1</td><td>3</td>'
+                                   "<td>Повреждён</td></tr>", html=True)
+        self.assertContains(page, '<tr><th scope="row">TEST</th><td>2</td><td>0</td><td>2</td>'
+                                   "<td>—</td></tr>", html=True)
+
+    def test_zero_quantity_return_does_not_look_like_goods_were_received(self):
+        delivery = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed")
+        row = WarehouseReturn.objects.create(delivery=delivery, expected_lines={"MANTI": 4})
+        url = reverse("return_office")
+        self.client.force_login(self.warehouse)
+        receipt = {"id": row.pk, "version": 1, "quantity": 0, "condition": "unknown", "reason": "Груз не вернулся"}
+        self.assertRedirects(self.client.post(url, receipt), url)
+        page = self.client.get(url)
+        self.assertContains(page, "Товар на склад не поступил")
+        self.assertContains(page, '<tr><th scope="row">MANTI</th><td>4</td><td>0</td><td>4</td>'
+                                   "<td>—</td></tr>", html=True)
+        self.assertNotContains(page, "<p>Принят на склад</p>", html=True)
+
     def test_return_office_pages_older_returns_and_preserves_context_after_receipt(self):
         deliveries = Delivery.objects.bulk_create([
             Delivery(order=self.order, assignee=self.courier, status="failed", attempt=attempt, is_current=False)
