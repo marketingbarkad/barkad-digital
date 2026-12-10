@@ -114,14 +114,17 @@ def finance_receivables(request):
 
 def finance_return_row(row):
     order = row.delivery.order
+    lines = []
+    for sku in sorted(row.expected_lines.keys() | row.actual_lines.keys()):
+        expected = row.expected_lines.get(sku, 0)
+        received = row.actual_lines.get(sku, 0)
+        lines.append((sku, expected, received, max(0, expected - received)))
     return {
         "order_id": order.pk, "delivery_id": row.delivery_id, "attempt": row.delivery.attempt,
         "company": order.site.company.name if order.site_id else "", "site": order.site.name if order.site_id else "",
-        "assessed_at": row.assessed_at, "reason": row.review_reason,
-        "lines": [(sku, row.expected_lines.get(sku, 0), row.actual_lines.get(sku, 0))
-                  for sku in sorted(row.expected_lines.keys() | row.actual_lines.keys())],
+        "assessed_at": row.assessed_at, "reason": row.review_reason, "reviewer": row.reviewer,
+        "lines": lines,
     }
-
 
 @never_cache
 @login_required
@@ -134,7 +137,8 @@ def finance_warehouse_returns(request):
                                         current="accounting_review").order_by("-happened_at", "-pk")
         rows = (WarehouseReturn.objects.filter(status="assessed", decision="accounting_review")
                 .select_related("delivery__order__site__company")
-                .annotate(review_reason=Subquery(decision.values("reason")[:1]))
+                .annotate(review_reason=Subquery(decision.values("reason")[:1]),
+                          reviewer=Subquery(decision.values("actor__username")[:1]))
                 .order_by("-assessed_at", "-pk"))
         return listing(request, filter_returns(rows, query, ""), finance_return_row) | {"query": query}
 

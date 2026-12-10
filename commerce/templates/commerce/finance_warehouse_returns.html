@@ -23,10 +23,11 @@
           {% for row in items %}<tr>
             <th scope="row">{{ row.order_id }}<br>Поставка {{ row.delivery_id }}<br>Попытка {{ row.attempt }}</th>
             <td>{{ row.company|default:"—" }}{% if row.site %}<br>{{ row.site }}{% endif %}</td>
-            <td><ul>{% for sku, expected, actual in row.lines %}
-              <li>{{ sku }} · ожидалось {{ expected }} · принято на склад {{ actual }}</li>
+            <td><ul>{% for sku, expected, actual, outstanding in row.lines %}
+              <li>{{ sku }} · ожидалось {{ expected }} · принято на склад {{ actual }}{% if outstanding %} · осталось к сдаче {{ outstanding }}{% endif %}</li>
             {% endfor %}</ul></td>
             <td>{% if row.assessed_at %}<time datetime="{{ row.assessed_at|date:'c' }}">{{ row.assessed_at|date:"d.m.Y H:i" }}</time>{% endif %}
+              {% if row.reviewer %}<p>Решение зафиксировал: {{ row.reviewer }}</p>{% endif %}
               {% if row.reason %}<p>{{ row.reason }}</p>{% endif %}</td>
           </tr>{% empty %}<tr><td colspan="4">{% if query %}По заданным условиям возвратов нет.{% else %}ОТК пока не передал возвраты на учётную проверку.{% endif %}</td></tr>{% endfor %}
         </tbody>
