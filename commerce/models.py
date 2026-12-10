@@ -921,6 +921,12 @@ class WarehouseReturn(Identified):
     conditions = models.JSONField(null=True, blank=True)
     transport_notes = models.CharField(max_length=400, blank=True)
 
+    def quantities(self):
+        for sku in sorted(self.expected_lines.keys() | self.actual_lines.keys()):
+            expected = self.expected_lines.get(sku, 0)
+            received = self.actual_lines.get(sku, 0)
+            yield sku, expected, received, max(0, expected - received)
+
 
 class ReturnMeasurement(models.Model):
     audit = models.OneToOneField(Audit, related_name="return_measurement", on_delete=models.PROTECT)

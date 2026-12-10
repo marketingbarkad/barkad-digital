@@ -61,7 +61,7 @@
   {% for row in tasks %}
   <section class="work-item">
     <h2>Возврат по заказу {{ row.delivery.order_id }} · попытка {{ row.delivery.attempt }}</h2>
-    <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}Принят на склад{% else %}Оценка качества проведена · {{ row.decision_label }}{% endif %}</p>
+    <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}{{ row.receipt_label }}{% else %}Оценка качества проведена · {{ row.decision_label }}. {{ row.receipt_label }}{% endif %}</p>
     <p>ID поставки <code>{{ row.delivery_id }}</code></p>
     {% if role == 'quality' %}
     <p><a href="{% url 'order_cold_chain' row.delivery.order_id %}?delivery_id={{ row.delivery_id }}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}, попытка {{ row.delivery.attempt }}">Холодовая цепь</a></p>
@@ -87,11 +87,19 @@
     </table>
     {% endif %}
     {% if row.delivery.completion_temperature_c is not None %}<p>Температура при завершении доставки {{ row.delivery.completion_temperature_c|floatformat:"-2" }} °C</p>{% endif %}
-    {% if row.received_at %}
-    <p>Принято {{ row.received_at|date:"d.m.Y H:i" }}</p>
-    <ul>{% for sku, qty, condition in row.received %}<li>{{ sku }} × {{ qty }}{% if qty %} · {{ condition }}{% endif %}</li>{% endfor %}</ul>
-    {% if row.transport_notes %}<p>{{ row.transport_notes }}</p>{% endif %}
+    {% if row.received_at %}<p>Приёмка зафиксирована {{ row.received_at|date:"d.m.Y H:i" }}</p>{% endif %}
+    {% if row.receipt_lines %}
+    <div class="table-wrap">
+      <table>
+        <caption>Фактическая приёмка возврата</caption>
+        <thead><tr><th scope="col">Артикул</th><th scope="col">Ожидалось</th><th scope="col">Принято на склад</th><th scope="col">Осталось к сдаче</th><th scope="col">Состояние</th></tr></thead>
+        <tbody>{% for sku, expected, received, outstanding, condition in row.receipt_lines %}
+        <tr><th scope="row">{{ sku }}</th><td>{{ expected }}</td><td>{{ received }}</td><td>{{ outstanding }}</td><td>{{ condition }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
     {% endif %}
+    {% if row.transport_notes %}<p>{{ row.transport_notes }}</p>{% endif %}
     {% if row.delivery.return_history %}
     <ul>{% for event in row.delivery.return_history %}
       <li>{{ event.label }} · {{ event.actor.get_username }} · {{ event.happened_at|date:"d.m.Y H:i" }}{% if event.reason %} · {{ event.reason }}{% endif %}

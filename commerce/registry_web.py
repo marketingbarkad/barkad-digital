@@ -114,16 +114,11 @@ def finance_receivables(request):
 
 def finance_return_row(row):
     order = row.delivery.order
-    lines = []
-    for sku in sorted(row.expected_lines.keys() | row.actual_lines.keys()):
-        expected = row.expected_lines.get(sku, 0)
-        received = row.actual_lines.get(sku, 0)
-        lines.append((sku, expected, received, max(0, expected - received)))
     return {
         "order_id": order.pk, "delivery_id": row.delivery_id, "attempt": row.delivery.attempt,
         "company": order.site.company.name if order.site_id else "", "site": order.site.name if order.site_id else "",
         "assessed_at": row.assessed_at, "reason": row.review_reason, "reviewer": row.reviewer,
-        "lines": lines,
+        "lines": list(row.quantities()),
     }
 
 @never_cache

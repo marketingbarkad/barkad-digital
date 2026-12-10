@@ -19,9 +19,7 @@ def report_view(plan):
         counts[delivery.status if delivery.status in FINISHED else "active"] += 1
         returned = getattr(delivery, "warehouse_return", None)
         outstanding = {} if returned is None else {
-            sku: expected - returned.actual_lines.get(sku, 0)
-            for sku, expected in sorted(returned.expected_lines.items())
-            if expected > returned.actual_lines.get(sku, 0)
+            sku: outstanding for sku, _, _, outstanding in returned.quantities() if outstanding
         }
         order = delivery.order
         stops.append({

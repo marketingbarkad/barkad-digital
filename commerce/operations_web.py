@@ -122,12 +122,24 @@ def returns(request):
     for task in tasks:
         task.expected = sorted(task.expected_lines.items())
         task.decision_label = operations.RETURN_DECISIONS.get(task.decision, task.decision)
-        task.received = [(sku, qty, operations.RETURN_CONDITIONS.get((task.conditions or {}).get(sku, "unknown")))
-                         for sku, qty in sorted(task.actual_lines.items())]
+        if task.status != "expected":
+            conditions = task.conditions or {}
+            task.receipt_lines = [
+                (sku, expected, received, outstanding,
+                 operations.RETURN_CONDITIONS.get(conditions.get(sku), operations.RETURN_CONDITIONS["unknown"])
+                 if received else "—")
+                for sku, expected, received, outstanding in task.quantities()
+            ]
+            if not any(task.actual_lines.values()):
+                task.receipt_label = "Товар на склад не поступил"
+            elif any(outstanding for _, _, _, outstanding, _ in task.receipt_lines):
+                task.receipt_label = "Возврат принят частично"
+            else:
+                task.receipt_label = "Принят на склад"
         task.decisions = {key: label for key, label in operations.RETURN_DECISIONS.items()
                           if key != REDISPATCH_DECISION or may_release(task)}
         for event in task.delivery.return_history:
-            event.label = ("Принят на склад" if event.action == "warehouse_receive" else
+            event.label = ("Приёмка зафиксирована" if event.action == "warehouse_receive" else
                            operations.RETURN_DECISIONS.get(event.current, event.current))
     return render(request, "commerce/returns.html", {
         "error": error, "tasks": tasks, "role": role, "unidentified": unidentified,
