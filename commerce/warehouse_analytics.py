@@ -86,8 +86,7 @@ def average_minutes(durations):
 
 
 
-def record_lead_times(totals, event, admitted_at):
-    row = totals['b2c' if event.order.site_id is None else 'b2b']
+def record_lead_times(row, event, admitted_at):
     row['completed'] += 1
     created_at, ready_at = event.order.created_at, event.happened_at
     if created_at <= ready_at:
@@ -115,18 +114,30 @@ def report(user, params):
         tasks = tasks.filter(order__site__isnull=period.channel == 'b2c')
     events = Audit.objects.filter(order_id__in=tasks.values('order_id'))
     in_period = events.filter(happened_at__gte=start, happened_at__lt=end)
+    received_orders = in_period.filter(action='confirm', current='confirmed').values('order_id')
+    channels = {}
+    for code in ('b2c', 'b2b'):
+        if period.channel not in ('all', code):
+            continue
+        counts = tasks.filter(order__site__isnull=code == 'b2c').aggregate(
+            received=Count('pk', filter=Q(order_id__in=received_orders)),
+            ready_now=Count('pk', filter=Q(status='ready')),
+        )
+        channels[code] = {
+            'channel': code.upper(), **counts, 'completed': 0, 'positions': 0,
+            'errors': 0, 'partial': 0, 'late': 0, 'durations': [],
+        }
     active = tasks.filter(status__in=('pending', 'working', 'quality_pending', 'discrepancy'))
     queue = active.aggregate(queued=Count('pk', filter=Q(status='pending')),
                              overdue_open=Count('pk', filter=Q(due_at__lt=timezone.now())))
     summary = {
-        'received': in_period.filter(action='confirm', current='confirmed').values('order_id').distinct().count(),
+        'received': sum(row['received'] for row in channels.values()),
         'completed': 0, 'on_time': 0, 'late': 0, 'partial': 0, 'discrepancies': 0, **queue,
         'returns': WarehouseReturn.objects.filter(delivery__order_id__in=tasks.values('order_id'),
                                                   received_at__gte=start, received_at__lt=end).count(),
     }
     quality = Counter(dict.fromkeys((*QUALITY_CHECKS, 'shortage', 'accepted', 'rejected'), 0))
     employees = {}
-    durations = []
     rankings = ProblemRankings()
     lead_times = {code: {'completed': 0, 'orders': [], 'warehouse': []} for code in ('b2c', 'b2b')}
     history = events.filter(
@@ -135,17 +146,20 @@ def report(user, params):
     ).filter(Q(action__in=ACTIONS) | Q(action='confirm', current='confirmed')
              ).select_related('order__picking', 'actor', 'pickingcheck').prefetch_related('order__lines')
     ordered = history.order_by('order_id', 'happened_at', 'pk').iterator(chunk_size=500)
-    for _, timeline in groupby(ordered, key=lambda event: event.order_id):
-        first_ready, admitted_at = analyze_task(timeline, start, summary, quality, employees, durations, rankings)
+    for (_, is_retail), timeline in groupby(ordered, key=lambda event: (event.order_id, event.order.site_id is None)):
+        code = 'b2c' if is_retail else 'b2b'
+        first_ready, admitted_at = analyze_task(timeline, start, summary, quality, employees, channels[code], rankings)
         if first_ready is not None:
-            record_lead_times(lead_times, first_ready, admitted_at)
+            record_lead_times(lead_times[code], first_ready, admitted_at)
 
-    summary['average_minutes'] = average_minutes(durations)
+    summary['average_minutes'] = average_minutes([elapsed for row in channels.values() for elapsed in row['durations']])
+    for row in channels.values():
+        row['average_minutes'] = average_minutes(row.pop('durations'))
     for row in employees.values():
         row['average_minutes'] = average_minutes(row.pop('durations'))
         row['quantities_by_unit'] = sorted(row['quantities_by_unit'].items())
     return {'period': period.params(), 'summary': summary, 'quality': dict(quality), **rankings.rows(),
-            'lead_times': lead_time_rows(lead_times, period.channel),
+            'lead_times': lead_time_rows(lead_times, period.channel), 'channel_operations': list(channels.values()),
             'employees': sorted(employees.values(), key=lambda row: row['employee'].casefold())}
 
 
@@ -158,9 +172,9 @@ def employee_row(employees, actor):
     })
 
 
-def analyze_task(timeline, start, summary, quality, employees, durations, rankings):
+def analyze_task(timeline, start, summary, quality, employees, channel, rankings):
     attempt_started = picker = elapsed = admitted_at = first_ready = None
-    completed = partial = discrepancy = False
+    completed = partial = discrepancy = error = False
     reasons, products, lots = set(), set(), set()
     for event in timeline:
         action = event.action
@@ -196,6 +210,7 @@ def analyze_task(timeline, start, summary, quality, employees, durations, rankin
                 if row is not None and failed_checks:
                     row['errors'] += 1
                 shortage = any(check.actual_lines.get(line.sku, 0) < line.quantity for line in lines)
+                error = error or bool(failed_checks) or shortage
                 # OTK records a snapshot of the submission. Count the shortage at its point of detection.
                 if shortage and action != 'picking_quality':
                     quality['shortage'] += 1
@@ -203,12 +218,15 @@ def analyze_task(timeline, start, summary, quality, employees, durations, rankin
         if first_completion:
             first_ready = event
             summary['completed'] += 1
+            channel['completed'] += 1
+            channel['positions'] += len(lines)
             due_at = event.order.picking.due_at
             timing = ('on_time' if event.happened_at <= due_at else 'late') if due_at else None
             if timing:
                 summary[timing] += 1
+                channel['late'] += timing == 'late'
             if elapsed is not None:
-                durations.append(elapsed)
+                channel['durations'].append(elapsed)
             if picker:
                 row = employee_row(employees, picker)
                 row['completed'] += 1
@@ -221,5 +239,7 @@ def analyze_task(timeline, start, summary, quality, employees, durations, rankin
                     row['durations'].append(elapsed)
     summary['partial'] += partial
     summary['discrepancies'] += discrepancy
+    channel['errors'] += error
+    channel['partial'] += partial
     rankings.add_order(reasons, products, lots)
     return first_ready, admitted_at

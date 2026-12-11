@@ -31,6 +31,21 @@
       </dl>
       <p>Время сборки считается от начала успешной попытки до отправки задания. Срок выполнения — до готовности к отгрузке, включая ОТК. Показатели по срокам учитывают задания с установленным сроком.</p>
     </section>
+    <section aria-labelledby="warehouse-channels">
+      <h2 id="warehouse-channels">Сравнение комплектации B2C и B2B</h2>
+      <p>Показатели относятся к выбранному периоду. В последнем столбце показаны заказы, которые сейчас готовы и ожидают отгрузки. Заказ с замечаниями по чек-листу или недостачей считается один раз.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-channels"><table>
+        <thead><tr><th scope="col">Канал</th><th scope="col">Поступило заданий</th><th scope="col">Завершено</th>
+          <th scope="col">Товарных позиций в завершённых</th><th scope="col">Среднее время сборки, мин</th>
+          <th scope="col">Заказов с ошибками</th><th scope="col">С частичной сборкой</th>
+          <th scope="col">С опозданием</th><th scope="col">Готовы к отгрузке сейчас</th></tr></thead>
+        <tbody>{% for row in channel_operations %}
+          <tr><th scope="row">{{ row.channel }}</th><td>{{ row.received }}</td><td>{{ row.completed }}</td>
+            <td>{{ row.positions }}</td><td>{{ row.average_minutes|default_if_none:'—' }}</td>
+            <td>{{ row.errors }}</td><td>{{ row.partial }}</td><td>{{ row.late }}</td><td>{{ row.ready_now }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+    </section>
     <section aria-labelledby="warehouse-lead-time">
       <h2 id="warehouse-lead-time">От поступления заказа до готовности к отгрузке</h2>
       <p>Период определяется по первой готовности к отгрузке. Оба показателя включают ожидание и проверку ОТК. В первом отсчёт начинается с создания заказа, во втором — с подтверждения и передачи на склад.</p>
