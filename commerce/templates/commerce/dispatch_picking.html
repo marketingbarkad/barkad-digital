@@ -50,6 +50,7 @@
       <h2 id="picking-detail-title">Задание на сборку</h2>
       <p class="operations-id">{{ row.order_id }}</p>
       {% if role == 'director' %}
+        <p><a href="{% url 'sales_order' row.order_id %}">К карточке заказа</a></p>
         {% if row.status == 'ready' or row.status == 'handed_off' %}
         <p><a href="{% url 'shipping_office' %}?order={{ row.order_id }}&amp;state={{ row.status }}">К отгрузке заказа</a></p>
         {% endif %}

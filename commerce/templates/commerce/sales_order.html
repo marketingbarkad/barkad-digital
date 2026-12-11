@@ -12,6 +12,13 @@
       <dt>Заказ</dt><dd>{{ order_status }}</dd>
       <dt>Оплата</dt><dd>{{ payment_status }}</dd>
       <dt>Обмен с 1С</dt><dd>{{ exchange_status }}</dd>
+      {% if picking_status %}
+      <dt id="sales-picking-status">Статус комплектации</dt>
+      <dd>
+        <span class="operations-status" data-state="{{ picking_status }}">{{ picking_status_label }}</span>
+        {% if can_open_picking %}<a href="{% url 'picking_office' %}?task={{ record.id }}#picking-detail">Задание на сборку</a>{% endif %}
+      </dd>
+      {% endif %}
       <dt>Канал оформления</dt><dd>{{ source_channel }}</dd>
     </dl>
     {% if record.can_confirm %}

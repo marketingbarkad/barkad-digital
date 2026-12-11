@@ -21,8 +21,8 @@ from . import (
 from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity, missing
-from .fulfillment import order_action, require_role
-from .models import Audit, Claim, Delivery, DeliveryPlan, DeliveryZone, Order, PublicSettings, WarehouseReturn
+from .fulfillment import PICKING_LABELS, order_action, require_role
+from .models import Audit, Claim, Delivery, DeliveryPlan, DeliveryZone, Order, Picking, PublicSettings, WarehouseReturn
 from .operations_web import filter_returns
 from .sales import office_orders
 
@@ -382,6 +382,7 @@ def sales_order(request, order_id):
         record = order_corrections.details(request.user, order_id)
     except Problem as problem:
         return render(request, "commerce/sales_order.html", {"error": str(problem)}, status=problem.status)
+    picking_status = Picking.objects.filter(order_id=order_id).values_list("status", flat=True).first()
     exchange_labels = {
         "pending": "Ожидает отправки",
         "acknowledged": "В 1С",
@@ -398,6 +399,9 @@ def sales_order(request, order_id):
         "order_status": retail_ui.ORDER_STATES.get(record["status"], "Статус уточняется"),
         "payment_status": order_tracking.PAYMENT_STATUS_LABELS.get(record["payment_status"], "Статус уточняется"),
         "exchange_status": exchange_labels.get(record["exchange_status"], "Статус уточняется"),
+        "picking_status": picking_status,
+        "picking_status_label": PICKING_LABELS.get(picking_status, "Статус уточняется"),
+        "can_open_picking": staff_role(request.user) == "director",
     })
 
 
