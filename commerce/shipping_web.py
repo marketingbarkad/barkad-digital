@@ -2,7 +2,7 @@ from uuid import UUID
 
 from django import forms
 from django.contrib.auth.decorators import login_required
-from django.db.models import OuterRef, Prefetch, Subquery
+from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -11,7 +11,7 @@ from . import delivery_review, fulfillment, operations
 from .access import staff_role
 from .api import listing
 from .contracts import Problem, bad_input, identity
-from .models import Audit, Delivery, Picking
+from .models import Audit, Delivery, DeliveryHandoff, Picking
 from .operations_web import submission
 from .registry_web import register_page
 
@@ -33,6 +33,9 @@ def shipping(request):
                 except ValueError:
                     raise bad_input("notice_id") from None
                 operations.mark_notification(actor, notice_id)
+            elif decision == "approve_retry":
+                delivery_id, data = submission(request)
+                fulfillment.approve_handoff_retry(actor, delivery_id, data)
             elif decision == "schedule":
                 fulfillment.require_role(actor, "logist")
                 delivery_id, data = submission(request)
@@ -54,8 +57,16 @@ def shipping(request):
         state = request.GET.get("state", "ready")
         if state not in ("ready", "handed_off"):
             raise bad_input("state")
-        if role in ("logist", "director") or fulfillment.can_handle_colleagues_handoffs(actor):
+        can_approve_retry = role == "warehouse" and actor.has_perm("commerce.approve_handoff_retry")
+        can_handle_handoffs = role == "warehouse" and fulfillment.can_handle_colleagues_handoffs(actor)
+        if role in ("logist", "director") or can_handle_handoffs:
             rows = Picking.objects.all()
+        elif can_approve_retry and state == "ready":
+            exceptions = DeliveryHandoff.objects.filter(
+                delivery__order_id=OuterRef("order_id"), delivery__is_current=True,
+                status="discrepancy", warehouse_at__isnull=False,
+            )
+            rows = Picking.objects.filter(Q(assignee__isnull=True) | Q(assignee=actor) | Exists(exceptions))
         else:
             rows = fulfillment.visible_picking(actor)
         rows = rows.filter(status=state)
@@ -94,12 +105,18 @@ def shipping(request):
             row.history = []
             row.can_confirm = False
             row.can_schedule = False
+            row.can_approve_retry = False
             if row.delivery:
-                row.history = list(row.delivery.handoffs.select_related("collector", "warehouse_user").order_by("-pk")[:5])
+                row.history = list(row.delivery.handoffs.select_related(
+                    "collector", "warehouse_user", "retry_approved_by").order_by("-pk")[:5])
                 waiting = (row.history and row.history[0].status == "waiting"
                            and row.history[0].collector_id == row.delivery.assignee_id
                            and row.history[0].delivery_version == row.delivery.version)
-                row.can_confirm = role == "warehouse" and state == "ready" and waiting
+                can_confirm_task = can_handle_handoffs or row.assignee_id in (None, actor.pk)
+                row.can_confirm = role == "warehouse" and state == "ready" and waiting and can_confirm_task
+                row.can_approve_retry = (can_approve_retry and state == "ready" and row.delivery.status == "assigned"
+                                         and row.order.status == "confirmed" and row.history
+                                         and fulfillment.requires_handoff_retry_approval(row.history[0]))
                 row.can_schedule = role == "logist" and state == "ready" and row.delivery.status == "assigned" and not waiting
                 for receipt in row.history:
                     receipt.quantities = [(sku, count, receipt.received_lines.get(sku))

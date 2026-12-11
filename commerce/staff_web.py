@@ -80,7 +80,8 @@ def history(request, employee):
                "deactivate": "Доступ отключён", "reinvite": "Выдан новый код",
                "client_contacts": "Рабочие контакты изменены",
                "picking_dispatch": "Полномочия старшего смены изменены",
-               "shipping_handoff": "Полномочия сотрудника отгрузки изменены"}
+               "shipping_handoff": "Полномочия сотрудника отгрузки изменены",
+               "handoff_retry": "Право согласования повторной передачи изменено"}
     events = [
         {**event, "action_label": actions.get(event["action"], event["action"]),
          "previous_label": states.get(event["previous"], "—"), "current_label": states.get(event["current"], "—"),

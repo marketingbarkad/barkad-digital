@@ -21,6 +21,7 @@ DJANGO_STAFF_ROLES = {"manager", "warehouse", "logist", "quality"}
 WAREHOUSE_PERMISSIONS = {
     "picking_dispatch": ("picking", "dispatch_picking"),
     "shipping_handoff": ("delivery", "confirm_warehouse_handoff"),
+    "handoff_retry": ("deliveryhandoff", "approve_handoff_retry"),
 }
 
 

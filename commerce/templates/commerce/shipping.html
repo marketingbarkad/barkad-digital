@@ -61,6 +61,12 @@
       {% if receipt.warehouse_at %}<p>Склад · {{ receipt.warehouse_user.username }} · {{ receipt.warehouse_at|date:"d.m.Y H:i" }}</p>{% endif %}
       {% if receipt.warehouse_temperature_c is not None %}<p>Температура на складе {{ receipt.warehouse_temperature_c|floatformat:"-2" }} °C</p>{% endif %}
       {% if receipt.warehouse_reason %}<p>{{ receipt.warehouse_reason }}</p>{% endif %}
+      {% if receipt.retry_approved_at %}
+      <p>Повторная передача согласована · {{ receipt.retry_approved_by.username }} · {{ receipt.retry_approved_at|date:"d.m.Y H:i" }}</p>
+      <p>{{ receipt.retry_approval_reason }}</p>
+      {% elif receipt.status == 'discrepancy' and receipt.warehouse_at and forloop.first %}
+      <p>Ожидает согласования повторной передачи</p>
+      {% endif %}
       {% if receipt.status == 'discrepancy' %}<p>Расхождение</p>{% elif receipt.status == 'confirmed' %}<p>Передано</p>{% elif forloop.first and receipt.delivery_version == task.delivery.version %}<p>Ожидает подтверждения склада</p>{% else %}<p>Запись из предыдущего назначения</p>{% endif %}
     </div></li>{% endfor %}</ul>
     {% endif %}
@@ -69,6 +75,11 @@
       <label>Плановое время передачи по Бишкеку <input type="datetime-local" name="scheduled_at" value="{{ task.delivery.handoff_scheduled_at|date:"Y-m-d\TH:i" }}"></label>
       <label>Условия перевозки <input name="transport_notes" maxlength="400" value="{{ task.delivery.transport_notes }}"></label>
       <button name="decision" value="schedule">Сохранить план передачи</button>
+    </form>{% endif %}
+    {% if task.can_approve_retry %}<form method="post">
+      {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">
+      <label>Основание для повторной передачи <input name="reason" maxlength="400" required></label>
+      <button name="decision" value="approve_retry">Разрешить повторную передачу</button>
     </form>{% endif %}
     {% if task.can_confirm %}<form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">

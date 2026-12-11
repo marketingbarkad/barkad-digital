@@ -299,8 +299,12 @@ class DeliveryHandoff(models.Model):
     collector_temperature_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     warehouse_temperature_c = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     warehouse_reason = models.CharField(max_length=400, blank=True)
+    retry_approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    retry_approved_at = models.DateTimeField(null=True)
+    retry_approval_reason = models.CharField(max_length=400, blank=True)
 
     class Meta:
+        permissions = [("approve_handoff_retry", "Can approve a retry after a warehouse handoff rejection")]
         constraints = [models.UniqueConstraint(fields=["delivery", "delivery_version"], name="unique_handoff_revision")]
 
 

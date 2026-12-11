@@ -22,6 +22,7 @@
     {% endif %}
     {% include "commerce/staff_warehouse_permission.html" with state=record.picking_dispatch permission_action="picking_dispatch" label="Полномочия старшего смены" summary="Право открывает распределение заданий, работу с отгрузкой по заданиям коллег и аналитику склада." %}
     {% include "commerce/staff_warehouse_permission.html" with state=record.shipping_handoff permission_action="shipping_handoff" label="Полномочия сотрудника отгрузки" summary="Право открывает очередь отгрузки и подтверждение передачи по заданиям коллег." %}
+    {% include "commerce/staff_warehouse_permission.html" with state=record.handoff_retry permission_action="handoff_retry" label="Согласование повторной передачи" summary="Право позволяет согласовать повторную передачу после отклонения складом." %}
     <ol>
       {% for event in events reversed %}
       <li>

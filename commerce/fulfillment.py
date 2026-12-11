@@ -326,6 +326,10 @@ def handoff_in_progress(delivery):
                                     status="waiting").exists()
 
 
+def requires_handoff_retry_approval(receipt):
+    return bool(receipt and receipt.status == "discrepancy" and receipt.warehouse_at and not receipt.retry_approved_at)
+
+
 def receive_handoff(delivery, order, actor, data):
     task = Picking.objects.select_for_update().filter(order=order, status="ready").first()
     if task is None:
@@ -333,6 +337,9 @@ def receive_handoff(delivery, order, actor, data):
     previous = current_handoff(delivery)
     if previous and previous.status == "waiting":
         raise conflict("Получение уже подтверждено. Дождитесь отметки склада.")
+    latest = previous or delivery.handoffs.order_by("-pk").first()
+    if requires_handoff_retry_approval(latest):
+        raise conflict("Дождитесь согласования повторной передачи руководителем склада.")
     received, ordered = counted_quantities(order, data, allow_excess=True)
     # Older ready tasks may predate the requirement to record picking quantities.
     packed = task.actual_lines or ordered
@@ -396,6 +403,29 @@ def confirm_handoff(actor, delivery_id, data):
 
 
 @transaction.atomic
+def approve_handoff_retry(actor, delivery_id, data):
+    require_role(actor, "warehouse")
+    if not actor.has_perm("commerce.approve_handoff_retry"):
+        raise forbidden()
+    delivery = Delivery.objects.select_for_update().filter(pk=delivery_id, is_current=True).first()
+    if delivery is None:
+        raise missing()
+    check_version(delivery, data)
+    order = Order.objects.select_for_update().get(pk=delivery.order_id)
+    task = Picking.objects.select_for_update().filter(order=order).first()
+    receipt = delivery.handoffs.order_by("-pk").first()
+    if (delivery.status != "assigned" or order.status != "confirmed" or task is None or task.status != "ready"
+            or not requires_handoff_retry_approval(receipt)):
+        raise conflict("Согласование повторной передачи сейчас недоступно.")
+    reason = text_field(data, "reason", 400)
+    receipt.retry_approved_by = actor
+    receipt.retry_approved_at = timezone.now()
+    receipt.retry_approval_reason = reason
+    receipt.save(update_fields=("retry_approved_by", "retry_approved_at", "retry_approval_reason"))
+    audit(order, actor, "handoff_retry_approved", "discrepancy", "retry_approved", reason, delivery=delivery)
+
+
+@transaction.atomic
 def schedule_handoff(actor, delivery_id, data):
     require_role(actor, "logist")
     delivery = Delivery.objects.select_for_update().filter(pk=delivery_id, is_current=True).first()
@@ -421,7 +451,8 @@ def delivery_view(delivery):
     ready = None
     if delivery.status == "assigned":
         ready = getattr(getattr(order, "picking", None), "status", None) == "ready"
-        if not ready or (receipt and receipt.status == "waiting"):
+        latest = receipt or delivery.handoffs.order_by("-pk").first()
+        if not ready or (receipt and receipt.status == "waiting") or requires_handoff_retry_approval(latest):
             actions = []
     return {
         "id": str(delivery.pk), "order_id": str(delivery.order_id), "status": delivery.status,
