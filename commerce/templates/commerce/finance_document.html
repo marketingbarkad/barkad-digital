@@ -12,7 +12,9 @@
       <div><dt>Статус</dt><dd>{{ document.status_label }}</dd></div>
       <div><dt>Текущая версия</dt><dd>{{ document.version }}</dd></div>
       <div><dt>Дата документа</dt><dd>{{ document.issued_on|date:"d.m.Y"|default:"—" }}</dd></div>
-      <div><dt>Компания и торговая точка</dt><dd>{{ document.company }} · {{ document.site }}</dd></div>
+      <div><dt>Компания и торговая точка</dt>
+        <dd>{% if partner_url %}<a href="{{ partner_url }}">{{ document.company }}</a>{% else %}{{ document.company }}{% endif %} · {{ document.site }}</dd>
+      </div>
       <div><dt>Заказ</dt><dd>{% if document.order_id and can_open_order %}<a href="{% url 'sales_order' document.order_id %}">{{ document.order_id }}</a>{% else %}{{ document.order_id|default_if_none:"—" }}{% endif %}</dd></div>
       <div><dt>ID документа в 1С</dt><dd>{{ document.external_id }}</dd></div>
       <div><dt>Последнее поступление из 1С</dt><dd><time datetime="{{ document.received_at|date:'c' }}">{{ document.received_at|date:"d.m.Y H:i" }}</time></dd></div>

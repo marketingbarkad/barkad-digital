@@ -99,8 +99,15 @@ def finance_documents(request):
 def finance_document(request, document_id):
     def load_rows():
         current, history = office_documents.history(request.user, document_id)
+        partner_url = None
+        can_open_order = False
+        if staff_role(request.user) in {"manager", "director"}:
+            if crm.companies(request.user).filter(pk=current["company_id"]).exists():
+                partner_url = reverse("crm_office", query={"company": current["company_id"]})
+            if current["order_id"]:
+                can_open_order = office_orders(request.user).filter(pk=current["order_id"]).exists()
         return listing(request, history, partner_finance.document_metadata) | {
-            "document": current, "can_open_order": staff_role(request.user) in {"manager", "director"},
+            "document": current, "partner_url": partner_url, "can_open_order": can_open_order,
         }
 
     return register_page(request, "commerce/finance_document.html", load_rows)

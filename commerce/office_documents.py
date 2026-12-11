@@ -38,7 +38,7 @@ def register(user, filters):
 def row(revision):
     document = revision.document
     return partner_finance.document_metadata(revision) | {
-        "company": document.site.company.name, "site": document.site.name,
+        "company": document.site.company.name, "company_id": document.site.company_id, "site": document.site.name,
         "external_id": document.external_id, "received_at": revision.received_at,
     }
 
