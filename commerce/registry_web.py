@@ -178,6 +178,13 @@ def finance_payment_history(request, payment_id):
     template = "commerce/payment_history.html"
     try:
         context = gopay.payment_history(request.user, payment_id)
+        if refunds.can_view(request.user):
+            cases = refunds.registry(request.user).filter(payment_id=payment_id)
+            context["payment_refunds"] = [
+                {**row, "status_label": refunds.STATES[row["status"]],
+                 "execution_label": refunds.EXECUTION_LABELS[row["execution_status"]]}
+                for row in cases.values("id", "amount_minor", "status", "execution_status")
+            ]
     except Problem as problem:
         return render(request, template, {"error": str(problem)}, status=problem.status)
     return render(request, template, context)

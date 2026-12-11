@@ -12,7 +12,10 @@
       <dt>ID заказа</dt><dd>{{ payment.order_id }}</dd>
       <dt>ID платежа</dt><dd>{{ payment.pk }}</dd>
       <dt>ID GoPay</dt><dd>{{ payment.provider_id|default_if_none:"—" }}</dd>
-      <dt>Сумма</dt><dd>{{ payment.amount_minor }} тыйын</dd>
+      <dt>Сумма</dt><dd>{{ payment.amount_minor }} тыйын (KGS)</dd>
+      <dt>Дата создания</dt><dd><time datetime="{{ payment.created_at|date:'c' }}">{{ payment.created_at|date:'d.m.Y H:i:s' }}</time></dd>
+      <dt>Дата подтверждения</dt>
+      <dd>{% if confirmed_at %}<time datetime="{{ confirmed_at|date:'c' }}">{{ confirmed_at|date:'d.m.Y H:i:s' }}</time>{% else %}—{% endif %}</dd>
       <dt>Текущий статус</dt><dd>{{ payment.status }}</dd>
     </dl>
     <ol class="work-item">
@@ -33,6 +36,17 @@
       </li>
     {% endfor %}
     </ol>
+    {% if payment_refunds %}
+    <section class="work-item" aria-labelledby="payment-refunds-heading">
+      <h2 id="payment-refunds-heading">Заявки на тестовый возврат</h2>
+      <ul>
+      {% for row in payment_refunds %}
+        <li>{{ row.id }} · {{ row.amount_minor }} тыйын · {{ row.status_label }}{% if row.status == 'approved' %} · {{ row.execution_label }}{% endif %}</li>
+      {% endfor %}
+      </ul>
+      <a href="{% url 'refund_cases' %}">К реестру заявок на возврат</a>
+    </section>
+    {% endif %}
   {% endif %}
 </main>
 {% endblock %}

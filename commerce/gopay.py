@@ -245,17 +245,20 @@ def payment_history(user, payment_id):
         "at": change.happened_at, "label": STATUS_LABELS[change.current],
         "previous": change.previous, "current": change.current, "source": SOURCE_LABELS[change.source],
     } for change in changes)
-    if payment.status == "committed" and not any(change.current == "committed" for change in changes):
+    confirmed_at = next((change.happened_at for change in changes if change.current == "committed"), None)
+    if payment.status == "committed" and confirmed_at is None:
         confirmation = (Audit.objects.filter(order_id=payment.order_id, action="gopay_test_paid")
                         .order_by("happened_at", "pk").first())
         if confirmation:
+            confirmed_at = confirmation.happened_at
             timeline.append({"at": confirmation.happened_at, "label": STATUS_LABELS["committed"], "source": "Аудит заказа"})
     discrepancies = GoPayDiscrepancy.objects.filter(order_ref=payment.order_id.hex).order_by("created_at", "pk")
     timeline.extend({
         "at": discrepancy.created_at, "label": DISCREPANCY_LABELS.get(discrepancy.reason, "Реквизиты расходятся"),
         "source": SOURCE_LABELS["webhook"], "discrepancy": discrepancy,
     } for discrepancy in discrepancies)
-    return {"payment": payment, "timeline": sorted(timeline, key=lambda entry: entry["at"])}
+    return {"payment": payment, "confirmed_at": confirmed_at,
+            "timeline": sorted(timeline, key=lambda entry: entry["at"])}
 
 
 def handle_event(body, nonce, supplied):
