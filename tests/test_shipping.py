@@ -285,6 +285,45 @@ class ShippingTests(TestCase):
                 self.assertContains(page, "Температура при получении -13,50 °C")
                 self.assertContains(page, "Температура на складе 0 °C")
 
+    def grant_exception_approval(self):
+        admin = get_user_model().objects.create_superuser("shipping-admin")
+        self.client.force_login(admin)
+        url = f"/office/staff/{self.staff['other'].pk}/"
+        self.assertContains(self.client.get(url), "Согласование повторной передачи")
+        self.assertRedirects(self.client.post(url, {
+            "action": "handoff_retry", "access": "grant", "version": 1, "reason": "Руководитель склада",
+        }), url)
+        return self.login("other")
+
+    def test_supervisor_releases_warehouse_rejection_for_fresh_confirmation(self):
+        delivery = self.order("b2b")
+        recipient = self.login("expediter")
+        warehouse = self.login("warehouse")
+        counts = {"places": 1, "actual_lines": [{"sku": "BOX", "quantity": 2}]}
+        self.assertEqual(self.post(recipient, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertEqual(confirm_handoff(warehouse, delivery, decision="reject", reason="Разрыв упаковки").status_code, 302)
+        self.assertEqual(self.post(recipient, delivery, **counts).status_code, 409)
+        fields = {"id": delivery.pk, "version": delivery.version, "decision": "approve_retry",
+                  "reason": "Упаковку заменили"}
+        self.assertEqual(warehouse.post(self.office, fields).status_code, 403)
+        self.assertEqual(self.login("director").post(self.office, fields).status_code, 403)
+        supervisor = self.grant_exception_approval()
+        self.assertContains(supervisor.get(self.office), "Разрешить повторную передачу")
+        self.assertEqual(supervisor.post(self.office, fields | {"reason": ""}).status_code, 400)
+        self.assertEqual(supervisor.post(self.office, fields | {"version": 1}).status_code, 409)
+        self.assertEqual(supervisor.post(self.office, fields).status_code, 302)
+        self.assertEqual(supervisor.post(self.office, fields).status_code, 409)
+        self.assertContains(supervisor.get(self.office), "Упаковку заменили")
+        event = delivery.audit_set.get(action="handoff_retry_approved")
+        self.assertEqual((event.actor, event.reason), (self.staff["other"], "Упаковку заменили"))
+        self.assertEqual(delivery.handoffs.get().warehouse_reason, "Разрыв упаковки")
+        self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 409)
+        self.assertEqual(self.post(recipient, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertEqual(confirm_handoff(supervisor, delivery).status_code, 404)
+        self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 302)
+
     def test_shipping_records_optional_warehouse_temperature_per_handoff(self):
         delivery = self.order("b2c")
         courier = self.login("courier")
@@ -300,6 +339,9 @@ class ShippingTests(TestCase):
         rejected = warehouse.post(self.office, fields | {"decision": "reject", "reason": "Нужна пересверка",
                                                          "temperature_c": "-12,50"})
         self.assertEqual(rejected.status_code, 302)
+        supervisor = self.grant_exception_approval()
+        self.assertEqual(supervisor.post(self.office, fields | {"decision": "approve_retry",
+                                                              "reason": "Пересверка проведена"}).status_code, 302)
         self.assertEqual(self.post(courier, delivery, **counts).status_code, 200)
         delivery.refresh_from_db()
         accepted = warehouse.post(self.office, {"id": delivery.pk, "version": delivery.version,
