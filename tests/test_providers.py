@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 
-from commerce.models import Audit, GoPayPayment, Order
+from commerce.models import Audit, GoPayPayment, Order, RefundCase
 
 
 API = "/api/v1"
@@ -178,6 +178,7 @@ class GoPayTests(TestCase):
         user = get_user_model().objects.create_user("finance-reader")
         user.user_permissions.add(Permission.objects.get(content_type__app_label="commerce", codename="view_gopaypayment"))
         self.client.force_login(user)
+        return user
 
     def test_payment_history_shows_verified_transitions_and_scoped_discrepancies(self):
         self.prepare()
@@ -202,6 +203,10 @@ class GoPayTests(TestCase):
         register = self.client.get("/office/finance/verification/")
         self.assertContains(register, f'href="{history_url}"')
         history = self.client.get(history_url)
+        payment = GoPayPayment.objects.get(pk=payment_id)
+        self.assertContains(history, "Дата подтверждения")
+        self.assertContains(history, "KGS")
+        self.assertEqual(history.context["confirmed_at"], payment.status_changes.get(current="committed").happened_at)
         labels = ["Создание платежа начато", "Платёж создан", "Сумма расходится", "Платёж подтверждён"]
         for label in labels:
             self.assertContains(history, label, count=1)
@@ -213,6 +218,26 @@ class GoPayTests(TestCase):
             self.assertNotContains(history, value)
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment_status, "test_paid")
+
+    def test_payment_history_shows_only_its_refunds_to_authorized_staff(self):
+        payment = GoPayPayment.objects.create(order=self.order, amount_minor=self.order.total_minor,
+                                              status="committed", provider_id=self.payment_id)
+        other_order = Order.objects.create(user=self.buyer, total_minor=5000, idempotency_key="other-payment")
+        other_payment = GoPayPayment.objects.create(order=other_order, amount_minor=5000)
+        visible = RefundCase.objects.create(payment=payment, proposed_by=self.buyer, amount_minor=2500,
+                                            reason="Причина в реестре возвратов", idempotency_key="scoped")
+        unrelated = RefundCase.objects.create(payment=other_payment, proposed_by=self.buyer, amount_minor=500,
+                                              reason="Другая заявка", idempotency_key="unrelated")
+        operator = self.finance_operator()
+        url = f"/office/finance/verification/{payment.pk}/"
+        self.assertNotContains(self.client.get(url), str(visible.pk))
+        operator.user_permissions.add(Permission.objects.get(content_type__app_label="commerce",
+                                                             codename="view_refundcase"))
+        history = self.client.get(url)
+        self.assertContains(history, str(visible.pk))
+        self.assertContains(history, "Ожидает согласования")
+        self.assertNotContains(history, str(unrelated.pk))
+        self.assertNotContains(history, visible.reason)
 
     def test_payment_history_shows_timeout_and_status_query_result(self):
         self.prepare()
@@ -226,16 +251,18 @@ class GoPayTests(TestCase):
         history = self.client.get(f"/office/finance/verification/{payment_id}/")
         self.assertContains(history, "Результат создания неизвестен")
         self.assertContains(history, "Платёж отклонён")
+        self.assertIsNone(history.context["confirmed_at"])
         self.assertContains(history, "Запрос статуса GoPay")
         self.assertNotContains(history, "Платёж подтверждён")
 
     def test_payment_history_reuses_existing_confirmation_without_inventing_events(self):
         payment = GoPayPayment.objects.create(order=self.order, amount_minor=self.order.total_minor,
                                               status="committed", provider_id=self.payment_id)
-        self.order.audit.create(action="gopay_test_paid", previous="unpaid", current="test_paid")
+        confirmation = self.order.audit.create(action="gopay_test_paid", previous="unpaid", current="test_paid")
         self.finance_operator()
         history = self.client.get(f"/office/finance/verification/{payment.pk}/")
         self.assertContains(history, "Платёж подтверждён", count=1)
         self.assertContains(history, "Аудит заказа")
+        self.assertEqual(history.context["confirmed_at"], confirmation.happened_at)
         self.assertNotContains(history, "Уведомление GoPay")
         self.assertNotContains(history, "Платёж создан")
