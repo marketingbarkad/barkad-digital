@@ -1,0 +1,71 @@
+﻿{% extends 'commerce/base.html' %}
+{% block title %}Аналитика склада · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Аналитика склада</h1>
+  {% if error %}
+    <p role="alert">{{ error }}</p>
+    {% if request.resolver_match.url_name == 'warehouse_analytics' %}<p><a href="{% url 'warehouse_analytics' %}">Сбросить фильтры</a></p>{% endif %}
+  {% else %}
+    <form method="get" class="filters">
+      <label>С <input type="date" name="start" value="{{ period.start }}" required></label>
+      <label>По <input type="date" name="end" value="{{ period.end }}" required></label>
+      <label>Канал <select name="channel">
+        <option value="all">Все заказы</option>
+        <option value="b2c" {% if period.channel == 'b2c' %}selected{% endif %}>B2C</option>
+        <option value="b2b" {% if period.channel == 'b2b' %}selected{% endif %}>B2B</option>
+      </select></label>
+      <button>Показать</button>
+    </form>
+    <p>Период по времени Бишкека.</p>
+    <section aria-labelledby="warehouse-period">
+      <h2 id="warehouse-period">Комплектация за период</h2>
+      <dl class="office-metrics operations-metrics">
+        <div><dt>Поступило заданий</dt><dd>{{ summary.received }}</dd></div>
+        <div><dt>Готово к отгрузке за период</dt><dd>{{ summary.completed }}</dd></div>
+        <div><dt>Готово в срок</dt><dd>{{ summary.on_time }}</dd></div>
+        <div><dt>Готово с опозданием</dt><dd>{{ summary.late }}</dd></div>
+        <div><dt>Среднее время сборки, мин</dt><dd>{{ summary.average_minutes|default_if_none:'—' }}</dd></div>
+        <div><dt>Задания с частичной сборкой</dt><dd>{{ summary.partial }}</dd></div>
+        <div><dt>Задания с расхождениями</dt><dd>{{ summary.discrepancies }}</dd></div>
+      </dl>
+      <p>Время сборки считается от начала успешной попытки до отправки задания. Срок выполнения — до готовности к отгрузке, включая ОТК. Показатели по срокам учитывают задания с установленным сроком.</p>
+    </section>
+    <section aria-labelledby="warehouse-queue">
+      <h2 id="warehouse-queue">Текущая очередь</h2>
+      <dl class="office-metrics operations-metrics">
+        <div><dt>Ожидают сборки</dt><dd>{{ summary.queued }}</dd></div>
+        <div><dt>Открыты и просрочены</dt><dd>{{ summary.overdue_open }}</dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="warehouse-employees">
+      <h2 id="warehouse-employees">Комплектовщики</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-employees"><table>
+        <thead><tr>
+          <th scope="col">Сотрудник</th><th scope="col">Завершено заданий</th><th scope="col">Товарных позиций</th>
+          <th scope="col">Среднее время, мин</th><th scope="col">В срок</th><th scope="col">С опозданием</th>
+          <th scope="col">Расхождения</th><th scope="col">Ошибки по чек-листу</th><th scope="col">Возобновления сборки</th>
+        </tr></thead>
+        <tbody>{% for row in employees %}<tr>
+          <th scope="row">{{ row.name }}</th><td>{{ row.completed }}</td><td>{{ row.positions }}</td>
+          <td>{{ row.average_minutes|default_if_none:'—' }}</td><td>{{ row.on_time }}</td><td>{{ row.late }}</td>
+          <td>{{ row.discrepancies }}</td><td>{{ row.errors }}</td><td>{{ row.corrections }}</td>
+        </tr>{% empty %}<tr><td colspan="9">За этот период событий комплектации нет.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="warehouse-quality">
+      <h2 id="warehouse-quality">Качество и возвраты за период</h2>
+      <dl class="office-metrics operations-metrics">
+        <div><dt>Недостачи по количеству</dt><dd>{{ quality.shortage }}</dd></div>
+        <div><dt>Повреждения упаковки</dt><dd>{{ quality.packaging_intact }}</dd></div>
+        <div><dt>Проблемы с маркировкой</dt><dd>{{ quality.label_readable }}</dd></div>
+        <div><dt>Несоответствия товаров</dt><dd>{{ quality.items_match }}</dd></div>
+        <div><dt>Количество не подтверждено ОТК</dt><dd>{{ quality.quantity_verified }}</dd></div>
+        <div><dt>Принято ОТК</dt><dd>{{ quality.accepted }}</dd></div>
+        <div><dt>Отклонено ОТК</dt><dd>{{ quality.rejected }}</dd></div>
+        <div><dt>Возвраты приняты на складе</dt><dd>{{ summary.returns }}</dd></div>
+      </dl>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

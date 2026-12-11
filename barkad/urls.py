@@ -51,6 +51,7 @@ urlpatterns = [
     path("office/settings/integrations/sms/", integration_settings.index, {"sms": True}, name="sms_settings"),
     path("office/settings/integrations/sms/nikita/", integration_settings.nikita, name="nikita_settings"),
     path("office/stock/", registry_web.stock, name="stock_office"),
+    path("office/warehouse/analytics/", registry_web.warehouse_report, name="warehouse_analytics"),
     path("office/deliveries/", registry_web.delivery_control, name="delivery_control"),
     path("office/delivery-overview/", registry_web.delivery_summary, name="delivery_summary"),
     path("office/finance/documents/", registry_web.finance_documents, name="finance_documents"),

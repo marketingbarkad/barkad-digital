@@ -16,7 +16,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import (
     bulk_crm, cold_chain, crm, delivery_monitor, delivery_overview, gopay, operations, order_corrections, redelivery, refunds, reporting, site_options,
-    office_documents, order_tracking, partner_finance, payment_register, receivables, retail_ui, stock_monitor,
+    office_documents, order_tracking, partner_finance, payment_register, receivables, retail_ui, stock_monitor, warehouse_analytics,
 )
 from .access import staff_role
 from .api import listing, paging
@@ -53,6 +53,18 @@ def register_page(request, template, load_rows, *, transient=()):
         query["offset"] = rows["next_offset"]
         rows["next_query"] = query.urlencode()
     return render(request, template, rows)
+
+
+@never_cache
+@login_required
+@require_http_methods(['GET'])
+def warehouse_report(request):
+    template = 'commerce/warehouse_analytics.html'
+    try:
+        context = warehouse_analytics.report(request.user, request.GET)
+    except Problem as problem:
+        return render(request, template, {'error': str(problem)}, status=problem.status)
+    return render(request, template, context)
 
 
 @never_cache

@@ -41,6 +41,9 @@
       {% endif %}
       {% if staff_role == 'warehouse' or staff_role == 'director' %}
         {% include 'commerce/office_link.html' with route='stock_office' label='Остатки' %}
+        {% if staff_role == 'director' or perms.commerce.dispatch_picking %}
+          {% include 'commerce/office_link.html' with route='warehouse_analytics' label='Аналитика склада' %}
+        {% endif %}
       {% endif %}
     </div>
     {% endif %}

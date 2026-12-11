@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -33,11 +33,11 @@ class WarehouseAnalyticsTests(TestCase):
     def at(self, hour, minute=0, *, day=26):
         return datetime(2026, 11, day, hour, minute, tzinfo=ZoneInfo('Asia/Bishkek'))
 
-    def task(self, key, assignee, positions, *, quality=False):
+    def task(self, key, assignee, positions, *, quality=False, confirmed_at=None):
         order = Order.objects.create(user=self.buyer, idempotency_key=key, request_hash='hash',
                                      total_minor=100, status='confirmed')
-        Audit.objects.filter(pk=Audit.objects.create(order=order, action='confirm', current='confirmed').pk
-                             ).update(happened_at=self.at(0))
+        with patch('django.utils.timezone.now', return_value=confirmed_at or self.at(0)):
+            Audit.objects.create(order=order, action='confirm', current='confirmed')
         for position in range(positions):
             sku = f'{key}-{position}'
             product = Product.objects.create(external_id=sku, sku=sku, name=sku, retail_price_minor=50)
@@ -58,9 +58,10 @@ class WarehouseAnalyticsTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
 
     def test_report_uses_warehouse_history_and_attributes_quality_to_the_picker(self):
-        first = self.task('first', self.picker, 1, quality=True)
+        first = self.task('first', self.picker, 1, quality=True, confirmed_at=self.at(23, 50, day=25))
         second = self.task('second', self.other, 2)
-        self.task('queued', self.other, 0)
+        queued = self.task('queued', self.other, 0)
+        Picking.objects.filter(pk=queued.pk).update(due_at=datetime(2000, 1, 1, tzinfo=ZoneInfo('Asia/Bishkek')))
         self.action(first, self.picker, self.at(23, 55, day=25), 'start')
         self.action(first, self.picker, self.at(0, 15), 'submit',
                     actual_lines=[{'sku': 'first-0', 'quantity': 2}], packaging=self.packaging)
@@ -80,7 +81,7 @@ class WarehouseAnalyticsTests(TestCase):
         response = self.client.get(self.url, self.period)
         self.assertContains(response, 'Аналитика склада')
         self.assertEqual(response.context['summary'], {
-            'received': 3, 'completed': 2, 'queued': 1, 'average_minutes': 15, 'on_time': 1, 'late': 1,
+            'received': 2, 'completed': 2, 'queued': 1, 'average_minutes': 15, 'on_time': 1, 'late': 1,
             'partial': 1, 'discrepancies': 1, 'returns': 1, 'overdue_open': 1,
         })
         rows = {row['employee']: row for row in response.context['employees']}
