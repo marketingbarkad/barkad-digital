@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 
-from commerce.models import Audit, Delivery, Order, OrderLine, Picking, Product, StaffProfile, WarehouseReturn
+from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, Product, Site, StaffProfile, WarehouseReturn
 
 
 class WarehouseAnalyticsTests(TestCase):
@@ -137,6 +137,45 @@ class WarehouseAnalyticsTests(TestCase):
         self.assertEqual(filtered.context['problem_products'], [])
         later = self.client.get(self.url, {'start': '2026-11-27', 'end': '2026-11-27'})
         self.assertEqual(later.context['problem_reasons'], [])
+
+    def test_lead_times_include_waits_and_compare_b2c_and_b2b_at_first_readiness(self):
+        retail = self.task('retail', self.picker, 1, quality=True, confirmed_at=self.at(23, 30, day=25))
+        wholesale = self.task('wholesale', self.other, 1, confirmed_at=self.at(0, 30))
+        legacy = self.task('legacy', self.other, 1)
+        Audit.objects.filter(order=legacy.order, action='confirm').delete()
+        site = Site.objects.create(company=Company.objects.create(name='Учебный партнёр'), name='Точка')
+        Order.objects.filter(pk=retail.order_id).update(created_at=self.at(22, day=25))
+        Order.objects.filter(pk=wholesale.order_id).update(created_at=self.at(0), site=site)
+        Order.objects.filter(pk=legacy.order_id).update(created_at=self.at(2), site=site)
+        self.action(retail, self.picker, self.at(0), 'start')
+        self.action(retail, self.picker, self.at(0, 20), 'submit',
+                    actual_lines=[{'sku': 'retail-0', 'quantity': 2}], packaging=self.packaging)
+        self.action(retail, self.quality, self.at(1), 'inspect', decision='accept', reason='Проверено',
+                    inspection={**self.packaging, 'items_match': True, 'quantity_verified': True})
+        for task, sku, hour in ((wholesale, 'wholesale-0', 1), (legacy, 'legacy-0', 2)):
+            self.action(task, self.other, self.at(hour), 'start')
+            self.action(task, self.other, self.at(hour, 30), 'submit',
+                        actual_lines=[{'sku': sku, 'quantity': 2}], packaging=self.packaging)
+        with patch('django.utils.timezone.now', return_value=self.at(3)):
+            Audit.objects.create(order=retail.order, action='picking_ready', current='ready')
+        with patch('django.utils.timezone.now', return_value=self.at(3, day=27)):
+            Audit.objects.create(order=retail.order, action='picking_ready', current='ready')
+
+        self.client.force_login(self.director)
+        response = self.client.get(self.url, self.period)
+        self.assertContains(response, 'От поступления заказа до готовности к отгрузке')
+        rows = response.context['lead_times']
+        self.assertEqual(rows, [
+            {'channel': 'B2C', 'completed': 1, 'orders_measured': 1, 'warehouse_measured': 1,
+             'order_minutes': 180, 'warehouse_minutes': 90},
+            {'channel': 'B2B', 'completed': 2, 'orders_measured': 2, 'warehouse_measured': 1,
+             'order_minutes': 60, 'warehouse_minutes': 60},
+        ])
+        wholesale_report = self.client.get(self.url, {**self.period, 'channel': 'b2b'})
+        self.assertEqual(wholesale_report.context['lead_times'], rows[1:])
+        tomorrow = self.client.get(self.url, {'start': '2026-11-27', 'end': '2026-11-27'})
+        self.assertEqual([row['completed'] for row in tomorrow.context['lead_times']], [0, 0])
+        self.assertIsNone(tomorrow.context['lead_times'][0]['order_minutes'])
 
     def test_only_director_and_warehouse_dispatcher_can_open_report(self):
         for employee, expected in ((self.buyer, 403), (self.picker, 403), (self.quality, 403),
