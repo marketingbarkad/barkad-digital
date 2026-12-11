@@ -300,3 +300,28 @@ class OfficeRegistryTests(TestCase):
             call_command("generate_daily_order_reports", stdout=StringIO())
             call_command("deliver_daily_order_reports", stdout=StringIO())
         self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_report_email_waits_for_configured_bishkek_time(self):
+        director = get_user_model().objects.create_user("timed-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        preset = ReportPreset.objects.create(
+            user=director, name="Сводка по времени", parameters={"channel": "b2b"}, daily_from=date(2026, 11, 19),
+            daily_result={"date": "2026-11-19", "orders": 3, "ordered_total_minor": 432100},
+        )
+        route = f"/office/reports/{preset.pk}/daily-email/"
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 20, 3, 29, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            self.assertEqual(self.client.post(route, {"enabled": "1", "send_time": "25:00"}).status_code, 400)
+            self.assertRedirects(self.client.post(route, {"enabled": "1", "send_time": "09:30"}), "/office/reports/")
+            self.assertContains(self.client.get("/office/reports/"), 'value="09:30"')
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            self.assertFalse(getattr(mail, "outbox", []))
+            preset.refresh_from_db()
+            self.assertEqual(preset.daily_email_delivery, {})
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 20, 3, 30, tzinfo=timezone.utc)):
+            for _ in range(2):
+                call_command("deliver_daily_order_reports", stdout=StringIO())
+        message, = mail.outbox
+        self.assertEqual(message.to, [director.email])
+        self.assertEqual(message.attachments[0][0], "barkad-daily-orders-2026-11-19.csv")
