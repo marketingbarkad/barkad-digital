@@ -26,7 +26,8 @@
       <table aria-labelledby="receivables-title">
         <thead><tr>
           <th scope="col">Компания</th><th scope="col">Точка</th><th scope="col">Долг</th>
-          <th scope="col">Просрочено</th><th scope="col">Кредитный лимит</th><th scope="col">Последняя сверка</th>
+          <th scope="col">Просрочено</th><th scope="col">Не просрочено</th><th scope="col">Кредитный лимит</th>
+          <th scope="col">Последняя сверка</th><th scope="col">Ответственный менеджер</th>
         </tr></thead>
         <tbody>
           {% for row in items %}
@@ -36,13 +37,15 @@
             {% if row.as_of %}
               <td>{{ row.amounts.debt_minor|som }}</td>
               <td>{{ row.amounts.overdue_minor|som }}</td>
+              <td>{% if row.current_debt_minor != None %}{{ row.current_debt_minor|som }}{% else %}—{% endif %}</td>
               <td>{% if row.amounts.credit_limit_minor != None %}{{ row.amounts.credit_limit_minor|som }}{% else %}—{% endif %}</td>
               <td><time datetime="{{ row.as_of|date:'c' }}">{{ row.as_of|date:"d.m.Y H:i" }}</time></td>
             {% else %}
-              <td colspan="4">Данные ещё не поступили</td>
+              <td colspan="5">Данные ещё не поступили</td>
             {% endif %}
+            <td>{{ row.manager|default_if_none:"—" }}</td>
           </tr>
-          {% empty %}<tr><td colspan="6">Торговые точки не найдены.</td></tr>{% endfor %}
+          {% empty %}<tr><td colspan="8">Торговые точки не найдены.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>

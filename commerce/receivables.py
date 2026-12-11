@@ -19,7 +19,7 @@ def sites(user, filters):
 
     latest = AccountSnapshot.objects.filter(site_id=OuterRef("pk")).order_by("-version")
     rows = (Site.objects.filter(company__name__icontains=company, name__icontains=site)
-            .select_related("company")
+            .select_related("company__manager")
             .annotate(balance_amounts=Subquery(latest.values("amounts")[:1]),
                       balance_as_of=Subquery(latest.values("as_of")[:1]))
             .order_by("company__name", "company_id", "name", "pk"))
@@ -32,6 +32,11 @@ def sites(user, filters):
 
 
 def row(site):
+    amounts = site.balance_amounts or {}
+    debt = amounts.get("debt_minor")
+    overdue = amounts.get("overdue_minor")
+    manager = site.company.manager
     return {"site_id": site.pk, "site": site.name, "company": site.company.name,
             "active": site.active and site.company.active, "as_of": site.balance_as_of,
-            "amounts": site.balance_amounts}
+            "amounts": site.balance_amounts, "manager": manager.username if manager else None,
+            "current_debt_minor": debt - overdue if debt is not None and overdue is not None else None}
