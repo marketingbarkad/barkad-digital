@@ -238,6 +238,7 @@ class ExceptionFlowTests(TestCase):
         Membership.objects.create(user=self.partner, site=second_site)
         private_site = Site.objects.create(company=self.site.company, name="Private shop")
         claims = []
+        created_at = timezone.now()
         for index, site in enumerate((self.site, self.site, second_site, private_site)):
             order = self.direct_order(partner=True, key=f"feed-order-{index}")
             Order.objects.filter(pk=order.pk).update(site=site)
@@ -245,6 +246,7 @@ class ExceptionFlowTests(TestCase):
                 line=order.lines.get(), user=self.partner, quantity=1, reason=f"Claim {index}",
                 status="accepted" if index != 1 else "open", idempotency_key=f"feed-claim-{index}",
             ))
+            Claim.objects.filter(pk=claims[-1].pk).update(created_at=created_at + timedelta(seconds=index))
         self.client.force_login(self.partner)
         url = API + "/claims"
         params = {"site_id": str(self.site.pk), "limit": 1}
