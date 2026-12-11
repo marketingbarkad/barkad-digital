@@ -1,9 +1,12 @@
 from datetime import datetime, timezone
+from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import TestCase
 
-from commerce.models import Company, Membership, Order, Site, StaffProfile
+from commerce.models import Company, Membership, Order, ReportPreset, Site, StaffProfile
 
 
 API = "/api/v1"
@@ -91,3 +94,51 @@ class OfficeRegistryTests(TestCase):
         self.assertEqual(self.client.get(url).context["overview"]["metrics"]["orders"], 0)
         StaffProfile.objects.filter(user=self.first).update(role="warehouse")
         self.assertEqual(self.client.get(url).status_code, 403)
+
+
+    def test_director_schedules_previous_bishkek_day_once(self):
+        director = get_user_model().objects.create_user("daily-director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+        result = self.post("/office/saved-reports", {"name": "Ежедневные заказы", "channel": "b2b"})
+        self.assertEqual(result.status_code, 201)
+        preset = ReportPreset.objects.get(pk=result.json()["id"])
+        route = f"/office/reports/{preset.pk}/daily/"
+        self.client.force_login(self.first)
+        self.assertEqual(self.client.post(route, {"enabled": "1"}).status_code, 403)
+        self.client.force_login(director)
+        self.assertContains(self.client.get("/office/reports/"), route)
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 19, 8, tzinfo=timezone.utc)):
+            self.assertRedirects(self.client.post(route, {"enabled": "1"}), "/office/reports/")
+
+        for key, amount, hour, site in (("included", 1500, 17, self.site), ("next-day", 2500, 18, self.site),
+                                        ("wrong-channel", 5000, 17, None)):
+            order = Order.objects.create(user=self.client_user, site=site, total_minor=amount, idempotency_key=key)
+            Order.objects.filter(pk=order.pk).update(created_at=datetime(2026, 11, 19, hour, tzinfo=timezone.utc))
+
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 19, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            preset.refresh_from_db()
+            expected = {"date": "2026-11-19", "orders": 1, "ordered_total_minor": 1500}
+            self.assertEqual(preset.daily_result, expected)
+            Order.objects.filter(idempotency_key="included").update(total_minor=9000)
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            preset.refresh_from_db()
+            self.assertEqual(preset.daily_result, expected)
+        page = self.client.get("/office/reports/")
+        self.assertContains(page, "Последний ежедневный отчёт")
+        self.assertContains(page, "1500")
+
+        StaffProfile.objects.filter(user=director).update(role="manager")
+        self.assertNotContains(self.client.get("/office/reports/"), "Последний ежедневный отчёт")
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 20, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+        preset.refresh_from_db()
+        self.assertEqual(preset.daily_result, expected)
+
+        StaffProfile.objects.filter(user=director).update(role="director")
+        self.assertRedirects(self.client.post(route, {"enabled": "0"}), "/office/reports/")
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 21, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+        preset.refresh_from_db()
+        self.assertEqual(preset.daily_result, expected)
