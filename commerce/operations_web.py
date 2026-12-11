@@ -3,7 +3,7 @@ from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -111,10 +111,17 @@ def returns(request):
             error, status = str(problem), problem.status
     history = Audit.objects.filter(action__in=("warehouse_receive", "warehouse_quality"))
     history = history.select_related("actor", "return_measurement").order_by("happened_at", "pk")
-    listing = filter_returns(rows, return_query, return_status).prefetch_related(
-        "identified_entries__identified_by", "identified_entries__registered_by",
-        Prefetch("delivery__audit_set", queryset=history, to_attr="return_history"),
-    )
+    origin = Audit.objects.filter(delivery_id=OuterRef("delivery_id"), action__in=("delivery_partial", "delivery_fail"))
+    origin = origin.order_by("happened_at", "pk")
+    listing = (filter_returns(rows, return_query, return_status)
+               .select_related("delivery__order__site__company", "delivery__order__user__customer_profile",
+                               "delivery__assignee__staff_profile")
+               .annotate(origin_actor=Subquery(origin.values("actor__username")[:1]),
+                         origin_reason=Subquery(origin.values("reason")[:1]))
+               .prefetch_related(
+                   "identified_entries__identified_by", "identified_entries__registered_by",
+                   Prefetch("delivery__audit_set", queryset=history, to_attr="return_history"),
+               ))
     tasks = Paginator(listing, 60).get_page(pages.get("returns_page"))
     unidentified = Paginator(operations.unidentified_returns(request.user), 30).get_page(pages.get("queue"))
     prev_return, next_return = page_links(tasks, "returns_page", filters)

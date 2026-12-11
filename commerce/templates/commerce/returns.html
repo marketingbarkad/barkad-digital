@@ -62,7 +62,19 @@
   <section class="work-item">
     <h2>Возврат по заказу {{ row.delivery.order_id }} · попытка {{ row.delivery.attempt }}</h2>
     <p>{% if row.status == 'expected' %}Ожидается{% elif row.status == 'received' %}{{ row.receipt_label }}{% else %}Оценка качества проведена · {{ row.decision_label }}. {{ row.receipt_label }}{% endif %}</p>
-    <p>ID поставки <code>{{ row.delivery_id }}</code></p>
+    <dl>
+      <dt>ID поставки</dt><dd><code>{{ row.delivery_id }}</code></dd>
+      {% with order=row.delivery.order assignee=row.delivery.assignee %}
+      {% if order.site_id %}
+      <dt>Компания и торговая точка</dt><dd>{{ order.site.company.name }} · {{ order.site.name }}</dd>
+      {% else %}
+      <dt>Покупатель</dt><dd>{{ order.user.customer_profile.name|default:"Имя не указано" }}</dd>
+      {% endif %}
+      <dt>Исполнитель доставки</dt><dd>{{ assignee.staff_profile.display_name|default:assignee.get_username }}</dd>
+      {% endwith %}
+      <dt>Возврат зафиксировал</dt><dd>{{ row.origin_actor|default:"Нет записи" }}</dd>
+      <dt>Причина возврата</dt><dd>{{ row.origin_reason|default:"Не указана" }}</dd>
+    </dl>
     {% if role == 'quality' %}
     <p><a href="{% url 'order_cold_chain' row.delivery.order_id %}?delivery_id={{ row.delivery_id }}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}, попытка {{ row.delivery.attempt }}">Холодовая цепь</a></p>
     {% elif role == 'director' %}
