@@ -615,6 +615,24 @@ def export_preset(user, preset_id):
     return export_orders(user, report_preset(saved_reports(user), preset_id).parameters)
 
 
+def export_daily_report(user, preset_id):
+    require_role(user, "director")
+    row = report_preset(saved_reports(user), preset_id)
+    snapshot = row.daily_result
+    if not snapshot:
+        raise missing()
+    day = date.fromisoformat(snapshot["date"]).isoformat()
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="barkad-daily-orders-{day}.csv"'
+    response["Cache-Control"] = "no-store"
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(("date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone"))
+    writer.writerow((day, row.parameters["channel"], row.parameters.get("status") or "all",
+                     snapshot["orders"], snapshot["ordered_total_minor"], "KGS", str(BISHKEK)))
+    return response
+
+
 @transaction.atomic
 def set_daily_report(user, preset_id, enabled):
     require_role(user, "director")

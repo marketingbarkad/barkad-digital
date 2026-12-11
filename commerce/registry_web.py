@@ -480,6 +480,16 @@ def report_daily_schedule(request, preset_id):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
+def report_daily_csv(request, preset_id):
+    try:
+        return reporting.export_daily_report(request.user, preset_id)
+    except Problem as problem:
+        return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET"])
 def b2b_purchases(request):
     def load_rows():
         metadata, rows = reporting.b2b_purchases(request.user, request.GET)
