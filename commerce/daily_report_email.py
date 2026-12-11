@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -15,7 +16,7 @@ from .models import ReportPreset
 
 
 @transaction.atomic
-def set_recipient(user, preset_id, enabled):
+def set_recipient(user, preset_id, enabled, send_time=None):
     require_role(user, "director")
     row = reporting.report_preset(reporting.saved_reports(user).select_for_update(), preset_id)
     if enabled not in {"0", "1"}:
@@ -26,17 +27,26 @@ def set_recipient(user, preset_id, enabled):
             validate_email(address)
         except ValidationError:
             raise Problem("missing_report_email", "Укажите действующий email в учётной записи.") from None
+        if send_time is not None:
+            try:
+                row.daily_email_send_time = datetime.strptime(send_time, "%H:%M").time()
+            except ValueError:
+                raise bad_input("send_time") from None
     row.daily_email_to = address
-    row.save(update_fields=("daily_email_to",))
+    row.save(update_fields=("daily_email_to", "daily_email_send_time"))
 
 
 @transaction.atomic
-def claim_message(preset_id, today):
+def claim_message(preset_id, now):
+    today = now.date()
     row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lt=today).first()
     period = reporting.closed_report_period(row, today) if row else None
     if period is None or not row.daily_email_to:
         return None
     start, end = period
+    send_date = date.fromisoformat(end) + timedelta(days=1)
+    if now < datetime.combine(send_date, row.daily_email_send_time, tzinfo=reporting.BISHKEK):
+        return None
     if (row.daily_result.get("date") != end or row.daily_result.get("period_start", end) != start
             or row.daily_email_delivery.get("date", "") >= end):
         return None
@@ -59,10 +69,10 @@ def deliver():
     counts = Counter({"sent": 0, "unconfirmed": 0})
     if not settings.BARKAD_REPORT_EMAIL_ENABLED:
         return counts
-    today = timezone.localdate(timezone=reporting.BISHKEK)
-    ready = ReportPreset.objects.filter(daily_from__lt=today).exclude(daily_email_to="")
+    now = timezone.localtime(timezone=reporting.BISHKEK)
+    ready = ReportPreset.objects.filter(daily_from__lt=now.date()).exclude(daily_email_to="")
     for preset_id in list(ready.values_list("pk", flat=True)):
-        claimed = claim_message(preset_id, today)
+        claimed = claim_message(preset_id, now)
         if claimed is None:
             continue
         message, day_text = claimed

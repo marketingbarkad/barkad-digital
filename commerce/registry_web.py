@@ -459,7 +459,8 @@ def reports(request):
             spec = reporting.preset_view(row)
             if can_schedule:
                 spec.update(daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
-                            daily_email_delivery=row.daily_email_delivery, report_cadence=row.report_cadence)
+                            daily_email_delivery=row.daily_email_delivery, report_cadence=row.report_cadence,
+                            daily_email_send_time=row.daily_email_send_time)
             specs.append(spec)
         overview = reporting.dashboard(request.user, params)
     except Problem as problem:
@@ -487,7 +488,8 @@ def report_daily_schedule(request, preset_id):
 @require_http_methods(["POST"])
 def report_daily_email(request, preset_id):
     try:
-        daily_report_email.set_recipient(request.user, preset_id, request.POST.get("enabled"))
+        daily_report_email.set_recipient(request.user, preset_id, request.POST.get("enabled"),
+                                         request.POST.get("send_time"))
     except Problem as problem:
         return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
     return redirect("report_office")

@@ -1,4 +1,5 @@
 import uuid
+from datetime import time
 
 from django.conf import settings
 from django.db import models
@@ -1470,6 +1471,7 @@ class ReportPreset(Identified):
     daily_from = models.DateField(null=True, blank=True)
     daily_result = models.JSONField(default=dict, blank=True)
     daily_email_to = models.EmailField(blank=True)
+    daily_email_send_time = models.TimeField(default=time(0, 0))
     daily_email_delivery = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
