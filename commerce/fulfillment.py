@@ -349,6 +349,10 @@ def receive_handoff(delivery, order, actor, data):
     return delivery_view(delivery)
 
 
+def can_handle_colleagues_handoffs(user):
+    return user.has_perm("commerce.confirm_warehouse_handoff") or user.has_perm("commerce.dispatch_picking")
+
+
 @transaction.atomic
 def confirm_handoff(actor, delivery_id, data):
     require_role(actor, "warehouse")
@@ -357,7 +361,7 @@ def confirm_handoff(actor, delivery_id, data):
         raise missing()
     order = Order.objects.select_for_update().get(pk=delivery.order_id)
     task = Picking.objects.select_for_update().filter(order=order).first()
-    if task is None or (task.assignee_id not in (None, actor.pk) and not actor.has_perm("commerce.dispatch_picking")):
+    if task is None or (task.assignee_id not in (None, actor.pk) and not can_handle_colleagues_handoffs(actor)):
         raise missing()
     check_version(delivery, data)
     if delivery.status != "assigned" or task.status != "ready" or order.status != "confirmed":

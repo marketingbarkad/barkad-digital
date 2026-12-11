@@ -20,37 +20,16 @@
       <button type="submit">Сохранить рабочие контакты</button>
     </form>
     {% endif %}
-    {% if record.picking_dispatch %}
-    <section aria-labelledby="picking-dispatch-title">
-      <h3 id="picking-dispatch-title">Полномочия старшего смены</h3>
-      <p>Право открывает распределение заданий, работу с отгрузкой по заданиям коллег и аналитику склада.</p>
-      {% if record.picking_dispatch == 'group' %}
-      <p>Право действует через группу.</p>
-      {% else %}
-      <p>{% if record.picking_dispatch == 'granted' %}Право выдано.{% else %}Право отсутствует.{% endif %}</p>
-      {% if record.status == 'active' or record.picking_dispatch == 'granted' %}
-      <form method="post">
-        {% csrf_token %}<input type="hidden" name="version" value="{{ record.version }}">
-        <input type="hidden" name="action" value="picking_dispatch">
-        <label>Основание <input name="reason" maxlength="400" required></label>
-        {% if record.picking_dispatch == 'granted' %}
-        <button name="access" value="revoke">Отозвать право</button>
-        {% else %}
-        <button name="access" value="grant">Выдать право</button>
-        {% endif %}
-      </form>
-      {% endif %}
-      {% endif %}
-    </section>
-    {% endif %}
+    {% include "commerce/staff_warehouse_permission.html" with state=record.picking_dispatch permission_action="picking_dispatch" label="Полномочия старшего смены" summary="Право открывает распределение заданий, работу с отгрузкой по заданиям коллег и аналитику склада." %}
+    {% include "commerce/staff_warehouse_permission.html" with state=record.shipping_handoff permission_action="shipping_handoff" label="Полномочия сотрудника отгрузки" summary="Право открывает очередь отгрузки и подтверждение передачи по заданиям коллег." %}
     <ol>
       {% for event in events reversed %}
       <li>
         <strong>{{ event.action_label }}</strong> · <time datetime="{{ event.created_at }}">{{ event.timestamp|date:"d.m.Y H:i" }}</time>
         <dl>
           {% if event.action != 'client_contacts' %}
-          <dt>{% if event.action == 'picking_dispatch' %}Доступ до изменения{% else %}Предыдущий статус{% endif %}</dt><dd>{{ event.previous_label }}</dd>
-          <dt>{% if event.action == 'picking_dispatch' %}Доступ после изменения{% else %}Новый статус{% endif %}</dt><dd>{{ event.current_label }}</dd>
+          <dt>{% if event.warehouse_permission %}Доступ до изменения{% else %}Предыдущий статус{% endif %}</dt><dd>{{ event.previous_label }}</dd>
+          <dt>{% if event.warehouse_permission %}Доступ после изменения{% else %}Новый статус{% endif %}</dt><dd>{{ event.current_label }}</dd>
           {% endif %}
           <dt>Кто изменил</dt><dd>{{ event.actor }}</dd>
           {% if event.reason %}<dt>Основание</dt><dd>{{ event.reason }}</dd>{% endif %}

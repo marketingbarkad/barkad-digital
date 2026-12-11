@@ -274,6 +274,7 @@ class Delivery(Identified):
     transport_notes = models.CharField(max_length=400, blank=True, default="")
 
     class Meta:
+        permissions = [("confirm_warehouse_handoff", "Can confirm warehouse handoffs for other pickers")]
         constraints = [
             models.UniqueConstraint(fields=["plan", "position"], name="unique_plan_stop_position"),
             models.UniqueConstraint(fields=["order", "attempt"], name="unique_order_delivery_attempt"),

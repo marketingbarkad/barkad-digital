@@ -54,7 +54,7 @@ def shipping(request):
         state = request.GET.get("state", "ready")
         if state not in ("ready", "handed_off"):
             raise bad_input("state")
-        if role in ("logist", "director") or actor.has_perm("commerce.dispatch_picking"):
+        if role in ("logist", "director") or fulfillment.can_handle_colleagues_handoffs(actor):
             rows = Picking.objects.all()
         else:
             rows = fulfillment.visible_picking(actor)

@@ -18,8 +18,10 @@ from .models import ApiSession, StaffInvitation, StaffProfile
 User = get_user_model()
 PRIVILEGED_ROLES = {"director", "manager"}
 DJANGO_STAFF_ROLES = {"manager", "warehouse", "logist", "quality"}
-PICKING_PERMISSION = {"content_type__app_label": "commerce", "content_type__model": "picking",
-                      "codename": "dispatch_picking"}
+WAREHOUSE_PERMISSIONS = {
+    "picking_dispatch": ("picking", "dispatch_picking"),
+    "shipping_handoff": ("delivery", "confirm_warehouse_handoff"),
+}
 
 
 def require_management(actor):
@@ -57,7 +59,8 @@ def staff_detail(actor, employee):
     contact = {"client_phone": row.client_phone, "client_email": row.client_email} if actor.is_superuser else {}
     access = {}
     if actor.is_superuser and row.role == StaffProfile.Role.WAREHOUSE and not row.user.is_superuser:
-        access["picking_dispatch"] = picking_dispatch_state(row.user)
+        access = {action: warehouse_permission_state(row.user, warehouse_permission(action))
+                  for action in WAREHOUSE_PERMISSIONS}
     return staff_view(row) | contact | access | {"history": [
         {"action": event.action, "previous": event.previous, "current": event.current,
          "actor": event.actor.username, "reason": event.reason, "created_at": event.created_at.isoformat()}
@@ -65,11 +68,15 @@ def staff_detail(actor, employee):
     ]}
 
 
-def picking_dispatch_state(user):
-    permission = Permission.objects.filter(**PICKING_PERMISSION)
+def warehouse_permission(action):
+    model, codename = WAREHOUSE_PERMISSIONS[action]
+    return Permission.objects.filter(content_type__app_label="commerce", content_type__model=model, codename=codename)
+
+
+def warehouse_permission_state(user, permission):
     if user.groups.filter(permissions__in=permission).exists():
         return 'group'
-    return 'granted' if user.user_permissions.filter(**PICKING_PERMISSION).exists() else 'not_granted'
+    return 'granted' if user.user_permissions.filter(pk__in=permission).exists() else 'not_granted'
 
 
 def check_form_version(profile, data):
@@ -81,7 +88,7 @@ def check_form_version(profile, data):
 
 
 @transaction.atomic
-def change_picking_dispatch(actor, employee, data):
+def change_warehouse_permission(actor, employee, data, permission_action):
     require_management(actor)
     if not actor.is_superuser or actor.pk == employee:
         raise forbidden()
@@ -99,20 +106,21 @@ def change_picking_dispatch(actor, employee, data):
         raise bad_input('access')
     if action == 'grant' and not profile.user.is_active:
         raise Problem('invalid_transition', 'Выдать право можно активному сотруднику склада.', 409)
-    previous = picking_dispatch_state(profile.user)
+    permissions = warehouse_permission(permission_action)
+    previous = warehouse_permission_state(profile.user, permissions)
     if previous == 'group':
         raise Problem('invalid_transition', 'Право действует через группу. Измените членство в группе.', 409)
     current = 'granted' if action == 'grant' else 'not_granted'
     if current == previous:
         return
-    permission = Permission.objects.get(**PICKING_PERMISSION)
+    permission = permissions.get()
     if action == 'grant':
         profile.user.user_permissions.add(permission)
     else:
         profile.user.user_permissions.remove(permission)
     profile.version += 1
     profile.save(update_fields=('version',))
-    profile.changes.create(actor=actor, action='picking_dispatch', previous=previous, current=current, reason=reason)
+    profile.changes.create(actor=actor, action=permission_action, previous=previous, current=current, reason=reason)
 
 
 @transaction.atomic

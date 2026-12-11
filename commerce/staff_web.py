@@ -64,8 +64,8 @@ def history(request, employee):
     try:
         if request.method == "POST":
             action = request.POST.get('action', 'client_contacts')
-            if action == 'picking_dispatch':
-                staff.change_picking_dispatch(request.user, employee, request.POST)
+            if action in staff.WAREHOUSE_PERMISSIONS:
+                staff.change_warehouse_permission(request.user, employee, request.POST, action)
             elif action == 'client_contacts':
                 staff.change_client_contacts(request.user, employee, request.POST)
             else:
@@ -79,10 +79,12 @@ def history(request, employee):
     actions = {"invite": "Приглашение создано", "activate": "Доступ активирован",
                "deactivate": "Доступ отключён", "reinvite": "Выдан новый код",
                "client_contacts": "Рабочие контакты изменены",
-               "picking_dispatch": "Полномочия старшего смены изменены"}
+               "picking_dispatch": "Полномочия старшего смены изменены",
+               "shipping_handoff": "Полномочия сотрудника отгрузки изменены"}
     events = [
         {**event, "action_label": actions.get(event["action"], event["action"]),
          "previous_label": states.get(event["previous"], "—"), "current_label": states.get(event["current"], "—"),
+         "warehouse_permission": event["action"] in staff.WAREHOUSE_PERMISSIONS,
          "timestamp": parse_datetime(event["created_at"])}
         for event in record["history"]
     ]
