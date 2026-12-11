@@ -1,0 +1,105 @@
+﻿from datetime import datetime
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.test import TestCase
+
+from commerce.models import Audit, Delivery, Order, OrderLine, Picking, Product, StaffProfile, WarehouseReturn
+
+
+class WarehouseAnalyticsTests(TestCase):
+    url = '/office/warehouse/analytics/'
+    period = {'start': '2026-11-26', 'end': '2026-11-26'}
+    packaging = {'packaging_intact': True, 'label_readable': True}
+
+    def employee(self, name, role):
+        user = get_user_model().objects.create_user(name)
+        StaffProfile.objects.create(user=user, role=role)
+        return user
+
+    def setUp(self):
+        self.director = self.employee('director', 'director')
+        self.lead = self.employee('lead', 'warehouse')
+        self.lead.user_permissions.add(Permission.objects.get(content_type__app_label='commerce',
+                                                              codename='dispatch_picking'))
+        self.picker = self.employee('picker', 'warehouse')
+        self.other = self.employee('second-picker', 'warehouse')
+        self.quality = self.employee('inspector', 'quality')
+        self.buyer = get_user_model().objects.create_user('buyer')
+        self.courier = self.employee('courier', 'courier')
+
+    def at(self, hour, minute=0, *, day=26):
+        return datetime(2026, 11, day, hour, minute, tzinfo=ZoneInfo('Asia/Bishkek'))
+
+    def task(self, key, assignee, positions, *, quality=False):
+        order = Order.objects.create(user=self.buyer, idempotency_key=key, request_hash='hash',
+                                     total_minor=100, status='confirmed')
+        Audit.objects.filter(pk=Audit.objects.create(order=order, action='confirm', current='confirmed').pk
+                             ).update(happened_at=self.at(0))
+        for position in range(positions):
+            sku = f'{key}-{position}'
+            product = Product.objects.create(external_id=sku, sku=sku, name=sku, retail_price_minor=50)
+            OrderLine.objects.create(order=order, product=product, sku=sku, name=sku, quantity=2,
+                                     unit='шт', unit_price_minor=50)
+        return Picking.objects.create(order=order, assignee=assignee, due_at=self.at(2), quality_required=quality)
+
+    def action(self, task, user, at, action, **fields):
+        self.client.force_login(user)
+        task.refresh_from_db()
+        endpoint = 'quality' if action == 'inspect' else 'actions'
+        payload = {'version': task.version, **fields}
+        if endpoint == 'actions':
+            payload['action'] = action
+        with patch('django.utils.timezone.now', return_value=at):
+            response = self.client.post(f'/api/v1/picking-tasks/{task.order_id}/{endpoint}', payload,
+                                        content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_report_uses_warehouse_history_and_attributes_quality_to_the_picker(self):
+        first = self.task('first', self.picker, 1, quality=True)
+        second = self.task('second', self.other, 2)
+        self.task('queued', self.other, 0)
+        self.action(first, self.picker, self.at(23, 55, day=25), 'start')
+        self.action(first, self.picker, self.at(0, 15), 'submit',
+                    actual_lines=[{'sku': 'first-0', 'quantity': 2}], packaging=self.packaging)
+        self.action(first, self.quality, self.at(1), 'inspect', decision='accept', reason='Проверено',
+                    inspection={**self.packaging, 'items_match': True, 'quantity_verified': True})
+        self.action(second, self.other, self.at(1, 45), 'start')
+        self.action(second, self.other, self.at(2), 'submit', reason='Недостача',
+                    actual_lines=[{'sku': 'second-0', 'quantity': 1}, {'sku': 'second-1', 'quantity': 2}],
+                    packaging={**self.packaging, 'packaging_intact': False})
+        self.action(second, self.other, self.at(2, 5), 'reopen', reason='Исправление')
+        self.action(second, self.other, self.at(2, 15), 'submit', packaging=self.packaging,
+                    actual_lines=[{'sku': 'second-0', 'quantity': 2}, {'sku': 'second-1', 'quantity': 2}])
+        delivery = Delivery.objects.create(order=second.order, assignee=self.courier)
+        WarehouseReturn.objects.create(delivery=delivery, expected_lines={'second-0': 1}, received_at=self.at(4))
+
+        self.client.force_login(self.director)
+        response = self.client.get(self.url, self.period)
+        self.assertContains(response, 'Аналитика склада')
+        self.assertEqual(response.context['summary'], {
+            'received': 3, 'completed': 2, 'queued': 1, 'average_minutes': 15, 'on_time': 1, 'late': 1,
+            'partial': 1, 'discrepancies': 1, 'returns': 1, 'overdue_open': 1,
+        })
+        rows = {row['employee']: row for row in response.context['employees']}
+        self.assertEqual(set(rows), {'picker', 'second-picker'})
+        self.assertEqual((rows['picker']['positions'], rows['picker']['average_minutes'], rows['picker']['on_time']),
+                         (1, 20, 1))
+        self.assertEqual((rows['second-picker']['positions'], rows['second-picker']['corrections']), (2, 1))
+        self.assertEqual(response.context['quality']['shortage'], 1)
+        self.assertEqual(response.context['quality']['packaging_intact'], 1)
+        self.assertEqual(response.context['quality']['accepted'], 1)
+        later = self.client.get(self.url, {'start': '2026-11-27', 'end': '2026-11-27'})
+        self.assertEqual(later.context['summary']['completed'], 0)
+        self.assertIsNone(later.context['summary']['average_minutes'])
+
+    def test_only_director_and_warehouse_dispatcher_can_open_report(self):
+        for employee, expected in ((self.buyer, 403), (self.picker, 403), (self.quality, 403),
+                                   (self.lead, 200), (self.director, 200)):
+            with self.subTest(employee=employee.username):
+                self.client.force_login(employee)
+                self.assertEqual(self.client.get(self.url, self.period).status_code, expected)
+        self.assertIn(f'href="{self.url}"', self.client.get('/office/stock/').content.decode())
+        self.assertEqual(self.client.get(self.url, {**self.period, 'end': '2026-11-25'}).status_code, 400)
