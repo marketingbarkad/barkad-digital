@@ -60,6 +60,8 @@ class WarehouseAnalyticsTests(TestCase):
     def test_report_uses_warehouse_history_and_attributes_quality_to_the_picker(self):
         first = self.task('first', self.picker, 1, quality=True, confirmed_at=self.at(23, 50, day=25))
         second = self.task('second', self.other, 2)
+        site = Site.objects.create(company=Company.objects.create(name='Оптовый партнёр'), name='Точка')
+        Order.objects.filter(pk=second.order_id).update(site=site)
         queued = self.task('queued', self.other, 0)
         Picking.objects.filter(pk=queued.pk).update(due_at=datetime(2000, 1, 1, tzinfo=ZoneInfo('Asia/Bishkek')))
         self.action(first, self.picker, self.at(23, 55, day=25), 'start')
@@ -76,6 +78,7 @@ class WarehouseAnalyticsTests(TestCase):
                     actual_lines=[{'sku': 'second-0', 'quantity': 2}, {'sku': 'second-1', 'quantity': 2}])
         delivery = Delivery.objects.create(order=second.order, assignee=self.courier)
         WarehouseReturn.objects.create(delivery=delivery, expected_lines={'second-0': 1}, received_at=self.at(4))
+        Picking.objects.filter(pk=second.pk).update(status='handed_off')
 
         self.client.force_login(self.director)
         response = self.client.get(self.url, self.period)
@@ -92,6 +95,16 @@ class WarehouseAnalyticsTests(TestCase):
         self.assertEqual(response.context['quality']['shortage'], 1)
         self.assertEqual(response.context['quality']['packaging_intact'], 1)
         self.assertEqual(response.context['quality']['accepted'], 1)
+        self.assertEqual(response.context['channel_operations'], [
+            {'channel': 'B2C', 'received': 1, 'completed': 1, 'positions': 1, 'average_minutes': 20,
+             'errors': 0, 'partial': 0, 'late': 0, 'ready_now': 1},
+            {'channel': 'B2B', 'received': 1, 'completed': 1, 'positions': 2, 'average_minutes': 10,
+             'errors': 1, 'partial': 1, 'late': 1, 'ready_now': 0},
+        ])
+        self.assertContains(response, 'Сравнение комплектации B2C и B2B')
+        self.assertContains(response, 'Готовы к отгрузке сейчас')
+        filtered = self.client.get(self.url, self.period | {'channel': 'b2b'})
+        self.assertEqual(filtered.context['channel_operations'], response.context['channel_operations'][1:])
         later = self.client.get(self.url, {'start': '2026-11-27', 'end': '2026-11-27'})
         self.assertEqual(later.context['summary']['completed'], 0)
         self.assertIsNone(later.context['summary']['average_minutes'])
