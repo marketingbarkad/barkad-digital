@@ -170,6 +170,11 @@ class VerifyFreedomPayTests(TestCase):
         self.assertEqual([page["payments"][0]["provider_id"] for page in (first, second, third)], ["42", "wholesale", "retail"])
         b2b, = self.client.get(route, {"channel": "b2b", "q": "Учебный", "method": "gopay"}).json()["payments"]
         self.assertEqual((b2b["provider_id"], b2b["channel"], b2b["method"]), ("wholesale", "b2b", "gopay"))
+        for query in (str(order.pk), order.pk.hex, confirmed["order_ref"]):
+            with self.subTest(query=query):
+                match, = self.client.get(route, {"q": query}).json()["payments"]
+                expected = "42" if query == confirmed["order_ref"] else "wholesale"
+                self.assertEqual(match["provider_id"], expected)
         self.assertEqual(self.client.get(route, {"status": "success"}).json()["payments"], [confirmed])
         self.assertEqual(self.client.get(route, {"from": "2001-12-30", "to": "2001-12-31"}).json()["payments"], [])
         for filters in ({"provider": "unknown"}, {"channel": "other"}, {"from": "2026-02-31"},

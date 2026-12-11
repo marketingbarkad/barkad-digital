@@ -49,3 +49,25 @@ class PaymentDiscrepancyReviewTests(TestCase):
         self.client.force_login(self.reviewer)
         self.assertEqual(self.client.post(self.url.replace(f"/{self.discrepancy.pk}/", "/999999/"),
                                           {"note": "Запись"}).status_code, 404)
+
+
+    def test_review_filter_applies_before_pagination_and_survives_saving(self):
+        newer = GoPayDiscrepancy.objects.create(
+            fingerprint="test-review-newer", order_ref="1" * 32, provider_id="test-review-newer",
+            event="PAYMENT_COMMITTED", reason="amount_mismatch", amount_minor=990, expected_minor=1000,
+        )
+        self.client.force_login(self.reviewer)
+        self.client.post(f"{self.register}discrepancies/{newer.pk}/review/", {"note": "Reviewed first"})
+
+        query = "review=pending&q=test-review&limit=1"
+        response = self.client.get(f"{self.register}?{query}")
+        self.assertEqual([row["id"] for row in response.context["discrepancies"]], [self.discrepancy.pk])
+        self.assertContains(response, 'name="review"')
+        self.assertContains(response, f'{self.url}?{query.replace("&", "&amp;")}')
+        reviewed = self.client.get(self.register, {"review": "reviewed", "limit": 1})
+        self.assertEqual([row["id"] for row in reviewed.context["discrepancies"]], [newer.pk])
+        self.assertEqual(self.client.get(self.register, {"review": "other"}).status_code, 400)
+
+        response = self.client.post(f"{self.url}?{query}", {"note": "Reviewed second"}, follow=True)
+        self.assertEqual(response.request["QUERY_STRING"], query)
+        self.assertEqual(response.context["discrepancies"], [])
