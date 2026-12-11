@@ -90,6 +90,34 @@ class OfficeDocumentsTests(TestCase):
         self.assertNotContains(withdrawn, file)
         self.assertEqual(self.client.get(file).status_code, 404)
 
+    def test_print_preview_uses_only_current_pdf_and_same_permissions_as_download(self):
+        document = self.publish(1, kind="waybill")
+        self.publish(2, kind="waybill")
+        page = f"{self.url}{document}/"
+        preview = page + "preview/"
+        self.assertEqual(self.client.get(preview).status_code, 302)
+        self.client.force_login(self.partner)
+        self.assertEqual(self.client.get(preview).status_code, 403)
+
+        self.client.force_login(self.finance)
+        detail = self.client.get(page)
+        self.assertContains(detail, f'href="{preview}"')
+        self.assertContains(detail, "Открыть PDF для печати")
+        response = self.client.get(preview)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, self.pdf(2))
+        self.assertEqual(response.headers["Content-Type"], "application/pdf")
+        self.assertTrue(response.headers["Content-Disposition"].startswith("inline;"))
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertTrue(self.client.get(page + "file/").headers["Content-Disposition"].startswith("attachment;"))
+
+        for version, status in ((3, "failed"), (4, "withdrawn")):
+            with self.subTest(status=status):
+                self.publish(version, status=status, kind="waybill")
+                self.assertNotContains(self.client.get(page), preview)
+                self.assertEqual(self.client.get(preview).status_code, 404)
+
     def test_document_links_to_partner_and_order_only_with_matching_access(self):
         document = self.publish(1)
         standalone = self.publish(1, other=True)
