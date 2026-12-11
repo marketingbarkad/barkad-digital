@@ -1,4 +1,4 @@
-﻿{% extends 'commerce/base.html' %}
+{% extends 'commerce/base.html' %}
 {% block title %}Аналитика склада · Barkad Digital{% endblock %}
 {% block content %}
 <main class="bound office">
@@ -65,6 +65,36 @@
         <div><dt>Отклонено ОТК</dt><dd>{{ quality.rejected }}</dd></div>
         <div><dt>Возвраты приняты на складе</dt><dd>{{ summary.returns }}</dd></div>
       </dl>
+    </section>
+    <p>В каждой строке показано число заказов за период. Повторные проверки одного заказа учитываются один раз на строку.</p>
+    <section aria-labelledby="warehouse-reasons">
+      <h2 id="warehouse-reasons">Причины расхождений</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-reasons"><table>
+        <thead><tr><th scope="col">Причина по данным комплектации и ОТК</th><th scope="col">Заказы</th></tr></thead>
+        <tbody>{% for row in problem_reasons %}
+          <tr><th scope="row">{{ row.label }}</th><td>{{ row.orders }}</td></tr>
+        {% empty %}<tr><td colspan="2">Расхождений за период нет.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="warehouse-products">
+      <h2 id="warehouse-products">Проблемные товары</h2>
+      <p>Учитываются позиции с недостачей и товары из однопозиционных заказов с замечаниями по чек-листу.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-products"><table>
+        <thead><tr><th scope="col">Товар</th><th scope="col">Артикул</th><th scope="col">Заказы</th></tr></thead>
+        <tbody>{% for row in problem_products %}
+          <tr><th scope="row">{{ row.name }}</th><td>{{ row.sku }}</td><td>{{ row.orders }}</td></tr>
+        {% empty %}<tr><td colspan="3">Нет расхождений с определённым товаром.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="warehouse-lots">
+      <h2 id="warehouse-lots">Партии в расхождениях</h2>
+      <p>Показаны партии из заказов с одной позицией, одной записанной партией, совпавшим количеством и замечанием к товару, упаковке или маркировке.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-lots"><table>
+        <thead><tr><th scope="col">Товар</th><th scope="col">Артикул</th><th scope="col">Партия</th><th scope="col">Заказы</th></tr></thead>
+        <tbody>{% for row in problem_lots %}
+          <tr><th scope="row">{{ row.name }}</th><td>{{ row.sku }}</td><td>{{ row.lot }}</td><td>{{ row.orders }}</td></tr>
+        {% empty %}<tr><td colspan="4">Нет расхождений с однозначно указанной партией.</td></tr>{% endfor %}</tbody>
+      </table></div>
     </section>
   {% endif %}
 </main>

@@ -1,4 +1,4 @@
-﻿from collections import Counter
+from collections import Counter
 from datetime import datetime, time, timedelta
 from itertools import groupby
 from statistics import mean
@@ -14,6 +14,66 @@ from .reporting import BISHKEK, Period
 
 
 ACTIONS = (*PICKING_READY_ACTIONS, 'picking_start', 'picking_discrepancy', 'picking_reopen')
+
+
+PROBLEM_LABELS = {
+    'shortage': 'Недостача по количеству',
+    'packaging_intact': 'Повреждение упаковки',
+    'label_readable': 'Проблема с маркировкой',
+    'items_match': 'Несоответствие товара',
+    'quantity_verified': 'Количество не подтверждено ОТК',
+    'other': 'Причина без категории',
+}
+LOT_CHECKS = {'packaging_intact', 'label_readable', 'items_match'}
+
+
+class ProblemRankings:
+    def __init__(self):
+        self.reasons = Counter()
+        self.products = Counter()
+        self.lots = Counter()
+        self.names = {}
+
+    def record(self, lines, check, reasons, products, lots):
+        if not check:
+            reasons.add('other')
+            return
+        failed = {key for key in QUALITY_CHECKS if check.checks.get(key) is False}
+        missing = {line.sku for line in lines if line.sku in check.actual_lines
+                   and check.actual_lines[line.sku] < line.quantity}
+        reasons.update(failed)
+        if missing:
+            reasons.add('shortage')
+            products.update(missing)
+        if not failed and not missing:
+            reasons.add('other')
+        for line in lines:
+            self.names.setdefault(line.sku, line.name)
+        if len(lines) != 1 or not failed:
+            return
+        line = lines[0]
+        products.add(line.sku)
+        recorded_lots = check.lots.get(line.sku, [])
+        if failed & LOT_CHECKS and check.actual_lines.get(line.sku) == line.quantity and len(recorded_lots) == 1:
+            lots.add((line.sku, recorded_lots[0]['code']))
+
+    def add_order(self, reasons, products, lots):
+        self.reasons.update(reasons)
+        self.products.update(products)
+        self.lots.update(lots)
+
+    def rows(self):
+        def ranked(counter):
+            return sorted(counter.items(), key=lambda entry: (-entry[1], entry[0]))
+
+        return {
+            'problem_reasons': [{'code': code, 'label': PROBLEM_LABELS[code], 'orders': count}
+                                for code, count in ranked(self.reasons)],
+            'problem_products': [{'sku': sku, 'name': self.names[sku], 'orders': count}
+                                 for sku, count in ranked(self.products)],
+            'problem_lots': [{'sku': sku, 'name': self.names[sku], 'lot': lot, 'orders': count}
+                             for (sku, lot), count in ranked(self.lots)],
+        }
 
 
 def can_view(user):
@@ -48,18 +108,19 @@ def report(user, params):
     quality = Counter(dict.fromkeys((*QUALITY_CHECKS, 'shortage', 'accepted', 'rejected'), 0))
     employees = {}
     durations = []
+    rankings = ProblemRankings()
     history = events.filter(
         action__in=ACTIONS, happened_at__lt=end,
         order_id__in=in_period.filter(action__in=ACTIONS).values('order_id'),
     ).select_related('order__picking', 'actor', 'pickingcheck').prefetch_related('order__lines')
     ordered = history.order_by('order_id', 'happened_at', 'pk').iterator(chunk_size=500)
     for _, timeline in groupby(ordered, key=lambda event: event.order_id):
-        analyze_task(timeline, start, summary, quality, employees, durations)
+        analyze_task(timeline, start, summary, quality, employees, durations, rankings)
 
     summary['average_minutes'] = average_minutes(durations)
     for row in employees.values():
         row['average_minutes'] = average_minutes(row.pop('durations'))
-    return {'period': period.params(), 'summary': summary, 'quality': dict(quality),
+    return {'period': period.params(), 'summary': summary, 'quality': dict(quality), **rankings.rows(),
             'employees': sorted(employees.values(), key=lambda row: row['employee'].casefold())}
 
 
@@ -71,9 +132,10 @@ def employee_row(employees, actor):
     })
 
 
-def analyze_task(timeline, start, summary, quality, employees, durations):
+def analyze_task(timeline, start, summary, quality, employees, durations, rankings):
     attempt_started = picker = elapsed = None
     completed = partial = discrepancy = False
+    reasons, products, lots = set(), set(), set()
     for event in timeline:
         action = event.action
         seen = event.happened_at >= start
@@ -96,6 +158,7 @@ def analyze_task(timeline, start, summary, quality, employees, durations):
             actor = picker if action == 'picking_quality' else event.actor
             row = employee_row(employees, actor) if actor else None
             check = getattr(event, 'pickingcheck', None)
+            rankings.record(lines, check, reasons, products, lots)
             if row is not None:
                 row['discrepancies'] += 1
             if check:
@@ -126,3 +189,4 @@ def analyze_task(timeline, start, summary, quality, employees, durations):
                     row['durations'].append(elapsed)
     summary['partial'] += partial
     summary['discrepancies'] += discrepancy
+    rankings.add_order(reasons, products, lots)
