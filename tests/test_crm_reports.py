@@ -1,11 +1,12 @@
 from csv import DictReader
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from commerce.models import Company, Membership, Order, ReportPreset, Site, StaffProfile
 
@@ -178,3 +179,43 @@ class OfficeRegistryTests(TestCase):
         self.client.force_login(director)
         StaffProfile.objects.filter(user=director).update(role="manager")
         self.assertEqual(self.client.get(download).status_code, 403)
+
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_daily_email_requires_owner_opt_in_and_claims_each_date_once(self):
+        director = get_user_model().objects.create_user("email-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        preset = ReportPreset.objects.create(
+            user=director, name="Сводка по почте", parameters={"channel": "b2b"}, daily_from=date(2026, 11, 19),
+            daily_result={"date": "2026-11-19", "orders": 3, "ordered_total_minor": 432100},
+        )
+        route = f"/office/reports/{preset.pk}/daily-email/"
+        self.client.force_login(self.first)
+        self.assertEqual(self.client.post(route, {"enabled": "1"}).status_code, 403)
+        self.client.force_login(director)
+        self.assertContains(self.client.get("/office/reports/"), route)
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 20, 0, tzinfo=timezone.utc)):
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            self.assertFalse(getattr(mail, "outbox", []))
+            self.assertRedirects(self.client.post(route, {"enabled": "1", "email": "other@example.com"}),
+                                 "/office/reports/")
+            for _ in range(2):
+                call_command("deliver_daily_order_reports", stdout=StringIO())
+            message, = mail.outbox
+            self.assertEqual(message.to, ["director@example.com"])
+            filename, csv, mime = message.attachments[0]
+            self.assertEqual((filename, mime), ("barkad-daily-orders-2026-11-19.csv", "text/csv"))
+            self.assertIn("2026-11-19,b2b,all,3,432100,KGS,Asia/Bishkek", csv)
+
+        get_user_model().objects.filter(pk=director.pk).update(email="changed@example.com")
+        preset.daily_result = {"date": "2026-11-20", "orders": 5, "ordered_total_minor": 539000}
+        preset.save(update_fields=("daily_result",))
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 21, 0, tzinfo=timezone.utc)):
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertRedirects(self.client.post(route, {"enabled": "1"}), "/office/reports/")
+            with patch("django.core.mail.EmailMessage.send", side_effect=OSError) as smtp:
+                for _ in range(2):
+                    call_command("deliver_daily_order_reports", stdout=StringIO())
+                smtp.assert_called_once()
+        self.assertContains(self.client.get("/office/reports/"), "Отправка не подтверждена")
