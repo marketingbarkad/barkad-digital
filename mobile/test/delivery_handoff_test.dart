@@ -8,6 +8,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show fakeApi, respond;
 
 void main() {
+  for (final courier in [true, false]) {
+    testWidgets('warehouse retry status refreshes for courier=$courier',
+        (tester) async {
+      var approved = false;
+      final api = fakeApi((request) async {
+        expect(request.url.path, '/api/v1/my/deliveries');
+        return respond({
+          'items': [
+            {
+              'id': 'stop',
+              'version': 3,
+              'status': 'assigned',
+              'address': 'Учебный заказ',
+              'ready_for_handoff': true,
+              'handoff_retry_status': approved ? 'approved' : 'pending',
+              'handoff': {
+                'status': 'discrepancy',
+                'places': 1,
+                'reason': 'Разрыв упаковки',
+              },
+              'actions': approved ? ['collect'] : [],
+            }
+          ],
+        });
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: DeliveryList(api: api, logout: () async {}, showCourierReport: courier),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Ожидает согласования повторной передачи'), findsOneWidget);
+      expect(find.text('Разрыв упаковки'), findsOneWidget);
+      expect(find.text('Получить со склада'), findsNothing);
+
+      approved = true;
+      await tester.tap(find.text('Обновить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ожидает согласования повторной передачи'), findsNothing);
+      expect(find.text('Повторное получение согласовано'), findsOneWidget);
+      expect(find.text('Получить со склада'), findsOneWidget);
+    });
+  }
+
   testWidgets('courier records quantities and waits for warehouse confirmation',
       (tester) async {
     var phase = 0;

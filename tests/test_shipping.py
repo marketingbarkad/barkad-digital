@@ -305,7 +305,18 @@ class ShippingTests(TestCase):
         self.assertEqual(confirm_handoff(warehouse, delivery, decision="reject", reason="Разрыв упаковки").status_code, 302)
         self.assertEqual(self.post(recipient, delivery, **counts).status_code, 409)
         tasks = "/api/v1/my/deliveries"
-        self.assertEqual(recipient.get(tasks).json()["items"][0]["actions"], [])
+        pending = recipient.get(tasks).json()["items"][0]
+        self.assertEqual(pending["actions"], [])
+        self.assertEqual(pending["handoff_retry_status"], "pending")
+        self.assertEqual(pending["handoff"]["reason"], "Разрыв упаковки")
+        schedule = {"id": delivery.pk, "version": delivery.version, "decision": "schedule",
+                    "scheduled_at": "2026-12-14T09:00"}
+        self.assertEqual(self.login("logist").post(self.office, schedule).status_code, 302)
+        delivery.refresh_from_db()
+        rescheduled = recipient.get(tasks).json()["items"][0]
+        self.assertEqual(rescheduled["actions"], [])
+        self.assertEqual(rescheduled["handoff_retry_status"], "pending")
+        self.assertEqual(rescheduled["handoff"]["reason"], "Разрыв упаковки")
         fields = {"id": delivery.pk, "version": delivery.version, "decision": "approve_retry",
                   "reason": "Упаковку заменили"}
         self.assertEqual(warehouse.post(self.office, fields).status_code, 403)
@@ -320,12 +331,17 @@ class ShippingTests(TestCase):
         self.assertEqual(supervisor.post(self.office, fields).status_code, 302)
         self.assertEqual(supervisor.post(self.office, fields).status_code, 409)
         self.assertContains(supervisor.get(self.office), "Упаковку заменили")
-        self.assertIn("collect", recipient.get(tasks).json()["items"][0]["actions"])
+        approved = recipient.get(tasks).json()["items"][0]
+        self.assertIn("collect", approved["actions"])
+        self.assertEqual(approved["handoff_retry_status"], "approved")
+        self.assertNotIn("Упаковку заменили", str(approved))
         event = delivery.audit_set.get(action="handoff_retry_approved")
         self.assertEqual((event.actor, event.reason), (self.staff["other"], "Упаковку заменили"))
         self.assertEqual(delivery.handoffs.get().warehouse_reason, "Разрыв упаковки")
         self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 409)
-        self.assertEqual(self.post(recipient, delivery, **counts).status_code, 200)
+        renewed = self.post(recipient, delivery, **counts)
+        self.assertEqual(renewed.status_code, 200)
+        self.assertNotIn("handoff_retry_status", renewed.json())
         delivery.refresh_from_db()
         self.assertEqual(confirm_handoff(supervisor, delivery).status_code, 404)
         self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 302)
