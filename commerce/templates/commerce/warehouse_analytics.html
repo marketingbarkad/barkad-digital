@@ -31,6 +31,21 @@
       </dl>
       <p>Время сборки считается от начала успешной попытки до отправки задания. Срок выполнения — до готовности к отгрузке, включая ОТК. Показатели по срокам учитывают задания с установленным сроком.</p>
     </section>
+    <section aria-labelledby="warehouse-lead-time">
+      <h2 id="warehouse-lead-time">От поступления заказа до готовности к отгрузке</h2>
+      <p>Период определяется по первой готовности к отгрузке. Оба показателя включают ожидание и проверку ОТК. В первом отсчёт начинается с создания заказа, во втором — с подтверждения и передачи на склад.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-lead-time"><table>
+        <thead><tr><th scope="col">Канал</th><th scope="col">Готовых заказов</th>
+          <th scope="col">От создания заказа, мин</th><th scope="col">Заказов в расчёте</th>
+          <th scope="col">От передачи на склад, мин</th><th scope="col">Заданий в расчёте</th></tr></thead>
+        <tbody>{% for row in lead_times %}
+          <tr><th scope="row">{{ row.channel }}</th><td>{{ row.completed }}</td>
+            <td>{{ row.order_minutes|default_if_none:'—' }}</td><td>{{ row.orders_measured }}</td>
+            <td>{{ row.warehouse_minutes|default_if_none:'—' }}</td><td>{{ row.warehouse_measured }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <p>Столбцы с числом заказов и заданий показывают, сколько записей вошло в расчёт средних значений.</p>
+    </section>
     <section aria-labelledby="warehouse-queue">
       <h2 id="warehouse-queue">Текущая очередь</h2>
       <dl class="office-metrics operations-metrics">

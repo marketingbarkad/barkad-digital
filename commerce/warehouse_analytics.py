@@ -85,6 +85,25 @@ def average_minutes(durations):
     return round(mean(durations) / 60, 1) if durations else None
 
 
+
+def record_lead_times(totals, event, admitted_at):
+    row = totals['b2c' if event.order.site_id is None else 'b2b']
+    row['completed'] += 1
+    created_at, ready_at = event.order.created_at, event.happened_at
+    if created_at <= ready_at:
+        row['orders'].append((ready_at - created_at).total_seconds())
+    if admitted_at is not None and created_at <= admitted_at <= ready_at:
+        row['warehouse'].append((ready_at - admitted_at).total_seconds())
+
+
+def lead_time_rows(totals, channel):
+    return [{
+        'channel': code.upper(), 'completed': row['completed'],
+        'orders_measured': len(row['orders']), 'warehouse_measured': len(row['warehouse']),
+        'order_minutes': average_minutes(row['orders']), 'warehouse_minutes': average_minutes(row['warehouse']),
+    } for code, row in totals.items() if channel in ('all', code)]
+
+
 def report(user, params):
     if not can_view(user):
         raise forbidden()
@@ -109,18 +128,23 @@ def report(user, params):
     employees = {}
     durations = []
     rankings = ProblemRankings()
+    lead_times = {code: {'completed': 0, 'orders': [], 'warehouse': []} for code in ('b2c', 'b2b')}
     history = events.filter(
-        action__in=ACTIONS, happened_at__lt=end,
+        happened_at__lt=end,
         order_id__in=in_period.filter(action__in=ACTIONS).values('order_id'),
-    ).select_related('order__picking', 'actor', 'pickingcheck').prefetch_related('order__lines')
+    ).filter(Q(action__in=ACTIONS) | Q(action='confirm', current='confirmed')
+             ).select_related('order__picking', 'actor', 'pickingcheck').prefetch_related('order__lines')
     ordered = history.order_by('order_id', 'happened_at', 'pk').iterator(chunk_size=500)
     for _, timeline in groupby(ordered, key=lambda event: event.order_id):
-        analyze_task(timeline, start, summary, quality, employees, durations, rankings)
+        first_ready, admitted_at = analyze_task(timeline, start, summary, quality, employees, durations, rankings)
+        if first_ready is not None:
+            record_lead_times(lead_times, first_ready, admitted_at)
 
     summary['average_minutes'] = average_minutes(durations)
     for row in employees.values():
         row['average_minutes'] = average_minutes(row.pop('durations'))
     return {'period': period.params(), 'summary': summary, 'quality': dict(quality), **rankings.rows(),
+            'lead_times': lead_time_rows(lead_times, period.channel),
             'employees': sorted(employees.values(), key=lambda row: row['employee'].casefold())}
 
 
@@ -133,11 +157,14 @@ def employee_row(employees, actor):
 
 
 def analyze_task(timeline, start, summary, quality, employees, durations, rankings):
-    attempt_started = picker = elapsed = None
+    attempt_started = picker = elapsed = admitted_at = first_ready = None
     completed = partial = discrepancy = False
     reasons, products, lots = set(), set(), set()
     for event in timeline:
         action = event.action
+        if action == 'confirm':
+            admitted_at = admitted_at or event.happened_at
+            continue
         seen = event.happened_at >= start
         if action in ('picking_start', 'picking_reopen'):
             attempt_started = event.happened_at
@@ -172,6 +199,7 @@ def analyze_task(timeline, start, summary, quality, employees, durations, rankin
                     quality['shortage'] += 1
                     partial = partial or any(check.actual_lines.values())
         if first_completion:
+            first_ready = event
             summary['completed'] += 1
             due_at = event.order.picking.due_at
             timing = ('on_time' if event.happened_at <= due_at else 'late') if due_at else None
@@ -190,3 +218,4 @@ def analyze_task(timeline, start, summary, quality, employees, durations, rankin
     summary['partial'] += partial
     summary['discrepancies'] += discrepancy
     rankings.add_order(reasons, products, lots)
+    return first_ready, admitted_at
