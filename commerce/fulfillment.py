@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import date
 from datetime import timezone as datetime_timezone
 
 from django.contrib.auth import get_user_model
@@ -86,6 +87,17 @@ def counted_quantities(order, data, *, allow_excess=False):
     return actual, expected
 
 
+def picking_lot_expiration(value):
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() == value:
+            return value
+    except (TypeError, ValueError):
+        pass
+    raise Problem("invalid_input", "Укажите срок годности партии в формате ГГГГ-ММ-ДД.",
+                  field_errors={"expires_on": "invalid"})
+
+
 def picking_lots(rows, actual):
     by_sku = {}
     for row in rows:
@@ -104,7 +116,10 @@ def picking_lots(rows, actual):
             if code in codes or not code.isprintable():
                 raise bad_input("lots")
             codes.add(code)
-            lots.append({"code": code, "quantity": natural(entry, "quantity", 1, actual[sku])})
+            lot = {"code": code, "quantity": natural(entry, "quantity", 1, actual[sku])}
+            if "expires_on" in entry:
+                lot["expires_on"] = picking_lot_expiration(entry["expires_on"])
+            lots.append(lot)
         if sum(lot["quantity"] for lot in lots) != actual[sku]:
             raise Problem("invalid_input", "Сумма количеств по партиям должна совпадать с количеством при сборке.",
                           field_errors={"lots": "quantity_mismatch"})

@@ -76,7 +76,7 @@
           {% for sku, quantity in entry.actual_lines.items %}<div>{{ sku }} · {{ quantity }}</div>{% endfor %}
           {% if entry.lots %}
           <ul aria-label="Партии товара">{% for sku, lots in entry.lots.items %}{% for lot in lots %}
-            <li>{{ sku }} · партия {{ lot.code }} · {{ lot.quantity }}</li>
+            <li>{{ sku }} · партия {{ lot.code }} · {{ lot.quantity }}{% if lot.expires_on %} · годен до {{ lot.expires_on }}{% endif %}</li>
           {% endfor %}{% endfor %}</ul>
           {% endif %}
         </div></li>{% endfor %}
@@ -116,7 +116,7 @@
             <button name="action" value="assign">Назначить сборку</button>
           {% endif %}
         {% elif row.status == 'working' and row.assignee_id == request.user.pk or row.status == 'working' and not row.assignee_id %}
-          <p id="picking-lot-format">Партии можно указать по одной на строку в формате «номер: количество». Если номер партии неизвестен, оставьте поле пустым.</p>
+          <p id="picking-lot-format">Партии можно указать по одной на строку в формате «номер: количество». Если известен срок годности, добавьте дату в формате «номер: количество | ГГГГ-ММ-ДД». Если номер партии неизвестен, оставьте поле пустым.</p>
           {% for item in row.items %}
             <input type="hidden" name="sku" value="{{ item.sku }}">
             <label>{{ item.name }} · заказано {{ item.quantity }} {{ item.unit }}

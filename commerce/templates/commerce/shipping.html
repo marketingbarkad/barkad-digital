@@ -55,7 +55,7 @@
       <ul>{% for sku, packed, received in receipt.quantities %}<li>{{ sku }} · собрано {{ packed }}, принято {{ received }}</li>{% endfor %}</ul>
       {% if receipt.lots %}
       <ul aria-label="Партии по данным сборки">{% for sku, lots in receipt.lots.items %}{% for lot in lots %}
-        <li>{{ sku }} · партия {{ lot.code }} · {{ lot.quantity }}</li>
+        <li>{{ sku }} · партия {{ lot.code }} · {{ lot.quantity }}{% if lot.expires_on %} · годен до {{ lot.expires_on }}{% endif %}</li>
       {% endfor %}{% endfor %}</ul>
       {% endif %}
       {% if receipt.warehouse_at %}<p>Склад · {{ receipt.warehouse_user.username }} · {{ receipt.warehouse_at|date:"d.m.Y H:i" }}</p>{% endif %}

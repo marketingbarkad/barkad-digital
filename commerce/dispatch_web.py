@@ -86,14 +86,19 @@ def submitted_lots(raw):
     for line in text_field({"lots": raw}, "lots", 8192, required=False).splitlines():
         if not line.strip():
             continue
-        code, separator, quantity = line.rpartition(":")
-        if not separator or not quantity.strip().isascii() or not quantity.strip().isdigit():
-            raise Problem("invalid_input", "Укажите каждую партию в формате «номер: количество».",
+        code, separator, details = line.rpartition(":")
+        quantity, expiration_separator, expiration = details.partition("|")
+        quantity = quantity.strip()
+        if not separator or not quantity.isascii() or not quantity.isdigit():
+            raise Problem("invalid_input", "Укажите каждую партию в формате «номер: количество» или «номер: количество | ГГГГ-ММ-ДД».",
                           field_errors={"lots": "invalid"})
         try:
-            lots.append({"code": code, "quantity": int(quantity)})
+            lot = {"code": code, "quantity": int(quantity)}
         except ValueError:
             raise bad_input("lots") from None
+        if expiration_separator:
+            lot["expires_on"] = expiration.strip()
+        lots.append(lot)
     return lots
 
 
