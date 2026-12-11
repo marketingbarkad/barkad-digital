@@ -50,6 +50,8 @@ class BackOfficeAcceptanceTests(TestCase):
         self.assertContains(manager.get(registry, {"q": self.order.pk}), self.detail)
         pending = manager.get(self.detail)
         self.assertNotContains(pending, 'value="confirm"')
+        self.assertNotContains(pending, 'id="sales-picking-status"')
+        self.assertNotContains(pending, '#picking-detail')
         payload = {"version": self.order.version, "flow": "confirm"}
         self.assertEqual(manager.post(self.detail, payload).status_code, 409)
         self.assertFalse(Picking.objects.filter(order=self.order).exists())
@@ -64,6 +66,11 @@ class BackOfficeAcceptanceTests(TestCase):
         self.assertEqual(manager.post(self.detail, payload).status_code, 409)
         self.assertEqual(Picking.objects.filter(order=self.order).count(), 1)
         self.assertEqual(manager.get(picking).status_code, 403)
+        manager_order = manager.get(self.detail)
+        self.assertContains(manager_order, 'id="sales-picking-status"')
+        self.assertContains(manager_order, 'data-state="pending">')
+        self.assertNotContains(manager_order, '#picking-detail')
+        self.assertContains(director.get(self.detail), f'href="{picking}?task={self.order.pk}#picking-detail"')
 
         warehouse = self.staff_browser("warehouse")
         task = Picking.objects.get(order=self.order)
@@ -72,6 +79,9 @@ class BackOfficeAcceptanceTests(TestCase):
         task_page = warehouse.get(task_url)
         self.assertContains(task_page, "Учебный товар")
         self.assertContains(task_page, 'value="assign"')
+        self.assertNotContains(task_page, f'href="{self.detail}"')
+        self.assertEqual(warehouse.get(self.detail).status_code, 403)
+        self.assertContains(director.get(task_url), f'href="{self.detail}"')
         self.assertEqual(warehouse.post(task_url, {"id": self.order.pk, "version": task.version,
                                                    "action": "assign"}).status_code, 302)
         task.refresh_from_db()
@@ -79,11 +89,13 @@ class BackOfficeAcceptanceTests(TestCase):
         self.assertEqual(warehouse.post(task_url, {"id": self.order.pk, "version": task.version,
                                                    "action": "start"}).status_code, 302)
         task.refresh_from_db()
+        self.assertContains(manager.get(self.detail), 'data-state="working">')
         self.assertEqual(warehouse.post(picking, {"id": self.order.pk, "version": task.version, "action": "submit",
                                                  "sku": "ACCEPT", "quantity": 2, "packaging_intact": "yes",
                                                  "label_readable": "yes"}).status_code, 302)
         task.refresh_from_db()
         self.assertEqual(task.status, "ready")
+        self.assertContains(manager.get(self.detail), 'data-state="ready">')
         self.assertEqual(warehouse.get(plans).status_code, 403)
 
         logist = self.staff_browser("logist")
@@ -136,6 +148,7 @@ class BackOfficeAcceptanceTests(TestCase):
         courier = Client()
         courier.force_login(self.actors["courier"])
         receive_full_handoff(courier, self.actors["warehouse"], delivery)
+        self.assertContains(manager.get(self.detail), 'data-state="handed_off">')
         shipped = director.get(reverse("shipping_office"), {"plan": delivery.plan_id, "state": "handed_off"})
         self.assertContains(shipped, self.order.pk)
         self.assertContains(shipped, "Передано")
