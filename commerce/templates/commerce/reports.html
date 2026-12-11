@@ -38,6 +38,19 @@
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
     <a class="button" href="{{ row.export_url }}">Скачать CSV</a>
+    {% if can_schedule %}
+      {% if row.daily_result %}
+      <p>Последний ежедневный отчёт за {{ row.daily_result.date }} · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын</p>
+      {% endif %}
+      <form method="post" action="{% url 'report_daily_schedule' row.id %}">
+        {% csrf_token %}
+        {% if row.daily_from %}
+          <button name="enabled" value="0">Отключить ежедневную сводку</button>
+        {% else %}
+          <button name="enabled" value="1">Включить ежедневную сводку</button>
+        {% endif %}
+      </form>
+    {% endif %}
   </article>
   {% empty %}<p>Сохранённых отчётов пока нет.</p>{% endfor %}
 </main>

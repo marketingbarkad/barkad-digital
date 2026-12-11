@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from django.db import InterfaceError, OperationalError
+from django.db import InterfaceError, OperationalError, transaction
 from django.db.models import BigIntegerField, Case, CharField, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Coalesce, TruncDate
@@ -613,3 +613,39 @@ def report_preset(rows, preset_id):
 
 def export_preset(user, preset_id):
     return export_orders(user, report_preset(saved_reports(user), preset_id).parameters)
+
+
+@transaction.atomic
+def set_daily_report(user, preset_id, enabled):
+    require_role(user, "director")
+    row = report_preset(saved_reports(user).select_for_update(), preset_id)
+    if enabled not in {"1", "0"}:
+        raise bad_input("enabled")
+    if enabled == "1" and row.daily_from is None:
+        row.daily_from = timezone.localdate(timezone=BISHKEK)
+    elif enabled == "0":
+        row.daily_from = None
+    row.save(update_fields=("daily_from",))
+
+
+def generate_daily_reports():
+    day = timezone.localdate(timezone=BISHKEK) - timedelta(days=1)
+    due = ReportPreset.objects.filter(daily_from__lte=day, user__is_active=True, user__staff_profile__role="director")
+    preset_ids = list(due.values_list("pk", flat=True))
+    return sum(generate_daily_report(preset_id, day) for preset_id in preset_ids)
+
+
+@transaction.atomic
+def generate_daily_report(preset_id, day):
+    row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lte=day).first()
+    day_text = day.isoformat()
+    if row is None or row.daily_result.get("date", "") >= day_text:
+        return False
+    user = row.user
+    if not user.is_active or staff_role(user) != "director":
+        return False
+    params = row.parameters | {"start": day_text, "end": day_text}
+    metrics = dashboard(user, params)["metrics"]
+    row.daily_result = {"date": day_text, **metrics}
+    row.save(update_fields=("daily_result",))
+    return True

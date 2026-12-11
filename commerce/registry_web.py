@@ -439,6 +439,7 @@ def sales_order(request, order_id):
 def reports(request):
     specs, period, overview, preset = [], {}, None, None
     order_status, error, status = "", "", 200
+    can_schedule = staff_role(request.user) == "director"
     try:
         rows = reporting.saved_reports(request.user)
         if request.method == "POST":
@@ -454,14 +455,26 @@ def reports(request):
             params = preset.parameters
         period = reporting.Period.read(params).params()
         order_status = reporting.order_status(params)
-        specs = [reporting.preset_view(row) for row in rows[:100]]
+        specs = [reporting.preset_view(row) | ({"daily_from": row.daily_from, "daily_result": row.daily_result}
+                                             if can_schedule else {}) for row in rows[:100]]
         overview = reporting.dashboard(request.user, params)
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/reports.html", {
-        "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset,
+        "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset, "can_schedule": can_schedule,
         "order_status": order_status, "order_states": reporting.STATUS_LABELS,
     }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["POST"])
+def report_daily_schedule(request, preset_id):
+    try:
+        reporting.set_daily_report(request.user, preset_id, request.POST.get("enabled"))
+    except Problem as problem:
+        return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
+    return redirect("report_office")
 
 
 @never_cache

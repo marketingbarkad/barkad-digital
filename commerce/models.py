@@ -1461,6 +1461,8 @@ class ReportPreset(Identified):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField(max_length=120)
     parameters = models.JSONField()
+    daily_from = models.DateField(null=True, blank=True)
+    daily_result = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
