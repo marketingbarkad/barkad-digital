@@ -138,6 +138,38 @@ class WarehouseAnalyticsTests(TestCase):
         later = self.client.get(self.url, {'start': '2026-11-27', 'end': '2026-11-27'})
         self.assertEqual(later.context['problem_reasons'], [])
 
+    def test_employee_workload_counts_quantities_by_order_unit_and_channel(self):
+        retail = self.task('small', self.picker, 1)
+        wholesale = self.task('large', self.picker, 3, quality=True)
+        unfinished = self.task('unfinished', self.picker, 1)
+        site = Site.objects.create(company=Company.objects.create(name='Учебный партнёр'), name='Точка')
+        Order.objects.filter(pk=wholesale.order_id).update(site=site)
+        for position, quantity, unit in ((0, 120, 'шт'), (1, 8, 'кг'), (2, 3, 'кг')):
+            wholesale.order.lines.filter(sku=f'large-{position}').update(quantity=quantity, unit=unit)
+        unfinished.order.lines.update(quantity=1000)
+        for task, hour in ((retail, 0), (wholesale, 1), (unfinished, 2)):
+            self.action(task, self.picker, self.at(hour), 'start')
+            if task != unfinished:
+                self.action(task, self.picker, self.at(hour, 20), 'submit', packaging=self.packaging,
+                            actual_lines=list(task.order.lines.values('sku', 'quantity')))
+        self.action(wholesale, self.quality, self.at(1, 30), 'inspect', decision='accept', reason='Проверено',
+                    inspection={**self.packaging, 'items_match': True, 'quantity_verified': True})
+        with patch('django.utils.timezone.now', return_value=self.at(3)):
+            Audit.objects.create(order=wholesale.order, actor=self.picker, action='picking_ready', current='ready')
+
+        self.client.force_login(self.director)
+        response = self.client.get(self.url, self.period)
+        self.assertContains(response, 'Объём сборки по единицам')
+        self.assertContains(response, '122 шт')
+        self.assertContains(response, '11 кг')
+        row, = response.context['employees']
+        self.assertEqual((row['completed'], row['positions'], row['quantities_by_unit']),
+                         (2, 4, [('кг', 11), ('шт', 122)]))
+        wholesale_report = self.client.get(self.url, self.period | {'channel': 'b2b'})
+        wholesale_row, = wholesale_report.context['employees']
+        self.assertEqual((wholesale_row['completed'], wholesale_row['quantities_by_unit']),
+                         (1, [('кг', 11), ('шт', 120)]))
+
     def test_lead_times_include_waits_and_compare_b2c_and_b2b_at_first_readiness(self):
         retail = self.task('retail', self.picker, 1, quality=True, confirmed_at=self.at(23, 30, day=25))
         wholesale = self.task('wholesale', self.other, 1, confirmed_at=self.at(0, 30))
