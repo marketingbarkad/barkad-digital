@@ -83,18 +83,25 @@ class PickingQualityTests(TestCase):
 
     def test_back_office_records_two_lots_and_keeps_the_handoff_snapshot(self):
         self.assertContains(self.client.get(self.office, {"task": self.order.pk}), "Партии товара")
-        result = self.client.post(self.office, {
+        payload = {
             "id": self.order.pk, "version": 1, "action": "submit", "sku": "Q", "quantity": 2,
-            "lot_details": "LOT-A: 1\nLOT-B: 1", "label_readable": "yes", "packaging_intact": "yes",
-        })
-        self.assertEqual(result.status_code, 302)
-        lots = {"Q": [{"code": "LOT-A", "quantity": 1}, {"code": "LOT-B", "quantity": 1}]}
+            "label_readable": "yes", "packaging_intact": "yes",
+        }
+        invalid = self.client.post(self.office, payload | {"lot_details": "LOT:A: 1 | 2027-02-29\nLOT-B: 1"})
+        self.assertContains(invalid, "срок годности", status_code=400)
+        self.assertFalse(self.task.checks.exists())
+        result = self.client.post(self.office, payload | {"lot_details": "LOT:A: 1 | 2028-02-29\nLOT-B: 1"})
+        self.assertEqual(result.status_code, 302, result.content)
+        lots = {"Q": [{"code": "LOT:A", "quantity": 1, "expires_on": "2028-02-29"},
+                      {"code": "LOT-B", "quantity": 1}]}
         self.task.refresh_from_db()
         self.assertEqual(self.task.lots, lots)
         self.assertEqual(self.task.actual_lines, {"Q": 2})
         self.assertEqual(self.task.checks.get().lots, lots)
         self.client.force_login(self.controller)
-        self.assertContains(self.client.get(self.office, {"task": self.order.pk}), "LOT-B")
+        quality_detail = self.client.get(self.office, {"task": self.order.pk})
+        self.assertContains(quality_detail, "LOT-B")
+        self.assertContains(quality_detail, "годен до 2028-02-29")
         accepted = self.client.post(self.api + "/quality", {
             "version": 2, "decision": "accept", "reason": "Проверено", "inspection": self.inspection,
         }, content_type="application/json")
@@ -104,7 +111,9 @@ class PickingQualityTests(TestCase):
         receive_full_handoff(self.client, self.picker, self.delivery)
         self.assertEqual(self.delivery.handoffs.get(status="confirmed").lots, lots)
         self.client.force_login(self.picker)
-        self.assertContains(self.client.get("/office/shipping/", {"state": "handed_off"}), "LOT-B")
+        shipping = self.client.get("/office/shipping/", {"state": "handed_off"})
+        self.assertContains(shipping, "LOT-B")
+        self.assertContains(shipping, "годен до 2028-02-29")
 
     def test_lot_validation_and_reassembly_replace_quantities_without_reusing_lots(self):
         def submit_lots(version, lots, quantity=2, **extra):
@@ -119,6 +128,9 @@ class PickingQualityTests(TestCase):
             [{"code": "A", "quantity": 1}, {"code": " A ", "quantity": 1}],
             [{"code": "A", "quantity": 0}, {"code": "B", "quantity": 2}],
             [{"code": "", "quantity": 2}],
+            [{"code": "A", "quantity": 2, "expires_on": "20280229"}],
+            [{"code": "A", "quantity": 2, "expires_on": "2027-02-29"}],
+            [{"code": "A", "quantity": 2, "expires_on": 20280229}],
         )
         for lots in invalid:
             with self.subTest(lots=lots):
@@ -127,7 +139,7 @@ class PickingQualityTests(TestCase):
         self.assertEqual((self.task.version, self.task.actual_lines, self.task.lots), (1, {}, {}))
         self.assertFalse(self.task.checks.exists())
 
-        original = [{"code": "OLD", "quantity": 1}]
+        original = [{"code": "OLD", "quantity": 1, "expires_on": "2028-02-29"}]
         result = submit_lots(1, original, 1, reason="Недостача")
         self.assertEqual(result.json()["status"], "discrepancy")
         reopened = self.client.post(self.api + "/actions", {
