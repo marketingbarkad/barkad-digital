@@ -1,7 +1,7 @@
 import uuid
 
 from django.db.models import BooleanField, Case, CharField, OuterRef, Q, Subquery, Value, When
-from django.db.models.functions import Cast, Coalesce
+from django.db.models.functions import Cast, Coalesce, Replace
 from django.utils.dateparse import parse_date
 
 from . import gopay
@@ -16,6 +16,7 @@ STATUSES = gopay.STATUS_LABELS | {
     "new": "Новый", "waiting": "Ожидает оплаты", "process": "Обрабатывается", "authorized": "Авторизован",
     "success": "Сумма списана", "error": "Платёж отклонён",
 }
+REVIEW_STATES = {"pending": "Ожидает разбора", "reviewed": "Решение записано"}
 SOURCES = {"create": "Создание у провайдера", "query": "Запрос статуса", "webhook": "Подписанное уведомление"}
 COLUMNS = ("id", "provider", "provider_id", "order_ref", "customer", "channel", "method", "status", "source",
            "amount_minor", "created_at", "updated_at", "has_order")
@@ -71,8 +72,10 @@ def payment_rows(provider, channel, method, status, query):
         if query:
             conditions = (Q(id__icontains=query) | Q(order_ref__icontains=query) | Q(customer__icontains=query)
                           | Q(provider_id__icontains=query))
-            if code == "gopay" and "-" in query:
-                conditions |= Q(order_id__icontains=query.replace("-", ""))
+            normalized_query = query.replace("-", "")
+            if code == "gopay" and normalized_query and all(c in "0123456789abcdef" for c in normalized_query.lower()):
+                queryset = queryset.alias(compact_order_ref=Replace("order_ref", Value("-"), Value("")))
+                conditions |= Q(compact_order_ref__icontains=normalized_query)
             queryset = queryset.filter(conditions)
         rows.append(queryset)
     return rows
@@ -118,6 +121,7 @@ def register(user, params, offset, limit):
     channel = selected(params, "channel", CHANNELS)
     method = selected(params, "method", METHODS)
     status = selected(params, "status", STATUSES)
+    review = selected(params, "review", REVIEW_STATES)
     query = params.get("q", "").strip()
     if len(query) > 180:
         raise bad_input("q")
@@ -130,6 +134,8 @@ def register(user, params, offset, limit):
     payments = list(unified.order_by("-created_at", "-id")[offset:offset + limit + 1])
     discrepancies = GoPayDiscrepancy.objects.all() if provider != "freedompay" else GoPayDiscrepancy.objects.none()
     discrepancies = date_range(discrepancies, "created_at", start, end)
+    if review:
+        discrepancies = discrepancies.filter(review__isnull=review == "pending")
     if query:
         discrepancies = discrepancies.filter(Q(order_ref__icontains=query.replace("-", ""))
                                              | Q(provider_id__icontains=query))
@@ -140,5 +146,6 @@ def register(user, params, offset, limit):
         "payments": [payment_view(row) for row in payments[:limit]],
         "discrepancies": [discrepancy_view(row) for row in discrepancies[:limit]],
         "next_offset": offset + limit if max(len(payments), len(discrepancies)) > limit else None,
-        "filters": {"provider": PROVIDERS, "channel": CHANNELS, "method": METHODS, "status": STATUSES},
+        "filters": {"provider": PROVIDERS, "channel": CHANNELS, "method": METHODS, "status": STATUSES,
+                    "review": REVIEW_STATES},
     }

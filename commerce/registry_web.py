@@ -159,12 +159,20 @@ def finance_warehouse_returns(request):
     return register_page(request, "commerce/finance_warehouse_returns.html", load_rows)
 
 
+def payment_review_filters(params):
+    fields = {"review", "provider", "channel", "method", "status", "q", "from", "to", "limit"}
+    return {key: value for key, value in params.items() if key in fields and value}
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET"])
 def finance_verification(request):
-    return register_page(request, "commerce/payment_verification.html",
-                         lambda: payment_register.register(request.user, request.GET, *paging(request)))
+    def load_rows():
+        rows = payment_register.register(request.user, request.GET, *paging(request))
+        return rows | {"review_query": urlencode(payment_review_filters(request.GET))}
+
+    return register_page(request, "commerce/payment_verification.html", load_rows)
 
 
 @never_cache
@@ -175,7 +183,7 @@ def finance_discrepancy_review(request, discrepancy_id):
         payment_register.review_discrepancy(request.user, discrepancy_id, request.POST)
     except Problem as problem:
         return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
-    return redirect("finance_verification")
+    return redirect(reverse("finance_verification", query=payment_review_filters(request.GET)))
 
 
 @never_cache

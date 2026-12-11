@@ -20,8 +20,11 @@
     <label>Провайдер <select name="provider"><option value="">Все</option>
       {% for value, label in filters.provider.items %}<option value="{{ value }}"{% if request.GET.provider == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
-    <label>Статус <select name="status"><option value="">Все</option>
+    <label>Статус платежа <select name="status"><option value="">Все</option>
       {% for value, label in filters.status.items %}<option value="{{ value }}"{% if request.GET.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Разбор расхождений <select name="review"><option value="">Все</option>
+      {% for value, label in filters.review.items %}<option value="{{ value }}"{% if request.GET.review == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
     <button>Показать</button>
   </form>
@@ -51,7 +54,7 @@
         {% else %}
           <p>Ожидает разбора</p>
           {% if perms.commerce.change_gopaydiscrepancy %}
-            <form method="post" action="{% url 'finance_discrepancy_review' row.id %}">
+            <form method="post" action="{% url 'finance_discrepancy_review' row.id %}{% if review_query %}?{{ review_query }}{% endif %}">
               {% csrf_token %}
               <label>Решение и основание <textarea name="note" maxlength="400" rows="2" required></textarea></label>
               <button type="submit">Сохранить решение</button>
