@@ -326,8 +326,12 @@ def handoff_in_progress(delivery):
                                     status="waiting").exists()
 
 
+def warehouse_rejected_handoff(receipt):
+    return bool(receipt and receipt.status == "discrepancy" and receipt.warehouse_at)
+
+
 def requires_handoff_retry_approval(receipt):
-    return bool(receipt and receipt.status == "discrepancy" and receipt.warehouse_at and not receipt.retry_approved_at)
+    return warehouse_rejected_handoff(receipt) and not receipt.retry_approved_at
 
 
 def receive_handoff(delivery, order, actor, data):
@@ -449,10 +453,15 @@ def delivery_view(delivery):
     receipt = current_handoff(delivery)
     actions = [action for action in DELIVERY_ACTIONS.get(delivery.status, ()) if action != "partial" or order.site_id]
     ready = None
+    retry_status = None
     if delivery.status == "assigned":
         ready = getattr(getattr(order, "picking", None), "status", None) == "ready"
         latest = receipt or delivery.handoffs.order_by("-pk").first()
-        if not ready or (receipt and receipt.status == "waiting") or requires_handoff_retry_approval(latest):
+        if warehouse_rejected_handoff(latest):
+            retry_status = "approved" if latest.retry_approved_at else "pending"
+            if latest.collector_id == delivery.assignee_id:
+                receipt = latest
+        if not ready or (receipt and receipt.status == "waiting") or retry_status == "pending":
             actions = []
     return {
         "id": str(delivery.pk), "order_id": str(delivery.order_id), "status": delivery.status,
@@ -460,6 +469,7 @@ def delivery_view(delivery):
         "payment": delivery_payment(order),
         "actions": actions,
         "ready_for_handoff": ready,
+        **({"handoff_retry_status": retry_status} if retry_status else {}),
         "handoff_scheduled_at": delivery.handoff_scheduled_at.isoformat() if delivery.handoff_scheduled_at else None,
         "transport_notes": delivery.transport_notes,
         "handoff": {"status": receipt.status, "places": receipt.places,

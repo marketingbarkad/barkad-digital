@@ -564,6 +564,10 @@ class _DeliveryCard extends StatelessWidget {
             if (item['transport_notes'] case final String notes
                 when notes.isNotEmpty)
               Text(notes),
+            if (item['handoff_retry_status'] == 'pending')
+              const Text('Ожидает согласования повторной передачи')
+            else if (item['handoff_retry_status'] == 'approved')
+              const Text('Повторное получение согласовано'),
             if (item['handoff'] case final Json receipt) ...[
               if (receipt['status'] == 'waiting')
                 const Text('Ожидает подтверждения склада')

@@ -34,17 +34,20 @@ void main() {
         });
       });
       await tester.pumpWidget(MaterialApp(
-        home: DeliveryList(api: api, logout: () async {}, showCourierReport: courier),
+        home: DeliveryList(
+            api: api, logout: () async {}, showCourierReport: courier),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Ожидает согласования повторной передачи'), findsOneWidget);
+      expect(
+          find.text('Ожидает согласования повторной передачи'), findsOneWidget);
       expect(find.text('Разрыв упаковки'), findsOneWidget);
       expect(find.text('Получить со склада'), findsNothing);
 
       approved = true;
       await tester.tap(find.text('Обновить'));
       await tester.pumpAndSettle();
-      expect(find.text('Ожидает согласования повторной передачи'), findsNothing);
+      expect(
+          find.text('Ожидает согласования повторной передачи'), findsNothing);
       expect(find.text('Повторное получение согласовано'), findsOneWidget);
       expect(find.text('Получить со склада'), findsOneWidget);
     });
