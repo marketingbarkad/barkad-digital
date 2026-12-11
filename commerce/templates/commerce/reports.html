@@ -48,6 +48,7 @@
         · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын
       </p>
       <a class="button" href="{% url 'report_daily_csv' row.id %}">Скачать CSV сводки</a>
+      <a class="button" href="{% url 'report_daily_xlsx' row.id %}">Скачать Excel сводки</a>
       {% endif %}
       <form method="post" action="{% url 'report_daily_schedule' row.id %}">
         {% csrf_token %}
@@ -72,7 +73,14 @@
           <label>Время отправки по Бишкеку
             <input type="time" name="send_time" value="{{ row.daily_email_send_time|time:'H:i' }}" required>
           </label>
-          <button name="enabled" value="1">{% if row.daily_email_to == request.user.email %}Сохранить время{% else %}Включить отправку по почте{% endif %}</button>
+          <label>Формат вложения
+            <select name="file_format">
+              {% for value, label in report_file_formats %}
+                <option value="{{ value }}"{% if row.daily_email_format == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button name="enabled" value="1">{% if row.daily_email_to == request.user.email %}Сохранить настройки отправки{% else %}Включить отправку по почте{% endif %}</button>
         {% endif %}
         {% if row.daily_email_to %}<button name="enabled" value="0" formnovalidate>Отключить отправку по почте</button>{% endif %}
       </form>

@@ -16,7 +16,7 @@ from .models import ReportPreset
 
 
 @transaction.atomic
-def set_recipient(user, preset_id, enabled, send_time=None):
+def set_recipient(user, preset_id, enabled, send_time=None, file_format=None):
     require_role(user, "director")
     row = reporting.report_preset(reporting.saved_reports(user).select_for_update(), preset_id)
     if enabled not in {"0", "1"}:
@@ -32,8 +32,12 @@ def set_recipient(user, preset_id, enabled, send_time=None):
                 row.daily_email_send_time = datetime.strptime(send_time, "%H:%M").time()
             except ValueError:
                 raise bad_input("send_time") from None
+        if file_format is not None:
+            if file_format not in ReportPreset.FileFormat.values:
+                raise bad_input("file_format")
+            row.daily_email_format = file_format
     row.daily_email_to = address
-    row.save(update_fields=("daily_email_to", "daily_email_send_time"))
+    row.save(update_fields=("daily_email_to", "daily_email_send_time", "daily_email_format"))
 
 
 @transaction.atomic
@@ -53,13 +57,13 @@ def claim_message(preset_id, now):
     user = row.user
     if not user.is_active or staff_role(user) != "director" or user.email != row.daily_email_to:
         return None
-    filename, content = reporting.daily_report_csv(row)
+    filename, content, mime = reporting.daily_report_file(row, row.daily_email_format)
     period_label = end if start == end else f"{start} — {end}"
     message = EmailMessage(
         subject=f"Barkad Digital — сводка заказов за {period_label}",
         body="Сводка заказов во вложении.", to=[row.daily_email_to],
     )
-    message.attach(filename, content, "text/csv")
+    message.attach(filename, content, mime)
     row.daily_email_delivery = {"date": end, "status": "attempted"}
     row.save(update_fields=("daily_email_delivery",))
     return message, end

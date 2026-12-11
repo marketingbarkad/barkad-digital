@@ -3,7 +3,7 @@ import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from io import StringIO
+from io import BytesIO, StringIO
 from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -14,6 +14,7 @@ from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Coalesce, TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
+from openpyxl import Workbook
 
 from .access import sales_companies, staff_role
 from .claims import ACTIVE_CLAIM_STATUSES
@@ -616,37 +617,44 @@ def export_preset(user, preset_id):
     return export_orders(user, report_preset(saved_reports(user), preset_id).parameters)
 
 
-def export_daily_report(user, preset_id):
+def export_daily_report(user, preset_id, file_format):
     require_role(user, "director")
     row = report_preset(saved_reports(user), preset_id)
     if not row.daily_result:
         raise missing()
-    filename, content = daily_report_csv(row)
-    response = HttpResponse(content, content_type="text/csv; charset=utf-8")
+    filename, content, mime = daily_report_file(row, file_format)
+    content_type = f"{mime}; charset=utf-8" if isinstance(content, str) else mime
+    response = HttpResponse(content, content_type=content_type)
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Cache-Control"] = "no-store"
     return response
 
 
-def daily_report_csv(row):
+def daily_report_file(row, file_format):
     snapshot = row.daily_result
     day = date.fromisoformat(snapshot["date"]).isoformat()
-    output = StringIO()
-    output.write("\ufeff")
-    writer = csv.writer(output)
     columns = ("date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone")
     values = (day, row.parameters["channel"], row.parameters.get("status") or "all",
               snapshot["orders"], snapshot["ordered_total_minor"], "KGS", str(BISHKEK))
-    filename = f"barkad-daily-orders-{day}.csv"
+    basename = f"barkad-daily-orders-{day}"
     if snapshot.get("period_start"):
         start = date.fromisoformat(snapshot["period_start"]).isoformat()
         columns = ("period_start", *columns)
         values = (start, *values)
         cadence = snapshot.get("cadence", ReportPreset.Cadence.WEEKLY)
-        filename = f"barkad-{cadence}-orders-{start}-{day}.csv"
-    writer.writerow(columns)
-    writer.writerow(values)
-    return filename, output.getvalue()
+        basename = f"barkad-{cadence}-orders-{start}-{day}"
+    if file_format == ReportPreset.FileFormat.XLSX:
+        workbook = Workbook()
+        workbook.active.append(columns)
+        workbook.active.append(tuple(map(csv_text, values)))
+        buffer = BytesIO()
+        workbook.save(buffer)
+        mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return f"{basename}.xlsx", buffer.getvalue(), mime
+    output = StringIO()
+    output.write("\ufeff")
+    csv.writer(output).writerows((columns, values))
+    return f"{basename}.csv", output.getvalue(), "text/csv"
 
 
 @transaction.atomic
