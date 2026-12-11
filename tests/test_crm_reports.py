@@ -269,9 +269,9 @@ class OfficeRegistryTests(TestCase):
         StaffProfile.objects.create(user=director, role="director")
         preset = ReportPreset.objects.create(user=director, name="За месяц", parameters={"channel": "b2b"})
         url = f"/office/reports/{preset.pk}"
-        self.client.force_login(director)
-        self.assertContains(self.client.get("/office/reports/"), 'value="monthly"')
         with patch("django.utils.timezone.now", return_value=datetime(2028, 1, 15, 8, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            self.assertContains(self.client.get("/office/reports/"), 'value="monthly"')
             self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1", "cadence": "monthly"}),
                                  "/office/reports/")
             self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")

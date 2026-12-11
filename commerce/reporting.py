@@ -642,7 +642,8 @@ def daily_report_csv(row):
         start = date.fromisoformat(snapshot["period_start"]).isoformat()
         columns = ("period_start", *columns)
         values = (start, *values)
-        filename = f"barkad-weekly-orders-{start}-{day}.csv"
+        cadence = snapshot.get("cadence", ReportPreset.Cadence.WEEKLY)
+        filename = f"barkad-{cadence}-orders-{start}-{day}.csv"
     writer.writerow(columns)
     writer.writerow(values)
     return filename, output.getvalue()
@@ -654,7 +655,7 @@ def set_daily_report(user, preset_id, enabled, cadence=None):
     row = report_preset(saved_reports(user).select_for_update(), preset_id)
     if enabled not in {"1", "0"}:
         raise bad_input("enabled")
-    if cadence is not None and cadence not in {"daily", "weekly"}:
+    if cadence is not None and cadence not in ReportPreset.Cadence.values:
         raise bad_input("cadence")
     cadence = cadence or row.report_cadence
     if enabled == "0":
@@ -668,9 +669,12 @@ def set_daily_report(user, preset_id, enabled, cadence=None):
 def closed_report_period(row, today):
     end = today - timedelta(days=1)
     start = end
-    if row.report_cadence == "weekly":
+    if row.report_cadence == ReportPreset.Cadence.WEEKLY:
         end -= timedelta(days=today.weekday())
         start = end - timedelta(days=6)
+    elif row.report_cadence == ReportPreset.Cadence.MONTHLY:
+        end = today.replace(day=1) - timedelta(days=1)
+        start = end.replace(day=1)
     if row.daily_from is None or row.daily_from > start:
         return None
     return start.isoformat(), end.isoformat()
@@ -700,5 +704,7 @@ def generate_daily_report(preset_id, today):
     row.daily_result = {"date": end, **metrics}
     if start != end:
         row.daily_result["period_start"] = start
+        if row.report_cadence == ReportPreset.Cadence.MONTHLY:
+            row.daily_result["cadence"] = row.report_cadence
     row.save(update_fields=("daily_result",))
     return True

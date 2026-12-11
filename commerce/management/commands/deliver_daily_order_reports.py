@@ -4,7 +4,7 @@ from commerce.daily_report_email import deliver
 
 
 class Command(BaseCommand):
-    help = "Send enabled daily or weekly director order summaries after generation."
+    help = "Send enabled daily, weekly, or monthly director order summaries after generation."
 
     def handle(self, *args, **options):
         counts = deliver()

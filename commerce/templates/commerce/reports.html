@@ -40,14 +40,21 @@
     <a class="button" href="{{ row.export_url }}">Скачать CSV заказов</a>
     {% if can_schedule %}
       {% if row.daily_result %}
-      <p>{% if row.daily_result.period_start %}Последний еженедельный отчёт за {{ row.daily_result.period_start }} — {{ row.daily_result.date }}{% else %}Последний ежедневный отчёт за {{ row.daily_result.date }}{% endif %} · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын</p>
+      <p>
+        {% if row.daily_result.cadence == "monthly" %}Последний ежемесячный отчёт
+        {% elif row.daily_result.period_start %}Последний еженедельный отчёт
+        {% else %}Последний ежедневный отчёт{% endif %}
+        за {% if row.daily_result.period_start %}{{ row.daily_result.period_start }} — {% endif %}{{ row.daily_result.date }}
+        · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын
+      </p>
       <a class="button" href="{% url 'report_daily_csv' row.id %}">Скачать CSV сводки</a>
       {% endif %}
       <form method="post" action="{% url 'report_daily_schedule' row.id %}">
         {% csrf_token %}
         <label>Периодичность <select name="cadence">
-          <option value="daily"{% if row.report_cadence == 'daily' %} selected{% endif %}>Ежедневно</option>
-          <option value="weekly"{% if row.report_cadence == 'weekly' %} selected{% endif %}>Еженедельно</option>
+          {% for value, label in report_cadences %}
+            <option value="{{ value }}"{% if row.report_cadence == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
         </select></label>
         <button name="enabled" value="1">{% if row.daily_from %}Сохранить расписание{% else %}Включить сводку{% endif %}</button>
         {% if row.daily_from %}<button name="enabled" value="0">Отключить сводку</button>{% endif %}

@@ -22,7 +22,7 @@ from .access import staff_role
 from .api import listing, paging
 from .contracts import Problem, bad_input, identity, missing
 from .fulfillment import PICKING_LABELS, order_action, require_role
-from .models import Audit, Claim, Delivery, DeliveryPlan, DeliveryZone, Order, Picking, PublicSettings, WarehouseReturn
+from .models import Audit, Claim, Delivery, DeliveryPlan, DeliveryZone, Order, Picking, PublicSettings, ReportPreset, WarehouseReturn
 from .operations_web import filter_returns
 from .sales import office_orders
 
@@ -467,6 +467,7 @@ def reports(request):
     return render(request, "commerce/reports.html", {
         "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset, "can_schedule": can_schedule,
         "order_status": order_status, "order_states": reporting.STATUS_LABELS,
+        "report_cadences": ReportPreset.Cadence.choices,
     }, status=status)
 
 
