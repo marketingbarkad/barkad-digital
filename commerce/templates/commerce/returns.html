@@ -75,6 +75,22 @@
       <dt>Возврат зафиксировал</dt><dd>{{ row.origin_actor|default:"Нет записи" }}</dd>
       <dt>Причина возврата</dt><dd>{{ row.origin_reason|default:"Не указана" }}</dd>
     </dl>
+    {% if row.delivery.order.site_id %}
+    <h3>Документы исходного заказа из 1С</h3>
+    {% if row.documents %}
+    <ul>
+      {% for document in row.documents %}
+      <li>{{ document.kind_label }}
+        {% if can_view_finance %}<a href="{% url 'finance_document' document.id %}">{{ document.number }}</a>
+        {% else %}{{ document.number }}{% endif %}
+        · версия {{ document.version }} · {{ document.status_label }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>{% if can_view_finance %}Документы по этой поставке ещё не получены.{% else %}Накладная по этой поставке ещё не получена.{% endif %}</p>
+    {% endif %}
+    {% endif %}
     {% if role == 'quality' %}
     <p><a href="{% url 'order_cold_chain' row.delivery.order_id %}?delivery_id={{ row.delivery_id }}" aria-label="Холодовая цепь заказа {{ row.delivery.order_id }}, попытка {{ row.delivery.attempt }}">Холодовая цепь</a></p>
     {% elif role == 'director' %}

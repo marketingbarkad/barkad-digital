@@ -1,16 +1,17 @@
+from collections import defaultdict
 from urllib.parse import urlencode
 from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, Subquery
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import claim_photos, claims, cold_chain, exchange, operations, reporting
+from . import claim_photos, claims, cold_chain, delivery_review, exchange, office_documents, operations, partner_finance, reporting
 from .access import staff_role
 from .contracts import Problem, bad_input, identity, missing, natural
 from .models import Audit, Claim, ClaimAssignment, ClaimCause, ClaimLot, ClaimRepeatLink
@@ -84,6 +85,19 @@ def filter_returns(rows, query, state):
     return rows
 
 
+def return_documents(tasks, can_view_finance):
+    order_ids = {task.delivery.order_id for task in tasks if task.delivery.order.site_id}
+    revisions = (delivery_review.revisions()
+                 .filter(document__order_id__in=order_ids, document__site_id=F("document__order__site_id"))
+                 .select_related("document").defer("payload").order_by("kind", "number", "document_id"))
+    if not can_view_finance:
+        revisions = revisions.filter(kind="waybill")
+    documents = defaultdict(list)
+    for revision in revisions:
+        documents[revision.document.order_id].append(partner_finance.document_metadata(revision))
+    return documents
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -126,7 +140,10 @@ def returns(request):
     unidentified = Paginator(operations.unidentified_returns(request.user), 30).get_page(pages.get("queue"))
     prev_return, next_return = page_links(tasks, "returns_page", filters)
     prev_unknown, next_unknown = page_links(unidentified, "queue", filters)
+    can_view_finance = office_documents.can_view_documents(request.user)
+    documents = return_documents(tasks, can_view_finance)
     for task in tasks:
+        task.documents = documents.get(task.delivery.order_id, ())
         task.expected = sorted(task.expected_lines.items())
         task.decision_label = operations.RETURN_DECISIONS.get(task.decision, task.decision)
         if task.status != "expected":
@@ -149,7 +166,7 @@ def returns(request):
             event.label = ("Приёмка зафиксирована" if event.action == "warehouse_receive" else
                            operations.RETURN_DECISIONS.get(event.current, event.current))
     return render(request, "commerce/returns.html", {
-        "error": error, "tasks": tasks, "role": role, "unidentified": unidentified,
+        "error": error, "tasks": tasks, "role": role, "unidentified": unidentified, "can_view_finance": can_view_finance,
         "conditions": operations.RETURN_CONDITIONS, "return_statuses": RETURN_STATUSES,
         "return_q": return_query, "return_status": return_status, "unknown_page": pages.get("queue"),
         "prev_return_query": prev_return, "next_return_query": next_return,

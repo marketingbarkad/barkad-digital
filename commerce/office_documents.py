@@ -4,8 +4,12 @@ from .contracts import bad_input, forbidden, missing, text_field
 from .models import AccountingDocumentRevision
 
 
+def can_view_documents(user):
+    return staff_role(user) == "director" or user.has_perm("commerce.view_accountingdocument")
+
+
 def require_document_access(user):
-    if staff_role(user) != "director" and not user.has_perm("commerce.view_accountingdocument"):
+    if not can_view_documents(user):
         raise forbidden()
 
 
