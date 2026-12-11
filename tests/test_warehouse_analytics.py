@@ -96,6 +96,48 @@ class WarehouseAnalyticsTests(TestCase):
         self.assertEqual(later.context['summary']['completed'], 0)
         self.assertIsNone(later.context['summary']['average_minutes'])
 
+    def test_problem_rankings_use_explicit_evidence_and_count_each_order_once(self):
+        one = self.task('one', self.picker, 1)
+        two = self.task('two', self.picker, 2)
+        three = self.task('three', self.picker, 1, quality=True)
+        line = one.order.lines.get()
+        for task in (two, three):
+            task.order.lines.filter(sku=f'{task.order.idempotency_key}-0').update(
+                product=line.product, sku=line.sku, name=line.name,
+            )
+        full = [{'sku': line.sku, 'quantity': 2, 'lots': [{'code': 'LOT-A', 'quantity': 2}]}]
+        shortage = [{'sku': line.sku, 'quantity': 1, 'lots': [{'code': 'LOT-B', 'quantity': 1}]}]
+        damaged = {**self.packaging, 'packaging_intact': False}
+        self.action(one, self.picker, self.at(0), 'start')
+        self.action(one, self.picker, self.at(0, 5), 'submit', actual_lines=full,
+                    packaging=damaged, reason='Повреждение')
+        self.action(one, self.picker, self.at(0, 10), 'reopen', reason='Повторная проверка')
+        self.action(one, self.picker, self.at(0, 15), 'submit', actual_lines=full,
+                    packaging=damaged, reason='Повреждение')
+        self.action(two, self.picker, self.at(0), 'start')
+        self.action(two, self.picker, self.at(0, 5), 'submit',
+                    actual_lines=[*shortage, {'sku': 'two-1', 'quantity': 2}],
+                    packaging=damaged, reason='Недостача и упаковка')
+        self.action(three, self.picker, self.at(0), 'start')
+        self.action(three, self.picker, self.at(0, 5), 'submit', actual_lines=full, packaging=self.packaging)
+        self.action(three, self.quality, self.at(0, 10), 'inspect', decision='reject', reason='Повреждение',
+                    inspection={**damaged, 'items_match': True, 'quantity_verified': True})
+
+        self.client.force_login(self.director)
+        response = self.client.get(self.url, self.period)
+        self.assertContains(response, 'Причины расхождений')
+        self.assertContains(response, 'Проблемные товары')
+        self.assertContains(response, 'Партии в расхождениях')
+        self.assertEqual([(r['code'], r['orders']) for r in response.context['problem_reasons']],
+                         [('packaging_intact', 3), ('shortage', 1)])
+        self.assertEqual([(r['sku'], r['orders']) for r in response.context['problem_products']], [(line.sku, 3)])
+        self.assertEqual([(r['sku'], r['lot'], r['orders']) for r in response.context['problem_lots']],
+                         [(line.sku, 'LOT-A', 2)])
+        filtered = self.client.get(self.url, {**self.period, 'channel': 'b2b'})
+        self.assertEqual(filtered.context['problem_products'], [])
+        later = self.client.get(self.url, {'start': '2026-11-27', 'end': '2026-11-27'})
+        self.assertEqual(later.context['problem_reasons'], [])
+
     def test_only_director_and_warehouse_dispatcher_can_open_report(self):
         for employee, expected in ((self.buyer, 403), (self.picker, 403), (self.quality, 403),
                                    (self.lead, 200), (self.director, 200)):
