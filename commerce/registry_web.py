@@ -194,6 +194,7 @@ def finance_payment_history(request, payment_id):
 @login_required
 @require_http_methods(["GET", "POST"])
 def refund_cases(request):
+    selected_payment = request.GET.get("payment")
     if request.method == "POST":
         data = request.POST.dict()
         try:
@@ -202,20 +203,25 @@ def refund_cases(request):
                     data["amount_minor"] = int(data.get("amount_minor", ""))
                 except ValueError:
                     raise bad_input("amount_minor") from None
-                refunds.propose(request.user, data, data.get("key", ""))
+                case, _ = refunds.propose(request.user, data, data.get("key", ""))
             elif data.get("flow") == "execute":
-                refunds.execute(request.user, identity(data.get("id")), data)
+                case, _ = refunds.execute(request.user, identity(data.get("id")), data)
             else:
                 from .operations_web import submission
                 case_id, data = submission(request)
-                refunds.decide(request.user, case_id, data)
+                case = refunds.decide(request.user, case_id, data)
         except Problem as problem:
             return render(request, "commerce/refund_cases.html", {"error": str(problem)}, status=problem.status)
-        return redirect("refund_cases")
+        selection = {"payment": case["payment_id"]} if selected_payment else None
+        return redirect(reverse("refund_cases", query=selection))
 
     def load_rows():
-        rows = listing(request, refunds.registry(request.user), refunds.view)
-        return {**rows, "propose": settings.BARKAD_DEMO and request.user.has_perm(refunds.PROPOSE),
+        cases = refunds.registry(request.user)
+        payment_id = identity(selected_payment) if selected_payment else None
+        if payment_id:
+            cases = cases.filter(payment_id=payment_id)
+        rows = listing(request, cases, refunds.view)
+        return {**rows, "selected_payment": payment_id, "propose": settings.BARKAD_DEMO and request.user.has_perm(refunds.PROPOSE),
                 "review": settings.BARKAD_DEMO and request.user.has_perm(refunds.REVIEW),
                 "execute": settings.BARKAD_DEMO and request.user.has_perm(refunds.EXECUTE), "key": uuid.uuid4().hex}
 

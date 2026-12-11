@@ -44,7 +44,7 @@
         <li>{{ row.id }} · {{ row.amount_minor }} тыйын · {{ row.status_label }}{% if row.status == 'approved' %} · {{ row.execution_label }}{% endif %}</li>
       {% endfor %}
       </ul>
-      <a href="{% url 'refund_cases' %}">К реестру заявок на возврат</a>
+      <a href="{% url 'refund_cases' %}?payment={{ payment.pk }}">К заявкам по этому платежу</a>
     </section>
     {% endif %}
   {% endif %}

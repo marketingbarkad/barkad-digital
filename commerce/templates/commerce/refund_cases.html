@@ -5,11 +5,14 @@
   <h1>Согласование возвратов</h1>
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
   <p>Возвраты по тестовым платежам GoPay выполняются в локальном симуляторе.</p>
+  {% if selected_payment %}
+  <p>Платёж {{ selected_payment }} · <a href="{% url 'refund_cases' %}">Все заявки</a></p>
+  {% endif %}
   {% if propose %}
   <form method="post" class="work-item">
     {% csrf_token %}
     <input type="hidden" name="key" value="{{ key }}">
-    <label>ID платежа <input name="payment_id" maxlength="36" value="{{ request.GET.payment }}" required></label>
+    <label>ID платежа <input name="payment_id" maxlength="36" value="{{ selected_payment|default_if_none:"" }}" required></label>
     <label>Сумма в тыйынах <input name="amount_minor" type="number" min="1" max="99999999" required></label>
     <label>Причина <input name="reason" maxlength="400" required></label>
     <button name="flow" value="propose">Запросить согласование</button>
