@@ -1,3 +1,4 @@
+from csv import DictReader
 from datetime import datetime, timezone
 from io import StringIO
 from unittest.mock import patch
@@ -142,3 +143,38 @@ class OfficeRegistryTests(TestCase):
             call_command("generate_daily_order_reports", stdout=StringIO())
         preset.refresh_from_db()
         self.assertEqual(preset.daily_result, expected)
+
+
+    def test_daily_report_csv_downloads_the_snapshot_and_rechecks_owner_and_role(self):
+        director = get_user_model().objects.create_user("csv-director")
+        other_director = get_user_model().objects.create_user("other-director")
+        for user in (director, other_director):
+            StaffProfile.objects.create(user=user, role="director")
+        preset = ReportPreset.objects.create(user=director, name="Учебная сводка", parameters={
+            "start": "2026-11-01", "end": "2026-11-15", "channel": "b2b", "status": "accepted",
+        })
+        download = f"/office/reports/{preset.pk}/daily.csv"
+        self.client.force_login(director)
+        self.assertNotContains(self.client.get("/office/reports/"), download)
+        self.assertEqual(self.client.get(download).status_code, 404)
+        preset.daily_result = {"date": "2026-11-20", "orders": 3, "ordered_total_minor": 432100}
+        preset.save(update_fields=("daily_result",))
+
+        self.assertContains(self.client.get("/office/reports/"), f'href="{download}"')
+        response = self.client.get(download)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertIn('filename="barkad-daily-orders-2026-11-20.csv"', response["Content-Disposition"])
+        self.assertIn("no-store", response["Cache-Control"])
+        rows = list(DictReader(StringIO(response.content.decode("utf-8-sig"))))
+        self.assertEqual(rows, [{
+            "date": "2026-11-20", "channel": "b2b", "order_status": "accepted", "orders": "3",
+            "ordered_total_minor": "432100", "currency": "KGS", "timezone": "Asia/Bishkek",
+        }])
+        self.assertEqual(self.client.post(download).status_code, 405)
+
+        self.client.force_login(other_director)
+        self.assertEqual(self.client.get(download).status_code, 404)
+        self.client.force_login(director)
+        StaffProfile.objects.filter(user=director).update(role="manager")
+        self.assertEqual(self.client.get(download).status_code, 403)
