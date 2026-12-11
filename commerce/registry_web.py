@@ -15,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import (
-    bulk_crm, cold_chain, crm, delivery_monitor, delivery_overview, gopay, operations, order_corrections, redelivery, refunds, reporting, site_options,
+    bulk_crm, cold_chain, crm, daily_report_email, delivery_monitor, delivery_overview, gopay, operations, order_corrections, redelivery, refunds, reporting, site_options,
     office_documents, order_tracking, partner_finance, payment_register, receivables, retail_ui, stock_monitor, warehouse_analytics,
 )
 from .access import staff_role
@@ -455,8 +455,12 @@ def reports(request):
             params = preset.parameters
         period = reporting.Period.read(params).params()
         order_status = reporting.order_status(params)
-        specs = [reporting.preset_view(row) | ({"daily_from": row.daily_from, "daily_result": row.daily_result}
-                                             if can_schedule else {}) for row in rows[:100]]
+        for row in rows[:100]:
+            spec = reporting.preset_view(row)
+            if can_schedule:
+                spec.update(daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
+                            daily_email_delivery=row.daily_email_delivery)
+            specs.append(spec)
         overview = reporting.dashboard(request.user, params)
     except Problem as problem:
         error, status = str(problem), problem.status
@@ -472,6 +476,17 @@ def reports(request):
 def report_daily_schedule(request, preset_id):
     try:
         reporting.set_daily_report(request.user, preset_id, request.POST.get("enabled"))
+    except Problem as problem:
+        return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
+    return redirect("report_office")
+
+
+@never_cache
+@login_required
+@require_http_methods(["POST"])
+def report_daily_email(request, preset_id):
+    try:
+        daily_report_email.set_recipient(request.user, preset_id, request.POST.get("enabled"))
     except Problem as problem:
         return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
     return redirect("report_office")

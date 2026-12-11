@@ -3,6 +3,7 @@ import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from io import StringIO
 from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -618,19 +619,25 @@ def export_preset(user, preset_id):
 def export_daily_report(user, preset_id):
     require_role(user, "director")
     row = report_preset(saved_reports(user), preset_id)
-    snapshot = row.daily_result
-    if not snapshot:
+    if not row.daily_result:
         raise missing()
-    day = date.fromisoformat(snapshot["date"]).isoformat()
-    response = HttpResponse(content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = f'attachment; filename="barkad-daily-orders-{day}.csv"'
+    filename, content = daily_report_csv(row)
+    response = HttpResponse(content, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Cache-Control"] = "no-store"
-    response.write("\ufeff")
-    writer = csv.writer(response)
+    return response
+
+
+def daily_report_csv(row):
+    snapshot = row.daily_result
+    day = date.fromisoformat(snapshot["date"]).isoformat()
+    output = StringIO()
+    output.write("\ufeff")
+    writer = csv.writer(output)
     writer.writerow(("date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone"))
     writer.writerow((day, row.parameters["channel"], row.parameters.get("status") or "all",
                      snapshot["orders"], snapshot["ordered_total_minor"], "KGS", str(BISHKEK)))
-    return response
+    return f"barkad-daily-orders-{day}.csv", output.getvalue()
 
 
 @transaction.atomic

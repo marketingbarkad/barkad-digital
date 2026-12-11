@@ -42,6 +42,7 @@ urlpatterns = [
     path("office/reports/", registry_web.reports, name="report_office"),
     path("office/reports/<uuid:preset_id>/daily/", registry_web.report_daily_schedule, name="report_daily_schedule"),
     path("office/reports/<uuid:preset_id>/daily.csv", registry_web.report_daily_csv, name="report_daily_csv"),
+    path("office/reports/<uuid:preset_id>/daily-email/", registry_web.report_daily_email, name="report_daily_email"),
     path("office/reports/claims/", registry_web.claim_report, name="claim_report_office"),
     path("office/reports/b2b/", registry_web.b2b_purchases, name="b2b_purchases_office"),
     path("office/reports/b2b/categories/", registry_web.b2b_category_trends, name="b2b_category_trends_office"),

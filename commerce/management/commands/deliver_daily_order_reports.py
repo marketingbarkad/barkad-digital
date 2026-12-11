@@ -1,0 +1,11 @@
+from django.core.management.base import BaseCommand
+
+from commerce.daily_report_email import deliver
+
+
+class Command(BaseCommand):
+    help = "Send enabled daily director order summaries after generation."
+
+    def handle(self, *args, **options):
+        counts = deliver()
+        self.stdout.write(" ".join(f"{name}={count}" for name, count in counts.items()))

@@ -51,6 +51,21 @@
           <button name="enabled" value="1">Включить ежедневную сводку</button>
         {% endif %}
       </form>
+      <form method="post" action="{% url 'report_daily_email' row.id %}">
+        {% csrf_token %}
+        {% if row.daily_email_to and row.daily_email_to == request.user.email %}
+          <p>Получатель {{ row.daily_email_to }}</p>
+        {% elif request.user.email %}
+          <p>Email учётной записи {{ request.user.email }}</p>
+          <button name="enabled" value="1">Включить отправку по почте</button>
+        {% else %}
+          <p>Для отправки сводки укажите email в учётной записи.</p>
+        {% endif %}
+        {% if row.daily_email_to %}<button name="enabled" value="0">Отключить отправку по почте</button>{% endif %}
+      </form>
+      {% if row.daily_email_delivery %}
+        <p>Сводка за {{ row.daily_email_delivery.date }} · {% if row.daily_email_delivery.status == 'sent' %}Передана почтовому серверу{% else %}Отправка не подтверждена{% endif %}</p>
+      {% endif %}
     {% endif %}
   </article>
   {% empty %}<p>Сохранённых отчётов пока нет.</p>{% endfor %}
