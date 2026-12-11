@@ -222,6 +222,33 @@ class ExpediterRouteTests(TestCase):
         self.assertEqual(self.first.total_minor, 10000)
 
 
+    def test_return_card_shows_current_delivery_documents_with_existing_access_rules(self):
+        WarehouseReturn.objects.create(delivery_id=self.stop, expected_lines={"M": 1})
+        self.waybill.revisions.create(version=2, kind="waybill", number="НК-102", status="withdrawn")
+        self.document(self.first, self.north, "ДРУГАЯ-ТОЧКА", "waybill")
+        page_url = f"/office/returns/?return_q={self.stop}"
+        waybill_url = f"/office/finance/documents/{self.waybill.pk}/"
+        invoice_url = f"/office/finance/documents/{self.invoice.pk}/"
+
+        self.login("warehouse")
+        page = self.client.get(page_url)
+        for text in ("Документы исходного заказа из 1С", "НК-102", "Отозван"):
+            self.assertContains(page, text)
+        for text in ("НК-101", "ЭСФ-101", "ОБЩАЯ-НК", "ЧУЖАЯ-100", "ДРУГАЯ-ТОЧКА", waybill_url):
+            self.assertNotContains(page, text)
+        self.assertEqual(self.client.get(waybill_url).status_code, 403)
+
+        director = get_user_model().objects.create_user("director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+        page = self.client.get(page_url)
+        self.assertContains(page, f'href="{waybill_url}"')
+        self.assertContains(page, f'href="{invoice_url}"')
+        self.assertNotContains(page, f'href="{waybill_url}file/"')
+        self.assertNotContains(page, "ДРУГАЯ-ТОЧКА")
+        self.assertEqual(self.client.get(waybill_url).status_code, 200)
+        self.assertEqual(self.client.get(f"{waybill_url}file/").status_code, 404)
+
     def test_finance_register_shows_only_returns_referred_by_quality(self):
         first = WarehouseReturn.objects.create(delivery_id=self.stop, status="received", version=2,
                                                expected_lines={"M": 2}, actual_lines={"M": 1})
