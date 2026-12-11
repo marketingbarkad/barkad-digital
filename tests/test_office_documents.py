@@ -2,8 +2,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
-from commerce.models import AccountingDocument, Company, Membership, Order, Site
+from commerce.models import AccountingDocument, Company, Membership, Order, Site, StaffProfile
 
 
 @override_settings(BARKAD_1C_TOKEN="test-office-document-import")
@@ -88,6 +89,41 @@ class OfficeDocumentsTests(TestCase):
         self.assertContains(withdrawn, "Отозван")
         self.assertNotContains(withdrawn, file)
         self.assertEqual(self.client.get(file).status_code, 404)
+
+    def test_document_links_to_partner_and_order_only_with_matching_access(self):
+        document = self.publish(1)
+        standalone = self.publish(1, other=True)
+        page = f"{self.url}{document}/"
+        order_url = reverse("sales_order", args=[self.order.pk])
+        partner_url = reverse("crm_office", query={"company": self.site.company_id})
+        users = get_user_model().objects
+        owner = users.create_user("assigned-document-manager")
+        colleague = users.create_user("other-document-manager")
+        director = users.create_user("document-director")
+        for manager in (owner, colleague):
+            StaffProfile.objects.create(user=manager, role="manager")
+            manager.user_permissions.set(self.finance.user_permissions.all())
+        StaffProfile.objects.create(user=director, role="director")
+        Company.objects.filter(pk=self.site.company_id).update(manager=owner)
+
+        for user in (owner, director):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                response = self.client.get(page)
+                for url in (order_url, partner_url):
+                    self.assertContains(response, f'href="{url}"')
+                    self.assertEqual(self.client.get(url).status_code, 200)
+        other_partner = reverse("crm_office", query={"company": self.other_site.company_id})
+        self.assertContains(self.client.get(f"{self.url}{standalone}/"), f'href="{other_partner}"')
+
+        for user in (self.finance, colleague):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                response = self.client.get(page)
+                self.assertContains(response, "Альфа")
+                self.assertContains(response, str(self.order.pk))
+                self.assertNotContains(response, f'href="{partner_url}"')
+                self.assertNotContains(response, f'href="{order_url}"')
 
     def test_staff_permission_is_required_for_list_detail_and_file(self):
         document = self.publish(1)
