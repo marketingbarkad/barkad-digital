@@ -143,6 +143,7 @@ def report(user, params):
     summary['average_minutes'] = average_minutes(durations)
     for row in employees.values():
         row['average_minutes'] = average_minutes(row.pop('durations'))
+        row['quantities_by_unit'] = sorted(row['quantities_by_unit'].items())
     return {'period': period.params(), 'summary': summary, 'quality': dict(quality), **rankings.rows(),
             'lead_times': lead_time_rows(lead_times, period.channel),
             'employees': sorted(employees.values(), key=lambda row: row['employee'].casefold())}
@@ -151,7 +152,8 @@ def report(user, params):
 def employee_row(employees, actor):
     return employees.setdefault(actor.pk, {
         'employee': actor.get_username(), 'name': actor.get_full_name() or actor.get_username(),
-        'completed': 0, 'positions': 0, 'on_time': 0, 'late': 0, 'corrections': 0,
+        'completed': 0, 'positions': 0, 'quantities_by_unit': Counter(),
+        'on_time': 0, 'late': 0, 'corrections': 0,
         'discrepancies': 0, 'errors': 0, 'durations': [],
     })
 
@@ -211,6 +213,8 @@ def analyze_task(timeline, start, summary, quality, employees, durations, rankin
                 row = employee_row(employees, picker)
                 row['completed'] += 1
                 row['positions'] += len(lines)
+                for line in lines:
+                    row['quantities_by_unit'][line.unit.strip() or 'без ед.'] += line.quantity
                 if timing:
                     row[timing] += 1
                 if elapsed is not None:

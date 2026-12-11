@@ -58,14 +58,16 @@
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="warehouse-employees"><table>
         <thead><tr>
           <th scope="col">Сотрудник</th><th scope="col">Завершено заданий</th><th scope="col">Товарных позиций</th>
+          <th scope="col">Объём сборки по единицам</th>
           <th scope="col">Среднее время, мин</th><th scope="col">В срок</th><th scope="col">С опозданием</th>
           <th scope="col">Расхождения</th><th scope="col">Ошибки по чек-листу</th><th scope="col">Возобновления сборки</th>
         </tr></thead>
         <tbody>{% for row in employees %}<tr>
           <th scope="row">{{ row.name }}</th><td>{{ row.completed }}</td><td>{{ row.positions }}</td>
+          <td>{% for unit, quantity in row.quantities_by_unit %}{{ quantity }} {{ unit }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
           <td>{{ row.average_minutes|default_if_none:'—' }}</td><td>{{ row.on_time }}</td><td>{{ row.late }}</td>
           <td>{{ row.discrepancies }}</td><td>{{ row.errors }}</td><td>{{ row.corrections }}</td>
-        </tr>{% empty %}<tr><td colspan="9">За этот период событий комплектации нет.</td></tr>{% endfor %}</tbody>
+        </tr>{% empty %}<tr><td colspan="10">За этот период событий комплектации нет.</td></tr>{% endfor %}</tbody>
       </table></div>
     </section>
     <section aria-labelledby="warehouse-quality">
