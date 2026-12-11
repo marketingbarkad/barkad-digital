@@ -206,6 +206,10 @@ class ExpediterRouteTests(TestCase):
         office = self.client.get("/office/returns/")
         self.assertContains(office, "Айгуль Т.")
         self.assertContains(office, "Повреждена упаковка")
+        self.assertContains(office, "<dd>Учебный партнёр · Южная точка</dd>", html=True)
+        self.assertContains(office, "<dt>Исполнитель доставки</dt><dd>driver</dd>", html=True)
+        self.assertContains(office, "<dt>Возврат зафиксировал</dt><dd>driver</dd>", html=True)
+        self.assertContains(office, "<dt>Причина возврата</dt><dd>Частичная приёмка</dd>", html=True)
         path = f"{API}/warehouse-returns/{task.pk}"
         received = self.post(path + "/receive", {"version": 1, "actual_lines": [{"sku": "M", "quantity": 1}]})
         self.assertEqual(received.status_code, 200, received.content)

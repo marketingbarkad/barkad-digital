@@ -6,7 +6,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from commerce.models import DemoRefundReceipt, Delivery, GoPayPayment, Order, OrderLine, Product, StaffProfile, WarehouseReturn
+from commerce.models import CustomerProfile, DemoRefundReceipt, Delivery, GoPayPayment, Order, OrderLine, Product, StaffProfile, WarehouseReturn
 from commerce.sales import audit
 
 
@@ -89,6 +89,21 @@ class OperationsTests(TestCase):
         self.assertContains(page, '<tr><th scope="row">MANTI</th><td>4</td><td>0</td><td>4</td>'
                                    "<td>—</td></tr>", html=True)
         self.assertNotContains(page, "<p>Принят на склад</p>", html=True)
+
+    def test_retail_return_card_uses_its_delivery_attempt_and_saved_customer_name(self):
+        CustomerProfile.objects.create(user=self.buyer, name="Аида")
+        first = Delivery.objects.create(order=self.order, assignee=self.courier, status="failed", is_current=False)
+        latest = Delivery.objects.create(order=self.order, assignee=self.other, status="failed", attempt=2)
+        WarehouseReturn.objects.create(delivery=first, expected_lines={"MANTI": 4})
+        WarehouseReturn.objects.create(delivery=latest, expected_lines={"MANTI": 4})
+        audit(self.order, self.courier, "delivery_fail", "in_transit", "failed", "Причина первой попытки", delivery=first)
+        audit(self.order, self.other, "delivery_fail", "in_transit", "failed", "Покупатель отказался", delivery=latest)
+        self.client.force_login(self.quality)
+        page = self.client.get(reverse("return_office"), {"return_q": str(latest.pk)})
+        self.assertContains(page, "<dt>Покупатель</dt><dd>Аида</dd>", html=True)
+        self.assertContains(page, "<dt>Исполнитель доставки</dt><dd>o</dd>", html=True)
+        self.assertContains(page, "<dt>Причина возврата</dt><dd>Покупатель отказался</dd>", html=True)
+        self.assertNotContains(page, "Причина первой попытки")
 
     def test_return_office_pages_older_returns_and_preserves_context_after_receipt(self):
         deliveries = Delivery.objects.bulk_create([
