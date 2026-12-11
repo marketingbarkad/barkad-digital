@@ -261,3 +261,42 @@ class OfficeRegistryTests(TestCase):
         preset.refresh_from_db()
         self.assertEqual(preset.daily_result, expected)
         self.assertEqual(len(mail.outbox), 1)
+
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_monthly_schedule_counts_leap_day_and_waits_for_first_full_month(self):
+        director = get_user_model().objects.create_user("monthly-director", email="monthly@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        preset = ReportPreset.objects.create(user=director, name="За месяц", parameters={"channel": "b2b"})
+        url = f"/office/reports/{preset.pk}"
+        self.client.force_login(director)
+        self.assertContains(self.client.get("/office/reports/"), 'value="monthly"')
+        with patch("django.utils.timezone.now", return_value=datetime(2028, 1, 15, 8, tzinfo=timezone.utc)):
+            self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1", "cadence": "monthly"}),
+                                 "/office/reports/")
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")
+        with patch("django.utils.timezone.now", return_value=datetime(2028, 1, 31, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+        preset.refresh_from_db()
+        self.assertEqual(preset.daily_result, {})
+
+        for key, month, day, hour, amount in (("before", 1, 31, 17, 100), ("start", 1, 31, 18, 1400),
+                                              ("leap", 2, 29, 17, 2700), ("after", 2, 29, 18, 100)):
+            order = Order.objects.create(user=self.client_user, site=self.site, total_minor=amount, idempotency_key=key)
+            Order.objects.filter(pk=order.pk).update(created_at=datetime(2028, month, day, hour, tzinfo=timezone.utc))
+        with patch("django.utils.timezone.now", return_value=datetime(2028, 2, 29, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        preset.refresh_from_db()
+        self.assertEqual(preset.daily_result, {"cadence": "monthly", "period_start": "2028-02-01",
+                                              "date": "2028-02-29", "orders": 2, "ordered_total_minor": 4100})
+        self.assertContains(self.client.get("/office/reports/"), "Последний ежемесячный отчёт")
+        response = self.client.get(f"{url}/daily.csv")
+        expected_filename = "barkad-monthly-orders-2028-02-01-2028-02-29.csv"
+        self.assertIn(expected_filename, response["Content-Disposition"])
+        message, = mail.outbox
+        self.assertEqual(message.attachments[0][0], expected_filename)
+        with patch("django.utils.timezone.now", return_value=datetime(2028, 3, 12, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        self.assertEqual(len(mail.outbox), 1)
