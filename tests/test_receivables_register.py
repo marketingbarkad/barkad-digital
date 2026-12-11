@@ -5,7 +5,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from commerce.models import Company, Membership, Site
+from commerce.models import Company, Membership, Site, StaffProfile
 
 
 @override_settings(BARKAD_1C_TOKEN="test-receivables-import")
@@ -49,6 +49,24 @@ class ReceivablesRegisterTests(TestCase):
         self.assertEqual(rows[self.first.pk]["amounts"]["debt_minor"], 45000)
         self.assertEqual(rows[self.second.pk]["amounts"]["debt_minor"], 0)
         self.assertIsNone(rows[self.missing.pk]["amounts"])
+
+    def test_register_shows_current_debt_and_responsible_manager(self):
+        manager = get_user_model().objects.create_user("responsible-b2b-manager")
+        StaffProfile.objects.create(user=manager, role="manager")
+        Company.objects.filter(pk=self.first.company_id).update(manager=manager)
+        self.report(self.first, 1, 1, 50000, 10000)
+        self.report(self.first, 2, 0, 45000, 6000)
+        self.report(self.second, 1, 0, 0, 0)
+        self.client.force_login(self.finance)
+        response = self.client.get(self.url)
+        self.assertContains(response, "Не просрочено")
+        self.assertContains(response, "Ответственный менеджер")
+        self.assertContains(response, manager.username, count=2)
+        rows = {row["site_id"]: row for row in response.context["items"]}
+        self.assertEqual(rows[self.first.pk]["current_debt_minor"], 39000)
+        self.assertEqual(rows[self.second.pk]["current_debt_minor"], 0)
+        self.assertIsNone(rows[self.missing.pk]["current_debt_minor"])
+        self.assertIsNone(rows[self.missing.pk]["manager"])
 
     def test_filters_use_latest_snapshot_and_apply_before_pagination(self):
         self.report(self.first, 1, 1, 40000, 10000)
