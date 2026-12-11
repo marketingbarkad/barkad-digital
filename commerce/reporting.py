@@ -634,43 +634,71 @@ def daily_report_csv(row):
     output = StringIO()
     output.write("\ufeff")
     writer = csv.writer(output)
-    writer.writerow(("date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone"))
-    writer.writerow((day, row.parameters["channel"], row.parameters.get("status") or "all",
-                     snapshot["orders"], snapshot["ordered_total_minor"], "KGS", str(BISHKEK)))
-    return f"barkad-daily-orders-{day}.csv", output.getvalue()
+    columns = ("date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone")
+    values = (day, row.parameters["channel"], row.parameters.get("status") or "all",
+              snapshot["orders"], snapshot["ordered_total_minor"], "KGS", str(BISHKEK))
+    filename = f"barkad-daily-orders-{day}.csv"
+    if snapshot.get("period_start"):
+        start = date.fromisoformat(snapshot["period_start"]).isoformat()
+        columns = ("period_start", *columns)
+        values = (start, *values)
+        filename = f"barkad-weekly-orders-{start}-{day}.csv"
+    writer.writerow(columns)
+    writer.writerow(values)
+    return filename, output.getvalue()
 
 
 @transaction.atomic
-def set_daily_report(user, preset_id, enabled):
+def set_daily_report(user, preset_id, enabled, cadence=None):
     require_role(user, "director")
     row = report_preset(saved_reports(user).select_for_update(), preset_id)
     if enabled not in {"1", "0"}:
         raise bad_input("enabled")
-    if enabled == "1" and row.daily_from is None:
-        row.daily_from = timezone.localdate(timezone=BISHKEK)
-    elif enabled == "0":
+    if cadence is not None and cadence not in {"daily", "weekly"}:
+        raise bad_input("cadence")
+    cadence = cadence or row.report_cadence
+    if enabled == "0":
         row.daily_from = None
-    row.save(update_fields=("daily_from",))
+    elif row.daily_from is None or row.report_cadence != cadence:
+        row.daily_from = timezone.localdate(timezone=BISHKEK)
+        row.report_cadence = cadence
+    row.save(update_fields=("daily_from", "report_cadence"))
+
+
+def closed_report_period(row, today):
+    end = today - timedelta(days=1)
+    start = end
+    if row.report_cadence == "weekly":
+        end -= timedelta(days=today.weekday())
+        start = end - timedelta(days=6)
+    if row.daily_from is None or row.daily_from > start:
+        return None
+    return start.isoformat(), end.isoformat()
 
 
 def generate_daily_reports():
-    day = timezone.localdate(timezone=BISHKEK) - timedelta(days=1)
-    due = ReportPreset.objects.filter(daily_from__lte=day, user__is_active=True, user__staff_profile__role="director")
+    today = timezone.localdate(timezone=BISHKEK)
+    due = ReportPreset.objects.filter(daily_from__lt=today, user__is_active=True, user__staff_profile__role="director")
     preset_ids = list(due.values_list("pk", flat=True))
-    return sum(generate_daily_report(preset_id, day) for preset_id in preset_ids)
+    return sum(generate_daily_report(preset_id, today) for preset_id in preset_ids)
 
 
 @transaction.atomic
-def generate_daily_report(preset_id, day):
-    row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lte=day).first()
-    day_text = day.isoformat()
-    if row is None or row.daily_result.get("date", "") >= day_text:
+def generate_daily_report(preset_id, today):
+    row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lt=today).first()
+    period = closed_report_period(row, today) if row else None
+    if period is None:
+        return False
+    start, end = period
+    if row.daily_result.get("date", "") >= end:
         return False
     user = row.user
     if not user.is_active or staff_role(user) != "director":
         return False
-    params = row.parameters | {"start": day_text, "end": day_text}
+    params = row.parameters | {"start": start, "end": end}
     metrics = dashboard(user, params)["metrics"]
-    row.daily_result = {"date": day_text, **metrics}
+    row.daily_result = {"date": end, **metrics}
+    if start != end:
+        row.daily_result["period_start"] = start
     row.save(update_fields=("daily_result",))
     return True

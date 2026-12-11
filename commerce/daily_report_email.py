@@ -1,5 +1,4 @@
 from collections import Counter
-from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -32,37 +31,41 @@ def set_recipient(user, preset_id, enabled):
 
 
 @transaction.atomic
-def claim_message(preset_id, day):
-    row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lte=day).first()
-    day_text = day.isoformat()
-    if (row is None or row.daily_result.get("date") != day_text or not row.daily_email_to
-            or row.daily_email_delivery.get("date", "") >= day_text):
+def claim_message(preset_id, today):
+    row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lt=today).first()
+    period = reporting.closed_report_period(row, today) if row else None
+    if period is None or not row.daily_email_to:
+        return None
+    start, end = period
+    if (row.daily_result.get("date") != end or row.daily_result.get("period_start", end) != start
+            or row.daily_email_delivery.get("date", "") >= end):
         return None
     user = row.user
     if not user.is_active or staff_role(user) != "director" or user.email != row.daily_email_to:
         return None
     filename, content = reporting.daily_report_csv(row)
+    period_label = end if start == end else f"{start} — {end}"
     message = EmailMessage(
-        subject=f"Barkad Digital — сводка заказов за {day_text}",
-        body="Ежедневная сводка заказов во вложении.", to=[row.daily_email_to],
+        subject=f"Barkad Digital — сводка заказов за {period_label}",
+        body="Сводка заказов во вложении.", to=[row.daily_email_to],
     )
     message.attach(filename, content, "text/csv")
-    row.daily_email_delivery = {"date": day_text, "status": "attempted"}
+    row.daily_email_delivery = {"date": end, "status": "attempted"}
     row.save(update_fields=("daily_email_delivery",))
-    return message
+    return message, end
 
 
 def deliver():
     counts = Counter({"sent": 0, "unconfirmed": 0})
     if not settings.BARKAD_REPORT_EMAIL_ENABLED:
         return counts
-    day = timezone.localdate(timezone=reporting.BISHKEK) - timedelta(days=1)
-    day_text = day.isoformat()
-    ready = ReportPreset.objects.filter(daily_from__lte=day, daily_result__date=day_text).exclude(daily_email_to="")
+    today = timezone.localdate(timezone=reporting.BISHKEK)
+    ready = ReportPreset.objects.filter(daily_from__lt=today).exclude(daily_email_to="")
     for preset_id in list(ready.values_list("pk", flat=True)):
-        message = claim_message(preset_id, day)
-        if message is None:
+        claimed = claim_message(preset_id, today)
+        if claimed is None:
             continue
+        message, day_text = claimed
         try:
             status = "sent" if message.send() == 1 else "unconfirmed"
         except (OSError, ValueError):

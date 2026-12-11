@@ -1461,6 +1461,7 @@ class ReportPreset(Identified):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField(max_length=120)
     parameters = models.JSONField()
+    report_cadence = models.CharField(max_length=6, choices=[("daily", "Ежедневно"), ("weekly", "Еженедельно")], default="daily")
     daily_from = models.DateField(null=True, blank=True)
     daily_result = models.JSONField(default=dict, blank=True)
     daily_email_to = models.EmailField(blank=True)

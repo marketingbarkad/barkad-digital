@@ -5,7 +5,7 @@ from commerce.reporting import generate_daily_reports
 
 
 class Command(BaseCommand):
-    help = "Generate enabled director order summaries for the previous Bishkek calendar day."
+    help = "Generate scheduled director order summaries for the last completed day or week in Bishkek."
 
     def handle(self, *args, **options):
         try:
