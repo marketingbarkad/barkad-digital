@@ -3,7 +3,8 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <main class="bound office">
-  <h1>Отчёты по заказам</h1>
+  <h1>{{ preset.name|default:"Отчёты по заказам" }}</h1>
+  {% if preset %}<p><a href="{% url 'report_office' %}">К отчётам по заказам</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
   <form method="get" class="filters" aria-label="Фильтры отчёта">
@@ -35,6 +36,7 @@
   <article class="work-item">
     <h3>{{ row.name }}</h3>
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
+    <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
     <a class="button" href="{{ row.export_url }}">Скачать CSV</a>
   </article>
   {% empty %}<p>Сохранённых отчётов пока нет.</p>{% endfor %}

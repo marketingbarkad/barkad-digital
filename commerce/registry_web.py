@@ -437,21 +437,29 @@ def sales_order(request, order_id):
 @login_required
 @require_http_methods(["GET", "POST"])
 def reports(request):
-    specs, period, overview = [], {}, None
+    specs, period, overview, preset = [], {}, None, None
     order_status, error, status = "", "", 200
     try:
         rows = reporting.saved_reports(request.user)
         if request.method == "POST":
             reporting.save_report(request.user, request.POST)
             return redirect("report_office")
-        period = reporting.Period.read(request.GET).params()
-        order_status = reporting.order_status(request.GET)
+        params = request.GET
+        if "preset" in params:
+            try:
+                preset_id = uuid.UUID(params["preset"])
+            except ValueError:
+                raise bad_input("preset") from None
+            preset = reporting.report_preset(rows, preset_id)
+            params = preset.parameters
+        period = reporting.Period.read(params).params()
+        order_status = reporting.order_status(params)
         specs = [reporting.preset_view(row) for row in rows[:100]]
-        overview = reporting.dashboard(request.user, request.GET)
+        overview = reporting.dashboard(request.user, params)
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/reports.html", {
-        "error": error, "specs": specs, "period": period, "overview": overview,
+        "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset,
         "order_status": order_status, "order_states": reporting.STATUS_LABELS,
     }, status=status)
 

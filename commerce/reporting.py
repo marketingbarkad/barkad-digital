@@ -604,8 +604,12 @@ def save_report(user, data):
     return preset_view(row), 201 if created else 200
 
 
-def export_preset(user, preset_id):
-    row = saved_reports(user).filter(pk=preset_id).first()
+def report_preset(rows, preset_id):
+    row = rows.filter(pk=preset_id).first()
     if row is None:
         raise missing()
-    return export_orders(user, row.parameters)
+    return row
+
+
+def export_preset(user, preset_id):
+    return export_orders(user, report_preset(saved_reports(user), preset_id).parameters)
