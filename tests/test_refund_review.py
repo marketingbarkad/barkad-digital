@@ -116,6 +116,34 @@ class RefundReviewTests(TestCase):
         self.assertEqual(result.status_code, 200, result.content)
         self.assertEqual(result.json()["execution_status"], "succeeded")
 
+    def test_back_office_keeps_refund_review_scoped_to_selected_payment(self):
+        office = "/office/finance/refunds/"
+        scoped = f"{office}?payment={self.payment.pk}"
+        other_order = Order.objects.create(user=self.buyer, total_minor=1800, idempotency_key="other-paid",
+                                           payment_method="gopay", payment_status="test_paid")
+        other_payment = GoPayPayment.objects.create(order=other_order, amount_minor=1800, status="committed",
+                                                    provider_id="bc" * 16)
+        other = self.send(self.proposer, self.payload | {"payment_id": str(other_payment.pk)}, key="other")
+        self.assertEqual(other.status_code, 201)
+        first = self.send(self.proposer, self.payload)
+        self.assertEqual(first.status_code, 201)
+        self.assertContains(self.client.get(office), other.json()["id"])
+        self.assertContains(self.client.get(f"/office/finance/verification/{self.payment.pk}/"), f'href="{scoped}"')
+        filtered = self.client.get(scoped)
+        self.assertContains(filtered, first.json()["id"])
+        self.assertNotContains(filtered, other.json()["id"])
+        self.assertContains(filtered, f'name="payment_id" maxlength="36" value="{self.payment.pk}"')
+        self.assertEqual(self.client.get(office, {"payment": "invalid"}).status_code, 404)
+        created = self.client.post(scoped, {**self.payload, "amount_minor": 100, "flow": "propose", "key": "scoped"})
+        self.assertRedirects(created, scoped)
+        first_page = self.client.get(scoped + "&limit=1")
+        self.assertContains(first_page, "Следующая страница")
+        second_page = self.client.get(office + "?" + first_page.context["next_query"])
+        self.assertContains(second_page, first.json()["id"])
+        self.assertNotContains(second_page, other.json()["id"])
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(scoped).status_code, 403)
+
     def test_back_office_posts_simulated_execution_for_an_approved_case(self):
         path = self.approved_execution_path(600)
         office = "/office/finance/refunds/"
