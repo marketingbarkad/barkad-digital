@@ -1,4 +1,5 @@
 {% extends "commerce/base.html" %}
+{% load tz %}
 {% block title %}Журнал обмена · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
@@ -8,8 +9,8 @@
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if states %}
   <form method="get" class="work-item">
-    <label>ID заказа, ID сообщения или код ошибки <input name="q" type="search" maxlength="160" value="{{ query }}"></label>
-    <label>Состояние <select name="state"><option value="">Все</option>{% for code in states %}<option value="{{ code }}" {% if code == state %}selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+    <label>ID заказа, сообщения или документа 1С, код ошибки <input name="q" type="search" maxlength="160" value="{{ query }}"></label>
+    <label>Состояние <select name="state"><option value="">Все</option>{% for code, label in states.items %}<option value="{{ code }}"{% if code == state %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <button type="submit">Применить</button>
     {% if query or state %}<a href="{% url 'exchange_office' %}">Сбросить фильтры</a>{% endif %}
   </form>
@@ -18,7 +19,9 @@
       <h2>{{ row.id }}</h2>
       <p>Заказ {{ row.order_id }}</p>
       <p><a href="{% url 'exchange_history' row.id %}">История обмена</a></p>
-      <p>{{ row.state }} · попыток с ошибкой {{ row.failures }}{% if row.error_code %} · {{ row.error_code }}{% endif %}</p>
+      {% if row.external_id %}<p>ID документа 1С {{ row.external_id }}</p>{% endif %}
+      <p>{{ row.state_label }}{% if row.acknowledged_at %}
+        <time datetime="{{ row.acknowledged_at|utc|date:'c' }}">{{ row.acknowledged_at|date:'d.m.Y H:i:s' }}</time>{% endif %} · попыток с ошибкой {{ row.failures }}{% if row.error_code %} · {{ row.error_code }}{% endif %}</p>
       {% if row.state == 'transport_error' or row.state == 'data_error' %}
       <form method="post">
         {% csrf_token %}<input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">

@@ -14,7 +14,14 @@ from .sales import InvalidStockOrderReference, audit
 
 ORDER_CURSOR_SALT = "commerce.exchange.pending-orders"
 ERROR_STATES = {"transport": "transport_error", "data": "data_error", "unknown": "unknown"}
-QUEUE_STATES = {"pending", "acknowledged", "cancelled", *ERROR_STATES.values()}
+QUEUE_STATES = {
+    "pending": "В очереди",
+    "acknowledged": "Подтверждён в 1С",
+    "transport_error": "Ошибка связи",
+    "data_error": "Ошибка данных",
+    "unknown": "Результат неизвестен",
+    "cancelled": "Отменён до передачи",
+}
 
 
 def pending_messages():

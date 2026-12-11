@@ -430,7 +430,7 @@ def exchange_queue(request):
             error, status = str(problem), problem.status
 
     if query:
-        matches = Q(error_code__icontains=query)
+        matches = Q(error_code__icontains=query) | Q(external_id__icontains=query)
         try:
             reference = UUID(query)
         except ValueError:
@@ -438,11 +438,18 @@ def exchange_queue(request):
         else:
             matches |= Q(pk=reference) | Q(order_id=reference)
         events = events.filter(matches)
-    page = Paginator(events, 100).get_page(pages.get("page"))
+    page = Paginator(events.defer("payload"), 100).get_page(pages.get("page"))
     previous, following = page_links(page, "page", filters)
+    rows = []
+    for event in page:
+        row = exchange.queue_view(event)
+        rows.append(row | {
+            "state_label": exchange.QUEUE_STATES.get(row["state"], row["state"]),
+            "external_id": event.external_id, "acknowledged_at": event.acknowledged_at,
+        })
     return render(request, "commerce/exchange_queue.html", {
-        "rows": [exchange.queue_view(event) for event in page], "page": page,
-        "error": error, "state": state, "states": sorted(exchange.QUEUE_STATES), "query": query,
+        "rows": rows, "page": page,
+        "error": error, "state": state, "states": exchange.QUEUE_STATES, "query": query,
         "prev_query": previous, "next_query": following,
     }, status=status)
 
