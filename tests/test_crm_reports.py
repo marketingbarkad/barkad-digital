@@ -1,7 +1,9 @@
+from datetime import datetime, timezone
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from commerce.models import Company, Membership, Site, StaffProfile
+from commerce.models import Company, Membership, Order, Site, StaffProfile
 
 
 API = "/api/v1"
@@ -56,3 +58,36 @@ class OfficeRegistryTests(TestCase):
         self.client.force_login(self.first)
         StaffProfile.objects.filter(user=self.first).update(role="warehouse")
         self.assertEqual(self.client.get(path).status_code, 403)
+
+
+    def test_back_office_opens_saved_report_using_current_manager_scope(self):
+        other_company = Company.objects.create(name="Other company", manager=self.second)
+        other_site = Site.objects.create(company=other_company, name="Other site")
+        for key, site, status in (
+            ("included", self.site, "accepted"),
+            ("wrong-status", self.site, "cancelled"),
+            ("out-of-scope", other_site, "accepted"),
+        ):
+            order = Order.objects.create(user=self.client_user, site=site, total_minor=1500,
+                                         idempotency_key=key, status=status)
+            Order.objects.filter(pk=order.pk).update(created_at=datetime(2026, 11, 19, 12, tzinfo=timezone.utc))
+
+        self.client.force_login(self.first)
+        filters = {"start": "2026-11-19", "end": "2026-11-19", "channel": "b2b", "status": "accepted"}
+        preset = self.post("/office/saved-reports", {"name": "Дневной опт", **filters}).json()
+        url = f"/office/reports/?preset={preset['id']}"
+        self.assertContains(self.client.get("/office/reports/"), f'href="{url}"')
+        response = self.client.get(url + "&status=cancelled")
+        self.assertContains(response, "Дневной опт")
+        self.assertEqual(response.context["period"], {key: filters[key] for key in ("start", "end", "channel")})
+        self.assertEqual(response.context["order_status"], "accepted")
+        self.assertEqual(response.context["overview"]["metrics"], {"orders": 1, "ordered_total_minor": 1500})
+        self.assertEqual(self.client.get("/office/reports/?preset=bad-id").status_code, 400)
+
+        self.client.force_login(self.second)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.first)
+        Company.objects.filter(pk=self.company.pk).update(manager=self.second)
+        self.assertEqual(self.client.get(url).context["overview"]["metrics"]["orders"], 0)
+        StaffProfile.objects.filter(user=self.first).update(role="warehouse")
+        self.assertEqual(self.client.get(url).status_code, 403)
