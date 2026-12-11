@@ -3,7 +3,7 @@ from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import Client, TestCase
 
-from commerce.models import ApiSession, Order, StaffProfile
+from commerce.models import ApiSession, Order, Picking, StaffProfile
 
 
 API = "/api/v1"
@@ -30,16 +30,31 @@ class StaffTests(TestCase):
         url = f'/office/staff/{employee.pk}/'
         browser = Client()
         browser.force_login(employee)
+        colleague = get_user_model().objects.create_user('warehouse-colleague')
+        StaffProfile.objects.create(user=colleague, role='warehouse')
+        order = Order.objects.create(user=self.registrar, idempotency_key='shift-access', request_hash='synthetic',
+                                     total_minor=100, status='confirmed')
+        task = Picking.objects.create(order=order)
+        assignment = f'{API}/picking-tasks/{order.pk}/assign'
+        assignment_data = {'version': task.version, 'assignee_id': colleague.pk}
+        self.assertEqual(browser.post(assignment, assignment_data, content_type='application/json').status_code, 403)
         self.assertEqual(browser.get('/office/warehouse/analytics/').status_code, 403)
         self.client.force_login(self.root)
         self.assertContains(self.client.get(url), 'Полномочия старшего смены')
         change = {'action': 'picking_dispatch', 'access': 'grant', 'version': 1, 'reason': 'Назначен старшим'}
         self.assertRedirects(self.client.post(url, change), url)
         self.assertEqual(browser.get('/office/warehouse/analytics/').status_code, 200)
+        assigned = browser.post(assignment, assignment_data, content_type='application/json')
+        self.assertEqual(assigned.status_code, 200, assigned.content)
+        task.refresh_from_db()
+        self.assertEqual(task.assignee_id, colleague.pk)
         self.assertEqual(self.client.post(url, change).status_code, 409)
         self.assertRedirects(self.client.post(url, {**change, 'access': 'revoke', 'version': 2,
                                                     'reason': 'Завершение смены'}), url)
         self.assertEqual(browser.get('/office/warehouse/analytics/').status_code, 403)
+        attempted = browser.post(assignment, {**assignment_data, 'version': task.version},
+                                 content_type='application/json')
+        self.assertEqual(attempted.status_code, 403)
         self.assertEqual(list(profile.changes.values_list('action', 'previous', 'current', 'actor_id', 'reason')), [
             ('picking_dispatch', 'not_granted', 'granted', self.root.pk, 'Назначен старшим'),
             ('picking_dispatch', 'granted', 'not_granted', self.root.pk, 'Завершение смены'),

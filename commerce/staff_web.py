@@ -63,15 +63,23 @@ def history(request, employee):
     template = "commerce/staff_history.html"
     try:
         if request.method == "POST":
-            staff.change_client_contacts(request.user, employee, request.POST)
+            action = request.POST.get('action', 'client_contacts')
+            if action == 'picking_dispatch':
+                staff.change_picking_dispatch(request.user, employee, request.POST)
+            elif action == 'client_contacts':
+                staff.change_client_contacts(request.user, employee, request.POST)
+            else:
+                raise bad_input('action')
             return redirect("staff_history", employee=employee)
         record = staff.staff_detail(request.user, employee)
     except Problem as problem:
         return render(request, template, {"error": str(problem)}, status=problem.status)
-    states = {"invited": "Приглашён", "active": "Активен", "inactive": "Отключён"}
+    states = {"invited": "Приглашён", "active": "Активен", "inactive": "Отключён",
+              "granted": "Право выдано", "not_granted": "Право отсутствует"}
     actions = {"invite": "Приглашение создано", "activate": "Доступ активирован",
                "deactivate": "Доступ отключён", "reinvite": "Выдан новый код",
-               "client_contacts": "Рабочие контакты изменены"}
+               "client_contacts": "Рабочие контакты изменены",
+               "picking_dispatch": "Полномочия старшего смены изменены"}
     events = [
         {**event, "action_label": actions.get(event["action"], event["action"]),
          "previous_label": states.get(event["previous"], "—"), "current_label": states.get(event["current"], "—"),

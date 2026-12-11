@@ -3,6 +3,7 @@ import secrets
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -17,6 +18,8 @@ from .models import ApiSession, StaffInvitation, StaffProfile
 User = get_user_model()
 PRIVILEGED_ROLES = {"director", "manager"}
 DJANGO_STAFF_ROLES = {"manager", "warehouse", "logist", "quality"}
+PICKING_PERMISSION = {"content_type__app_label": "commerce", "content_type__model": "picking",
+                      "codename": "dispatch_picking"}
 
 
 def require_management(actor):
@@ -52,11 +55,64 @@ def staff_detail(actor, employee):
     if row is None:
         raise missing()
     contact = {"client_phone": row.client_phone, "client_email": row.client_email} if actor.is_superuser else {}
-    return staff_view(row) | contact | {"history": [
+    access = {}
+    if actor.is_superuser and row.role == StaffProfile.Role.WAREHOUSE and not row.user.is_superuser:
+        access["picking_dispatch"] = picking_dispatch_state(row.user)
+    return staff_view(row) | contact | access | {"history": [
         {"action": event.action, "previous": event.previous, "current": event.current,
          "actor": event.actor.username, "reason": event.reason, "created_at": event.created_at.isoformat()}
         for event in row.changes.select_related("actor").order_by("created_at", "pk")
     ]}
+
+
+def picking_dispatch_state(user):
+    permission = Permission.objects.filter(**PICKING_PERMISSION)
+    if user.groups.filter(permissions__in=permission).exists():
+        return 'group'
+    return 'granted' if user.user_permissions.filter(**PICKING_PERMISSION).exists() else 'not_granted'
+
+
+def check_form_version(profile, data):
+    try:
+        version = int(data.get('version', ''))
+    except (TypeError, ValueError):
+        raise bad_input('version') from None
+    check_version(profile, {'version': version})
+
+
+@transaction.atomic
+def change_picking_dispatch(actor, employee, data):
+    require_management(actor)
+    if not actor.is_superuser or actor.pk == employee:
+        raise forbidden()
+    profile = StaffProfile.objects.select_related('user').select_for_update().filter(
+        user_id=employee, role=StaffProfile.Role.WAREHOUSE,
+    ).first()
+    if profile is None:
+        raise missing()
+    if profile.user.is_superuser:
+        raise forbidden()
+    check_form_version(profile, data)
+    reason = text_field(data, 'reason', 400)
+    action = data.get('access')
+    if action not in ('grant', 'revoke'):
+        raise bad_input('access')
+    if action == 'grant' and not profile.user.is_active:
+        raise Problem('invalid_transition', 'Выдать право можно активному сотруднику склада.', 409)
+    previous = picking_dispatch_state(profile.user)
+    if previous == 'group':
+        raise Problem('invalid_transition', 'Право действует через группу. Измените членство в группе.', 409)
+    current = 'granted' if action == 'grant' else 'not_granted'
+    if current == previous:
+        return
+    permission = Permission.objects.get(**PICKING_PERMISSION)
+    if action == 'grant':
+        profile.user.user_permissions.add(permission)
+    else:
+        profile.user.user_permissions.remove(permission)
+    profile.version += 1
+    profile.save(update_fields=('version',))
+    profile.changes.create(actor=actor, action='picking_dispatch', previous=previous, current=current, reason=reason)
 
 
 @transaction.atomic
@@ -66,11 +122,7 @@ def change_client_contacts(actor, employee, data):
     profile = StaffProfile.objects.select_for_update().filter(user_id=employee, role=StaffProfile.Role.MANAGER).first()
     if profile is None:
         raise missing()
-    try:
-        version = int(data.get("version", ""))
-    except ValueError:
-        raise bad_input("version") from None
-    check_version(profile, {"version": version})
+    check_form_version(profile, data)
     reason = text_field(data, "reason", 400)
     phone = text_field(data, "client_phone", 32, required=False)
     if phone:
