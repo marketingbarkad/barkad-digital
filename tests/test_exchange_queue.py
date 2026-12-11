@@ -84,6 +84,26 @@ class ExchangeQueueTests(TestCase):
             self.assertNotIn(str(other.pk), exact.content.decode())
         self.assertNotIn(str(self.event.pk), self.client.get(url, {"q": "TIMEOUT", "state": "pending"}).content.decode())
 
+    def test_exchange_journal_finds_order_by_accounting_document_id(self):
+        document_id = "BISH-2026-00421"
+        result = self.integration(f"/orders/{self.event.pk}/ack", "post", {"external_id": document_id})
+        self.assertEqual(result.status_code, 200, result.content)
+        self.event.refresh_from_db()
+        url = "/office/integrations/"
+        query = {"q": "bish-2026", "state": "acknowledged"}
+        self.client.force_login(self.warehouse)
+        self.assertEqual(self.client.get(url, query).status_code, 403)
+
+        self.client.force_login(self.admin)
+        response = self.client.get(url, query)
+        self.assertContains(response, document_id)
+        self.assertContains(response, str(self.order.pk))
+        self.assertContains(response, "Подтверждён в 1С")
+        self.assertContains(response, self.event.acknowledged_at.isoformat(timespec="seconds"))
+        self.assertNotContains(response, self.order.address)
+        self.assertNotContains(self.client.get(url, query | {"state": "pending"}), document_id)
+        self.assertNotContains(self.client.get(url, {"q": "no-such-accounting-id"}), str(self.order.pk))
+
     def test_web_exchange_queue_retries_older_event_and_retains_filters(self):
         Outbox.objects.filter(pk=self.event.pk).update(state="transport_error", error_code="TIMEOUT")
         orders = Order.objects.bulk_create([
