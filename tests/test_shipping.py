@@ -66,6 +66,46 @@ class ShippingTests(TestCase):
             "action": action, "version": delivery.version, **fields,
         }, content_type="application/json", **headers)
 
+    def test_shipping_permission_is_managed_separately_from_picking_dispatch(self):
+        retail = self.order('b2c')
+        partner = self.order('b2b')
+        for delivery, role in ((retail, 'courier'), (partner, 'expediter')):
+            receipt = self.post(self.login(role), delivery, places=1,
+                                actual_lines=[{'sku': 'BOX', 'quantity': 2}])
+            self.assertEqual(receipt.status_code, 200, receipt.content)
+            delivery.refresh_from_db()
+
+        employee = self.staff['other']
+        shipper = self.login('other')
+        admin = get_user_model().objects.create_superuser('demo-root')
+        self.client.force_login(admin)
+        access_url = f'/office/staff/{employee.pk}/'
+        change = {'action': 'shipping_handoff', 'access': 'grant', 'version': 1, 'reason': 'Дежурство на отгрузке'}
+        self.assertNotContains(shipper.get(self.office), retail.order_id)
+        self.assertEqual(confirm_handoff(shipper, retail).status_code, 404)
+        self.assertContains(self.client.get(access_url), 'Полномочия сотрудника отгрузки')
+        self.assertRedirects(self.client.post(access_url, change), access_url)
+        self.assertContains(shipper.get(self.office), 'Подтвердить передачу')
+        self.assertEqual(shipper.get('/office/warehouse/analytics/').status_code, 403)
+        assign = shipper.post(f'/api/v1/picking-tasks/{partner.order_id}/assign',
+                              {'version': 1, 'assignee_id': self.staff['warehouse'].pk},
+                              content_type='application/json')
+        self.assertEqual(assign.status_code, 403)
+        self.assertEqual(confirm_handoff(shipper, retail).status_code, 302)
+        handoff = retail.handoffs.get(status='confirmed')
+        self.assertEqual(handoff.collector_id, self.staff['courier'].pk)
+        self.assertEqual(handoff.warehouse_user_id, employee.pk)
+        self.assertEqual(Audit.objects.get(order=retail.order, action='picking_handoff').actor_id, employee.pk)
+
+        revoke = {**change, 'access': 'revoke', 'version': 2, 'reason': 'Конец дежурства'}
+        self.assertRedirects(self.client.post(access_url, revoke), access_url)
+        self.assertNotContains(shipper.get(self.office), partner.order_id)
+        self.assertEqual(confirm_handoff(shipper, partner).status_code, 404)
+        self.assertEqual(list(employee.staff_profile.changes.values_list('action', 'current', 'actor_id')), [
+            ('shipping_handoff', 'granted', admin.pk), ('shipping_handoff', 'not_granted', admin.pk),
+        ])
+        self.assertContains(self.client.get(access_url), 'Конец дежурства')
+
     def test_shipping_queue_filters_ready_orders_and_respects_roles(self):
         retail = self.order("b2c")
         partner = self.order("b2b")
