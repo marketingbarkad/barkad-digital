@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import Client, TestCase
 
@@ -23,6 +23,54 @@ class StaffTests(TestCase):
 
     def post(self, path, body, **headers):
         return self.client.post(API + path, body, content_type="application/json", **headers)
+
+    def test_superuser_grants_and_revokes_warehouse_dispatch_with_audit(self):
+        employee = get_user_model().objects.create_user('warehouse-employee')
+        profile = StaffProfile.objects.create(user=employee, role='warehouse')
+        url = f'/office/staff/{employee.pk}/'
+        browser = Client()
+        browser.force_login(employee)
+        self.assertEqual(browser.get('/office/warehouse/analytics/').status_code, 403)
+        self.client.force_login(self.root)
+        self.assertContains(self.client.get(url), 'Полномочия старшего смены')
+        change = {'action': 'picking_dispatch', 'access': 'grant', 'version': 1, 'reason': 'Назначен старшим'}
+        self.assertRedirects(self.client.post(url, change), url)
+        self.assertEqual(browser.get('/office/warehouse/analytics/').status_code, 200)
+        self.assertEqual(self.client.post(url, change).status_code, 409)
+        self.assertRedirects(self.client.post(url, {**change, 'access': 'revoke', 'version': 2,
+                                                    'reason': 'Завершение смены'}), url)
+        self.assertEqual(browser.get('/office/warehouse/analytics/').status_code, 403)
+        self.assertEqual(list(profile.changes.values_list('action', 'previous', 'current', 'actor_id', 'reason')), [
+            ('picking_dispatch', 'not_granted', 'granted', self.root.pk, 'Назначен старшим'),
+            ('picking_dispatch', 'granted', 'not_granted', self.root.pk, 'Завершение смены'),
+        ])
+        history = self.client.get(url)
+        self.assertContains(history, 'Полномочия старшего смены изменены', count=2)
+        self.assertContains(history, 'Завершение смены')
+
+    def test_warehouse_dispatch_change_respects_role_status_and_group_access(self):
+        users = get_user_model().objects
+        employee = users.create_user('plain-picker')
+        profile = StaffProfile.objects.create(user=employee, role='warehouse')
+        url = f'/office/staff/{employee.pk}/'
+        inactive = users.create_user('inactive-picker', is_active=False)
+        StaffProfile.objects.create(user=inactive, role='warehouse')
+        change = {'action': 'picking_dispatch', 'access': 'grant', 'version': 1, 'reason': 'Назначение'}
+        self.client.force_login(self.registrar)
+        self.assertNotContains(self.client.get(url), 'Полномочия старшего смены')
+        self.assertEqual(self.client.post(url, change).status_code, 403)
+        self.client.force_login(self.root)
+        self.assertEqual(self.client.post(f'/office/staff/{self.manager.pk}/', change).status_code, 404)
+        self.assertEqual(self.client.post(f'/office/staff/{inactive.pk}/', change).status_code, 409)
+        self.assertEqual(self.client.post(url, {**change, 'reason': ''}).status_code, 400)
+        self.assertEqual(self.client.post(url, {**change, 'access': 'admin'}).status_code, 400)
+        group = Group.objects.create(name='Складская группа')
+        group.permissions.add(Permission.objects.get(content_type__app_label='commerce', codename='dispatch_picking'))
+        employee.groups.add(group)
+        self.assertContains(self.client.get(url), 'Право действует через группу')
+        self.assertEqual(self.client.post(url, {**change, 'access': 'revoke'}).status_code, 409)
+        self.assertTrue(get_user_model().objects.get(pk=employee.pk).has_perm('commerce.dispatch_picking'))
+        self.assertFalse(profile.changes.exists())
 
     def test_invitation_one_time_setup_and_deactivation_revoke_sessions(self):
         self.client.force_login(self.root)
