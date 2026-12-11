@@ -53,7 +53,7 @@ def history(user, document_id):
     return row(current), revisions.filter(version__lte=current.version)
 
 
-def download(user, document_id):
+def download(user, document_id, *, inline=False):
     require_document_access(user)
     current = partner_finance.latest_document_revisions().filter(document_id=document_id, status="available").first()
-    return partner_finance.pdf_response(current)
+    return partner_finance.pdf_response(current, inline=inline)

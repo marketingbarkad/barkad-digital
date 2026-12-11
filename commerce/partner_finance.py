@@ -128,11 +128,12 @@ def download(user, site_id, document_id, *, version=None):
     return pdf_response(rows.first())
 
 
-def pdf_response(row):
+def pdf_response(row, *, inline=False):
     if row is None or row.status != "available" or not row.payload:
         raise missing()
     response = HttpResponse(bytes(row.payload), content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="barkad-{row.document_id}.pdf"'
+    disposition = "inline" if inline else "attachment"
+    response["Content-Disposition"] = f'{disposition}; filename="barkad-{row.document_id}.pdf"'
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "no-store"
     return response

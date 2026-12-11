@@ -20,7 +20,10 @@
       <div><dt>Последнее поступление из 1С</dt><dd><time datetime="{{ document.received_at|date:'c' }}">{{ document.received_at|date:"d.m.Y H:i" }}</time></dd></div>
     </dl>
     {% if document.status == 'available' %}
-      <p><a class="button" href="{% url 'finance_document_file' document.id %}">Скачать PDF-копию</a></p>
+      <p>
+        <a class="button" href="{% url 'finance_document_file' document.id %}">Скачать PDF-копию</a>
+        <a href="{% url 'finance_document_preview' document.id %}">Открыть PDF для печати</a>
+      </p>
     {% endif %}
     <h2 id="document-history">История версий</h2>
     <div class="table-wrap" tabindex="0" role="region" aria-labelledby="document-history">

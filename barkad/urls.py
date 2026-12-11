@@ -58,6 +58,8 @@ urlpatterns = [
     path("office/finance/documents/<uuid:document_id>/", registry_web.finance_document, name="finance_document"),
     path("office/finance/documents/<uuid:document_id>/file/", registry_web.finance_document_file,
          name="finance_document_file"),
+    path("office/finance/documents/<uuid:document_id>/preview/", registry_web.finance_document_file,
+         {"inline": True}, name="finance_document_preview"),
     path("office/finance/receivables/", registry_web.finance_receivables, name="finance_receivables"),
     path("office/finance/verification/", registry_web.finance_verification, name="finance_verification"),
     path("office/finance/verification/discrepancies/<int:discrepancy_id>/review/",

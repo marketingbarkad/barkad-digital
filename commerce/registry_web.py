@@ -116,9 +116,9 @@ def finance_document(request, document_id):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
-def finance_document_file(request, document_id):
+def finance_document_file(request, document_id, *, inline=False):
     try:
-        return office_documents.download(request.user, document_id)
+        return office_documents.download(request.user, document_id, inline=inline)
     except Problem as problem:
         return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
 
