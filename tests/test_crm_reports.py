@@ -1,12 +1,13 @@
 from csv import DictReader
 from datetime import date, datetime, timezone
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from openpyxl import load_workbook
 
 from commerce.models import Company, Membership, Order, ReportPreset, Site, StaffProfile
 
@@ -325,3 +326,45 @@ class OfficeRegistryTests(TestCase):
         message, = mail.outbox
         self.assertEqual(message.to, [director.email])
         self.assertEqual(message.attachments[0][0], "barkad-daily-orders-2026-11-19.csv")
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_weekly_order_summary_can_be_downloaded_and_emailed_as_excel(self):
+        director = get_user_model().objects.create_user("excel-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        preset = ReportPreset.objects.create(
+            user=director, name="За неделю в Excel", parameters={"channel": "b2b"}, report_cadence="weekly",
+            daily_from=date(2026, 11, 23), daily_result={"period_start": "2026-11-23", "date": "2026-11-29",
+                                                        "orders": 3, "ordered_total_minor": 432100},
+        )
+        url = f"/office/reports/{preset.pk}"
+        content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        filename = "barkad-weekly-orders-2026-11-23-2026-11-29.xlsx"
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 30, 4, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            self.assertContains(self.client.get("/office/reports/"), f"{url}/daily.xlsx")
+            self.assertEqual(self.client.post(f"{url}/daily-email/", {"enabled": "1", "file_format": "exe"}).status_code, 400)
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1", "file_format": "xlsx"}),
+                                 "/office/reports/")
+            self.assertContains(self.client.get("/office/reports/"), 'value="xlsx" selected')
+            response = self.client.get(f"{url}/daily.xlsx")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], content_type)
+            self.assertEqual(response["Content-Disposition"], f'attachment; filename="{filename}"')
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        message, = mail.outbox
+        attached_name, attachment, mime = message.attachments[0]
+        self.assertEqual((attached_name, mime), (filename, content_type))
+        for content in (response.content, attachment):
+            workbook = load_workbook(BytesIO(content), read_only=True)
+            try:
+                self.assertEqual(list(workbook.active.values), [
+                    ("period_start", "date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone"),
+                    ("2026-11-23", "2026-11-29", "b2b", "all", 3, 432100, "KGS", "Asia/Bishkek"),
+                ])
+            finally:
+                workbook.close()
+
+        other = get_user_model().objects.create_user("other-excel-director")
+        StaffProfile.objects.create(user=other, role="director")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(f"{url}/daily.xlsx").status_code, 404)
