@@ -7,6 +7,7 @@ from django.core import mail
 from django.core.management import call_command
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.test import TestCase, override_settings
 
 from commerce.models import (
@@ -121,3 +122,55 @@ class MarketingMetricsTests(TestCase):
         message, = mail.outbox
         self.assertIn("маркетинга", message.subject)
         self.assertEqual(message.attachments[0][1], content)
+
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_marketing_permission_scopes_reports_and_revocation_blocks_delivery(self):
+        users = get_user_model().objects
+        marketer = users.create_user("report-marketer", email="marketing@example.com")
+        colleague = users.create_user("other-marketer")
+        group = Group.objects.create(name="Отчёты маркетинга")
+        group.permissions.add(Permission.objects.get(content_type__app_label="commerce", codename="manage_marketing_plans"))
+        group.user_set.add(marketer, colleague)
+        start = datetime(2026, 10, 31, 18, tzinfo=timezone.utc)
+        closed = datetime(2026, 11, 30, 18, tzinfo=timezone.utc)
+        params = {"dataset": "marketing", "start": "2026-11-01", "end": "2026-11-30", "channel": "all"}
+        restricted = ReportPreset.objects.create(user=marketer, name="Сводка KPI компании",
+                                                 parameters=params | {"dataset": "company_kpi"})
+        with patch("django.utils.timezone.now", return_value=start):
+            self.client.force_login(marketer)
+            self.assertContains(self.client.get("/office/marketing/results/"), 'href="/office/reports/"')
+            page = self.client.get("/office/reports/")
+            self.assertContains(page, 'value="marketing"')
+            self.assertNotContains(page, 'value="delivery"')
+            self.assertNotContains(page, 'value="orders"')
+            self.assertNotContains(page, restricted.name)
+            for dataset in ("orders", "assortment", "delivery", "company_kpi"):
+                self.assertEqual(self.client.post("/office/reports/", params | {"dataset": dataset, "name": dataset}).status_code,
+                                 403)
+            self.assertEqual(self.client.post("/office/reports/", params | {"name": restricted.name}).status_code, 409)
+            self.assertRedirects(self.client.post("/office/reports/", params | {"name": "Маркетинг за ноябрь"}), "/office/reports/")
+            preset = ReportPreset.objects.get(user=marketer, parameters__dataset="marketing")
+            url = f"/office/reports/{preset.pk}"
+            self.assertEqual(self.client.post(f"/office/reports/{restricted.pk}/daily/", {"enabled": "1"}).status_code, 404)
+            self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1"}), "/office/reports/")
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")
+            self.assertContains(self.client.get(f"/office/reports/?preset={preset.pk}"), "Результаты маркетинга")
+        with patch("django.utils.timezone.now", return_value=closed):
+            self.client.force_login(marketer)
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            self.assertContains(self.client.get(f"{url}/daily.csv"), "2026-11-30")
+            self.assertEqual(self.client.get(f"/api/v1/office/saved-reports/{preset.pk}/export").status_code, 200)
+            self.client.force_login(colleague)
+            self.assertEqual(self.client.get(f"{url}/daily.csv").status_code, 404)
+            self.assertEqual(self.client.get(f"/api/v1/office/saved-reports/{preset.pk}/export").status_code, 404)
+            self.assertEqual(self.client.post(f"{url}/daily-email/", {"enabled": "1"}).status_code, 404)
+            group.user_set.remove(marketer)
+            self.client.force_login(marketer)
+            self.assertEqual(self.client.get(f"{url}/daily.csv").status_code, 403)
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            self.assertFalse(getattr(mail, "outbox", []))
+            group.user_set.add(marketer)
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            message, = mail.outbox
+            self.assertEqual(message.to, [marketer.email])
