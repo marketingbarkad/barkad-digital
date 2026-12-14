@@ -90,12 +90,19 @@ def claim_message(preset_id, now):
         path = reverse(f"report_daily_{row.daily_email_format}", args=[row.pk])
         download_url = f"{origin}{path}?{urlencode({'date': end})}"
     period_label = end if start == end else f"{start} — {end}"
+    assortment = "assortment_rows" in row.daily_result
     if row.report_language == ReportPreset.ReportLanguage.KYRGYZ:
         subject = f"Barkad Digital — буйрутмалар боюнча отчёт ({period_label})"
         body = "Буйрутмалар боюнча отчёт тиркемеде."
+        if assortment:
+            subject = f"Barkad Digital — товарлар боюнча отчёт ({period_label})"
+            body = "Товарлар боюнча отчёт тиркемеде."
     else:
         subject = f"Barkad Digital — сводка заказов за {period_label}"
         body = "Сводка заказов во вложении."
+        if assortment:
+            subject = f"Barkad Digital — сводка по товарам за {period_label}"
+            body = "Сводка по товарам во вложении."
     if send_link:
         instruction = ("Отчётту жүктөө үчүн Back Office кызматына кириңиз."
                        if row.report_language == ReportPreset.ReportLanguage.KYRGYZ

@@ -469,8 +469,13 @@ class OfficeRegistryTests(TestCase):
             order = Order.objects.create(user=self.client_user, site=self.site, status=status, idempotency_key=key,
                                          total_minor=quantity * price)
             Order.objects.filter(pk=order.pk).update(created_at=datetime(2026, 11, day, hour, tzinfo=timezone.utc))
-            OrderLine.objects.create(order=order, product=product, sku=product.sku, name="Имя в заказе", unit="pack",
+            OrderLine.objects.create(order=order, product=product, sku=product.sku, name="=1+1", unit="pack",
                                      quantity=quantity, unit_price_minor=price)
+        retail = Order.objects.create(user=self.client_user, status="fulfilled", idempotency_key="retail-other-channel",
+                                      total_minor=1000)
+        Order.objects.filter(pk=retail.pk).update(created_at=datetime(2026, 11, 25, 10, tzinfo=timezone.utc))
+        OrderLine.objects.create(order=retail, product=product, sku=product.sku, name="=1+1", unit="pack",
+                                 quantity=10, unit_price_minor=100)
         with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 29, 18, tzinfo=timezone.utc)):
             call_command("generate_daily_order_reports", stdout=StringIO())
             self.assertContains(self.client.get("/office/reports/"), "Строк отчёта по товарам 1")
@@ -481,9 +486,19 @@ class OfficeRegistryTests(TestCase):
             content = response.content.decode("utf-8")
             rows = list(DictReader(StringIO(content.lstrip("\ufeff"))))
             self.assertEqual(rows, [{"period_start": "2026-11-23", "date": "2026-11-29", "channel": "b2b",
-                                     "order_status": "fulfilled", "sku": "weekly-sku", "name": "Имя в заказе",
+                                     "order_status": "fulfilled", "sku": "weekly-sku", "name": "'=1+1",
                                      "category": "Пельмени", "unit": "pack", "orders": "2", "quantity": "5",
                                      "line_value_minor": "3200", "currency": "KGS", "timezone": "Asia/Bishkek"}])
+            manual_export = self.client.get(f"{API}/office/saved-reports/{preset.pk}/export")
+            self.assertIn("barkad-assortment.csv", manual_export["Content-Disposition"])
+            excel = self.client.get(f"{url}/daily.xlsx")
+            workbook = load_workbook(BytesIO(excel.content), read_only=True)
+            try:
+                product_name = workbook.active["F2"]
+                self.assertEqual((product_name.value, product_name.data_type), ("=1+1", "s"))
+                self.assertEqual(workbook.active["K2"].value, 3200)
+            finally:
+                workbook.close()
             call_command("deliver_daily_order_reports", stdout=StringIO())
         message, = mail.outbox
         self.assertIn("по товарам", message.subject)

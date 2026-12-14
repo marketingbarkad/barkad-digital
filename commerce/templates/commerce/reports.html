@@ -25,6 +25,10 @@
     {% csrf_token %}
     <h2>Сохранить фильтр</h2>
     <label>Название <input name="name" maxlength="120" required></label>
+    <label>Отчёт <select name="dataset">
+      <option value="orders">Цифровые заказы</option>
+      <option value="assortment">Сводка по товарам</option>
+    </select></label>
     <div class="filters">
       {% include "commerce/report_filters.html" %}
     </div>
@@ -37,7 +41,7 @@
     <h3>{{ row.name }}</h3>
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
-    <a class="button" href="{{ row.export_url }}">Скачать CSV заказов</a>
+    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% else %}Скачать CSV заказов{% endif %}</a>
     {% if can_schedule %}
       {% if row.daily_result %}
       <p>
@@ -45,7 +49,11 @@
         {% elif row.daily_result.period_start %}Последний еженедельный отчёт
         {% else %}Последний ежедневный отчёт{% endif %}
         за {% if row.daily_result.period_start %}{{ row.daily_result.period_start }} — {% endif %}{{ row.daily_result.date }}
-        · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын
+        {% if row.parameters.dataset == "assortment" %}
+          · Строк отчёта по товарам {{ row.daily_result.assortment_count }}
+        {% else %}
+          · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын
+        {% endif %}
       </p>
       <a class="button" href="{% url 'report_daily_csv' row.id %}">Скачать CSV сводки</a>
       <a class="button" href="{% url 'report_daily_xlsx' row.id %}">Скачать Excel сводки</a>

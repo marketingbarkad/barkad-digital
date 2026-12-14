@@ -25,6 +25,7 @@ from .models import (
     WarehouseReturn,
 )
 from .order_tracking import PAYMENT_STATUS_LABELS, STAGE_LABELS
+from .partner_price_list import literal_text
 from .partners import visible_applications
 from .sales import office_orders
 
@@ -568,9 +569,7 @@ def csv_text(value):
 
 def export_assortment(user, params):
     _, rows = assortment(user, params)
-    dataset = list(rows.values_list(*ASSORTMENT_FIELDS)[:10001])
-    if len(dataset) > 10000:
-        raise Problem("export_too_large", "Сузьте период или выберите категорию.", 422)
+    dataset = assortment_export_rows(rows)
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="barkad-assortment.csv"'
     response["Cache-Control"] = "no-store"
@@ -579,6 +578,14 @@ def export_assortment(user, params):
     writer.writerow((*ASSORTMENT_FIELDS, "currency"))
     writer.writerows((*map(csv_text, row), "KGS") for row in dataset)
     return response
+
+
+def assortment_export_rows(rows):
+    with report_source("digital_order_lines"):
+        dataset = list(rows.values_list(*ASSORTMENT_FIELDS)[:10001])
+    if len(dataset) > 10000:
+        raise Problem("export_too_large", "Сузьте период или фильтры отчёта.", 422)
+    return dataset
 
 
 def saved_reports(user):
@@ -600,6 +607,11 @@ def save_report(user, data):
     order_status({"status": status})
     if status:
         params["status"] = status
+    dataset = text_field(data, "dataset", 16, required=False) or "orders"
+    if dataset == "assortment":
+        params["dataset"] = dataset
+    elif dataset != "orders":
+        raise bad_input("dataset")
     row, created = rows.get_or_create(user=user, name=name, defaults={"parameters": params})
     if not created and row.parameters != params:
         raise Problem("preset_name_used", "Используйте другое название отчёта.", 409)
@@ -613,8 +625,15 @@ def report_preset(rows, preset_id):
     return row
 
 
+def assortment_preset_filters(params):
+    return Period.read(params).params() | {"status": params.get("status", "all")}
+
+
 def export_preset(user, preset_id):
-    return export_orders(user, report_preset(saved_reports(user), preset_id).parameters)
+    params = report_preset(saved_reports(user), preset_id).parameters
+    if params.get("dataset") == "assortment":
+        return export_assortment(user, assortment_preset_filters(params))
+    return export_orders(user, params)
 
 
 def export_daily_report(user, preset_id, file_format, expected_date=None):
@@ -638,7 +657,31 @@ SUMMARY_HEADERS = {
 }
 
 
+ASSORTMENT_HEADERS = {
+    "ru": ("Начало периода", "Дата", "Канал", "Статус заказа", "Артикул", "Товар", "Категория",
+           "Единица", "Заказы", "Количество", "Сумма по строкам, тыйын", "Валюта", "Часовой пояс"),
+    "ky": ("Мезгилдин башталышы", "Күнү", "Канал", "Буйрутманын абалы", "Артикул", "Товар", "Категория",
+           "Өлчөм бирдиги", "Буйрутмалар", "Саны", "Саптардын суммасы, тыйын", "Валюта", "Убакыт алкагы"),
+}
+
+
 def daily_report_file(row, file_format):
+    if "assortment_rows" in row.daily_result:
+        snapshot = row.daily_result
+        day = snapshot["date"]
+        start = snapshot.get("period_start", day)
+        cadence = snapshot.get("cadence", ReportPreset.Cadence.WEEKLY if start != day else ReportPreset.Cadence.DAILY)
+        period = day if start == day else f"{start}-{day}"
+        columns = ("period_start", "date", "channel", "order_status", *ASSORTMENT_FIELDS, "currency", "timezone")
+        columns = ASSORTMENT_HEADERS.get(row.report_language, columns)
+        prefix = (start, day, row.parameters["channel"], row.parameters.get("status", "all"))
+        values = ((*prefix, *item, "KGS", str(BISHKEK)) for item in snapshot["assortment_rows"])
+        return build_summary_file(f"barkad-{cadence}-assortment-{period}", columns, values, file_format)
+
+    return order_summary_file(row, file_format)
+
+
+def order_summary_file(row, file_format):
     snapshot = row.daily_result
     day = date.fromisoformat(snapshot["date"]).isoformat()
     columns = ("date", "channel", "order_status", "orders", "ordered_total_minor", "currency", "timezone")
@@ -653,17 +696,30 @@ def daily_report_file(row, file_format):
         basename = f"barkad-{cadence}-orders-{start}-{day}"
     if row.report_language in SUMMARY_HEADERS:
         columns = SUMMARY_HEADERS[row.report_language][-len(columns):]
+    return build_summary_file(basename, columns, (values,), file_format)
+
+
+def build_summary_file(basename, columns, rows, file_format):
     if file_format == ReportPreset.FileFormat.XLSX:
         workbook = Workbook()
-        workbook.active.append(columns)
-        workbook.active.append(tuple(map(csv_text, values)))
+        sheet = workbook.active
+        sheet.append(columns)
+        for row_number, values in enumerate(rows, start=2):
+            for column_number, value in enumerate(values, start=1):
+                cell = sheet.cell(row_number, column_number)
+                if isinstance(value, str):
+                    literal_text(cell, value)
+                else:
+                    cell.value = value
         buffer = BytesIO()
         workbook.save(buffer)
         mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return f"{basename}.xlsx", buffer.getvalue(), mime
     output = StringIO()
     output.write("\ufeff")
-    csv.writer(output).writerows((columns, values))
+    writer = csv.writer(output)
+    writer.writerow(columns)
+    writer.writerows(map(csv_text, values) for values in rows)
     return f"{basename}.csv", output.getvalue(), "text/csv"
 
 
@@ -718,8 +774,13 @@ def generate_daily_report(preset_id, today):
     if not user.is_active or staff_role(user) != "director":
         return False
     params = row.parameters | {"start": start, "end": end}
-    metrics = dashboard(user, params)["metrics"]
-    row.daily_result = {"date": end, **metrics}
+    if params.get("dataset") == "assortment":
+        _, rows = assortment(user, assortment_preset_filters(params))
+        dataset = assortment_export_rows(rows)
+        row.daily_result = {"date": end, "assortment_rows": dataset, "assortment_count": len(dataset)}
+    else:
+        metrics = dashboard(user, params)["metrics"]
+        row.daily_result = {"date": end, **metrics}
     if start != end:
         row.daily_result["period_start"] = start
         if row.report_cadence == ReportPreset.Cadence.MONTHLY:

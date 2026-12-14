@@ -453,6 +453,9 @@ def reports(request):
                 raise bad_input("preset") from None
             preset = reporting.report_preset(rows, preset_id)
             params = preset.parameters
+            if params.get("dataset") == "assortment":
+                query = urlencode(reporting.assortment_preset_filters(params))
+                return redirect(f"{reverse('assortment_office')}?{query}")
         period = reporting.Period.read(params).params()
         order_status = reporting.order_status(params)
         for row in rows[:100]:
