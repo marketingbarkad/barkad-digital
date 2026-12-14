@@ -18,8 +18,9 @@ from openpyxl import Workbook
 
 from .access import sales_companies, staff_role
 from .claims import ACTIVE_CLAIM_STATUSES
-from .contracts import Problem, bad_input, missing, text_field
+from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .fulfillment import require_role, visible_picking
+from .marketing import PERMISSION as MARKETING_PERMISSION
 from .models import (
     Audit, Claim, ClaimCause, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site,
     WarehouseReturn,
@@ -27,7 +28,7 @@ from .models import (
 from .order_tracking import PAYMENT_STATUS_LABELS, STAGE_LABELS
 from .partner_price_list import literal_text
 from .partners import visible_applications
-from .sales import office_orders
+from .sales import office_orders, require_user
 
 
 logger = logging.getLogger(__name__)
@@ -606,15 +607,40 @@ def assortment_export_rows(rows):
     return dataset
 
 
-def saved_reports(user):
-    require_role(user, "manager", "director", "logist")
-    rows = ReportPreset.objects.filter(user=user).order_by("name", "pk")
+REPORT_DATASETS = {
+    "orders": "Цифровые заказы",
+    "assortment": "Сводка по товарам",
+    "delivery": "Эффективность доставки",
+    "marketing": "Результаты маркетинга",
+    "company_kpi": "Операционные KPI компании",
+}
+
+
+def report_datasets(user, *, scheduled=False):
+    if not user.is_authenticated or not user.is_active:
+        return set()
     role = staff_role(user)
+    if role == "director":
+        return set(REPORT_DATASETS)
+    datasets = set()
+    if role == "manager" and not scheduled:
+        datasets.update(("orders", "assortment"))
     if role == "logist":
-        return rows.filter(parameters__dataset="delivery")
-    if role == "manager":
-        return rows.filter(Q(parameters__dataset__isnull=True) | Q(parameters__dataset__in=("orders", "assortment")))
-    return rows
+        datasets.add("delivery")
+    if user.has_perm(MARKETING_PERMISSION):
+        datasets.add("marketing")
+    return datasets
+
+
+def saved_reports(user, *, scheduled=False):
+    require_user(user)
+    datasets = report_datasets(user, scheduled=scheduled)
+    if not datasets:
+        raise forbidden()
+    allowed = Q(parameters__dataset__in=sorted(datasets))
+    if "orders" in datasets:
+        allowed |= Q(parameters__dataset__isnull=True)
+    return ReportPreset.objects.filter(allowed, user=user).order_by("name", "pk")
 
 
 def preset_view(row):
@@ -623,7 +649,10 @@ def preset_view(row):
 
 
 def save_report(user, data):
-    rows = saved_reports(user)
+    require_user(user)
+    datasets = report_datasets(user)
+    if not datasets:
+        raise forbidden()
     name = text_field(data, "name", 120)
     period = Period.read(data)
     params = period.params()
@@ -632,13 +661,12 @@ def save_report(user, data):
     if status:
         params["status"] = status
     dataset = text_field(data, "dataset", 16, required=False) or "orders"
-    if dataset == "delivery":
-        require_role(user, "logist", "director")
-    else:
-        require_role(user, "manager", "director")
+    if dataset not in REPORT_DATASETS:
+        raise bad_input("dataset")
+    if dataset not in datasets:
+        raise forbidden()
     defaults = {"parameters": params}
     if dataset == "marketing":
-        require_role(user, "director")
         if period.channel == "b2b":
             raise bad_input("channel")
         if status:
@@ -648,16 +676,12 @@ def save_report(user, data):
     elif dataset == "assortment":
         params["dataset"] = dataset
     elif dataset in {"delivery", "company_kpi"}:
-        if dataset == "company_kpi":
-            require_role(user, "director")
         if status:
             raise bad_input("status")
         params["dataset"] = dataset
         defaults["report_cadence"] = (ReportPreset.Cadence.WEEKLY if dataset == "delivery"
                                       else ReportPreset.Cadence.MONTHLY)
-    elif dataset != "orders":
-        raise bad_input("dataset")
-    row, created = rows.get_or_create(user=user, name=name, defaults=defaults)
+    row, created = ReportPreset.objects.get_or_create(user=user, name=name, defaults=defaults)
     if not created and row.parameters != params:
         raise Problem("preset_name_used", "Используйте другое название отчёта.", 409)
     return preset_view(row), 201 if created else 200
@@ -671,15 +695,12 @@ def report_preset(rows, preset_id):
 
 
 def scheduled_preset(user, preset_id, *, lock=False):
-    require_role(user, "director", "logist")
-    rows = saved_reports(user)
+    rows = saved_reports(user, scheduled=True)
     return report_preset(rows.select_for_update() if lock else rows, preset_id)
 
 
 def can_run_scheduled_report(preset):
-    user = preset.user
-    role = staff_role(user)
-    return user.is_active and (role == "director" or (role == "logist" and preset.parameters.get("dataset") == "delivery"))
+    return preset.parameters.get("dataset", "orders") in report_datasets(preset.user, scheduled=True)
 
 
 def assortment_preset_filters(params):
@@ -698,7 +719,9 @@ def delivery_report(user, params):
 def marketing_report(user, params):
     from .marketing_metrics import totals
 
-    require_role(user, "director")
+    require_user(user)
+    if "marketing" not in report_datasets(user):
+        raise forbidden()
     period = Period.read({field: params.get(field) for field in ("start", "end")})
     with report_source("marketing_activity"):
         return totals(period)
@@ -941,7 +964,8 @@ def closed_report_period(row, today):
 def generate_daily_reports():
     today = timezone.localdate(timezone=BISHKEK)
     due = ReportPreset.objects.filter(daily_from__lt=today, user__is_active=True).filter(
-        Q(user__staff_profile__role="director") | Q(user__staff_profile__role="logist", parameters__dataset="delivery"),
+        Q(user__staff_profile__role="director") | Q(user__staff_profile__role="logist", parameters__dataset="delivery")
+        | Q(parameters__dataset="marketing"),
     )
     preset_ids = list(due.values_list("pk", flat=True))
     return sum(generate_daily_report(preset_id, today) for preset_id in preset_ids)

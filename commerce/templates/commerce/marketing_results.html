@@ -4,6 +4,7 @@
 <main class="bound office">
   <p><a href="{% url 'marketing_office' %}">Маркетинг</a></p>
   <h1>Результаты маркетинга</h1>
+  <p><a href="{% url 'report_office' %}">Сохранённые отчёты и расписание</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% else %}
   <form method="get" class="work-item filters">
     <label>С <input name="start" type="date" value="{{ period.start }}" required></label>

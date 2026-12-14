@@ -440,8 +440,9 @@ def reports(request):
     specs, period, overview, preset = [], {}, None, None
     delivery_totals, marketing_rows = None, []
     order_status, error, status = "", "", 200
-    role = staff_role(request.user)
-    can_schedule = role in {"director", "logist"}
+    datasets = reporting.report_datasets(request.user)
+    scheduled_datasets = reporting.report_datasets(request.user, scheduled=True)
+    has_order_reports = "orders" in datasets
     try:
         rows = reporting.saved_reports(request.user)
         if request.method == "POST":
@@ -462,8 +463,8 @@ def reports(request):
         order_status = reporting.order_status(params)
         for row in rows[:100]:
             spec = reporting.preset_view(row)
-            if can_schedule:
-                spec.update(daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
+            if row.parameters.get("dataset", "orders") in scheduled_datasets:
+                spec.update(can_schedule=True, daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
                             daily_email_delivery=row.daily_email_delivery, report_cadence=row.report_cadence,
                             daily_email_send_time=row.daily_email_send_time, daily_email_format=row.daily_email_format,
                             report_language=row.report_language, daily_email_mode=row.daily_email_mode)
@@ -475,13 +476,16 @@ def reports(request):
             marketing_rows = [(labels[0], totals[key]) for key, labels in reporting.MARKETING_METRICS.items()]
         elif preset and params.get("dataset") == "company_kpi":
             overview = reporting.company_kpi_report(request.user, params)
-        elif role != "logist":
+        elif has_order_reports:
             overview = reporting.dashboard(request.user, params)
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/reports.html", {
-        "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset, "can_schedule": can_schedule,
-        "staff_role": role, "order_status": order_status, "order_states": reporting.STATUS_LABELS if role != "logist" else {},
+        "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset,
+        "report_datasets": [(key, label) for key, label in reporting.REPORT_DATASETS.items() if key in datasets],
+        "has_order_reports": has_order_reports, "has_delivery_reports": "delivery" in datasets,
+        "has_marketing_reports": "marketing" in datasets, "order_status": order_status,
+        "order_states": reporting.STATUS_LABELS if has_order_reports else {},
         "delivery_totals": delivery_totals,
         "marketing_rows": marketing_rows, "report_cadences": ReportPreset.Cadence.choices, "report_file_formats": ReportPreset.FileFormat.choices,
         "report_languages": ReportPreset.ReportLanguage.choices, "report_delivery_modes": ReportPreset.DeliveryMode.choices,

@@ -3,7 +3,7 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <main class="bound office">
-  <h1>{% if preset %}{{ preset.name }}{% elif staff_role == 'logist' %}Отчёты по доставке{% else %}Отчёты по заказам{% endif %}</h1>
+  <h1>{% if preset %}{{ preset.name }}{% elif has_order_reports %}Отчёты по заказам{% elif has_delivery_reports and not has_marketing_reports %}Отчёты по доставке{% elif has_marketing_reports and not has_delivery_reports %}Отчёты по маркетингу{% else %}Отчёты Back Office{% endif %}</h1>
   {% if preset %}<p><a href="{% url 'report_office' %}">К списку отчётов</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
@@ -35,7 +35,7 @@
       {% include "commerce/order_kpi.html" %}
       <p><a href="/api/v1/office/saved-reports/{{ preset.pk }}/export">Скачать CSV показателей</a></p>
     {% endif %}
-  {% elif staff_role != 'logist' %}
+  {% elif has_order_reports %}
   <form method="get" class="filters" aria-label="Фильтры отчёта">
     {% include "commerce/report_filters.html" %}
     <button>Применить</button>
@@ -45,11 +45,9 @@
     <p><a href="/api/v1/office/orders.csv?{{ overview.export_query }}">Скачать CSV</a></p>
   {% endif %}
   {% endif %}
-  {% if staff_role != 'logist' %}
+  {% if has_order_reports %}
   <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
-  {% if staff_role == 'manager' or staff_role == 'director' %}
   <p><a href="{% url 'claim_report_office' %}">Аналитика претензий</a></p>
-  {% endif %}
   <p><a href="{% url 'b2b_purchases_office' %}">Закупки B2B по компаниям</a></p>
   <p><a href="{% url 'b2b_partner_activity_office' %}">Регистрация и активность B2B-партнёров</a></p>
   {% endif %}
@@ -58,20 +56,13 @@
     <h2>Сохранить фильтр</h2>
     <label>Название <input name="name" maxlength="120" required></label>
     <label>Отчёт <select name="dataset">
-      {% if staff_role != 'logist' %}
-      <option value="orders">Цифровые заказы</option>
-      <option value="assortment">Сводка по товарам</option>
-      {% endif %}
-      {% if can_schedule %}<option value="delivery">Эффективность доставки</option>{% endif %}
-      {% if staff_role == 'director' %}
-      <option value="marketing">Результаты маркетинга</option>
-      <option value="company_kpi">Операционные KPI компании</option>
-      {% endif %}
+      {% for value, label in report_datasets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
     </select></label>
     <div class="filters">
       {% include "commerce/report_filters.html" %}
     </div>
-    {% if staff_role == 'director' %}<p>Для доставки, маркетинга и KPI компании выберите статус «Все». Для маркетинга выберите канал «Все» или «Розница».</p>{% endif %}
+    {% if has_order_reports and has_delivery_reports %}<p>Для доставки и KPI компании выберите статус «Все».</p>{% endif %}
+    {% if has_marketing_reports %}<p>Для маркетинга выберите канал «Все» или «Розница»{% if has_order_reports %} и статус «Все»{% endif %}.</p>{% endif %}
     <button>Сохранить</button>
   </form>
   {% endif %}
@@ -82,7 +73,7 @@
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
     <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% elif row.parameters.dataset == "marketing" %}Скачать CSV маркетинга{% elif row.parameters.dataset == "company_kpi" %}Скачать CSV показателей{% else %}Скачать CSV заказов{% endif %}</a>
-    {% if can_schedule %}
+    {% if row.can_schedule %}
       {% if row.daily_result %}
       <p>
         {% if row.daily_result.cadence == "monthly" %}Последний ежемесячный отчёт

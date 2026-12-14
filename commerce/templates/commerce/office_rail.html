@@ -82,7 +82,10 @@
     {% if perms.commerce.manage_marketing_plans or perms.commerce.manage_referrals or perms.commerce.manage_word_campaign or perms.commerce.confirm_word_purchase %}
     <div class="office-nav-group">
       <p>Маркетинг и лояльность</p>
-      {% if perms.commerce.manage_marketing_plans %}{% include 'commerce/office_link.html' with route='marketing_office' child='marketing_results' label='Кампании' %}{% endif %}
+      {% if perms.commerce.manage_marketing_plans %}
+        {% include 'commerce/office_link.html' with route='marketing_office' child='marketing_results' label='Кампании' %}
+        {% if staff_role != 'manager' and staff_role != 'logist' %}{% include 'commerce/office_link.html' with route='report_office' label='Отчёты по маркетингу' %}{% endif %}
+      {% endif %}
       {% if perms.commerce.manage_word_campaign or perms.commerce.confirm_word_purchase %}{% include 'commerce/office_link.html' with route='word_campaign_office' label='Собери БАРКАД' %}{% endif %}
       {% if perms.commerce.manage_referrals or perms.commerce.confirm_word_purchase %}{% include 'commerce/office_link.html' with route='referral_office' label='Реферальная программа' %}{% endif %}
     </div>
