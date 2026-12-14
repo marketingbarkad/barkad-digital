@@ -10,7 +10,9 @@ from .access import staff_role
 from .contracts import forbidden
 from .fulfillment import PICKING_READY_ACTIONS, QUALITY_CHECKS
 from .models import Audit, Picking, WarehouseReturn
-from .reporting import BISHKEK, Period
+from .reporting import (
+    BISHKEK, Period, build_summary_file, record_report_activity, report_source, summary_download,
+)
 
 
 ACTIONS = (*PICKING_READY_ACTIONS, 'picking_start', 'picking_discrepancy', 'picking_reopen')
@@ -161,6 +163,23 @@ def report(user, params):
     return {'period': period.params(), 'summary': summary, 'quality': dict(quality), **rankings.rows(),
             'lead_times': lead_time_rows(lead_times, period.channel), 'channel_operations': list(channels.values()),
             'employees': sorted(employees.values(), key=lambda row: row['employee'].casefold())}
+
+
+def export_summary(user, params, file_format):
+    with report_source('warehouse_activity'):
+        result = report(user, params)
+    period = result['period']
+    summary = result['summary']
+    historical_fields = (
+        'received', 'completed', 'on_time', 'late', 'partial', 'discrepancies', 'returns', 'average_minutes',
+    )
+    columns = ('start', 'end', 'channel', *historical_fields, 'queued_now', 'overdue_open_now', 'timezone')
+    values = (period['start'], period['end'], period['channel'], *(summary[key] for key in historical_fields),
+              summary['queued'], summary['overdue_open'], str(BISHKEK))
+    filename = f"barkad-warehouse-{period['start']}-{period['end']}-{period['channel']}"
+    response = summary_download(*build_summary_file(filename, columns, (values,), file_format))
+    record_report_activity(user, 'warehouse', period, file_format=file_format)
+    return response
 
 
 def employee_row(employees, actor):

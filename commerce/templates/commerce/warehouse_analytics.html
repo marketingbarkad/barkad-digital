@@ -18,6 +18,10 @@
       <button>Показать</button>
     </form>
     <p>Период по времени Бишкека.</p>
+<p>
+  <a class="button" href="{% url 'warehouse_analytics_csv' %}?{{ export_query }}">Скачать CSV сводки склада</a>
+  <a class="button" href="{% url 'warehouse_analytics_xlsx' %}?{{ export_query }}">Скачать Excel сводки склада</a>
+</p>
     <section aria-labelledby="warehouse-period">
       <h2 id="warehouse-period">Комплектация за период</h2>
       <dl class="office-metrics operations-metrics">

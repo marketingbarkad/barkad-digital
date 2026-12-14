@@ -58,12 +58,15 @@ def register_page(request, template, load_rows, *, transient=()):
 @never_cache
 @login_required
 @require_http_methods(['GET'])
-def warehouse_report(request):
+def warehouse_report(request, file_format=None):
     template = 'commerce/warehouse_analytics.html'
     try:
+        if file_format:
+            return warehouse_analytics.export_summary(request.user, request.GET, file_format)
         context = warehouse_analytics.report(request.user, request.GET)
     except Problem as problem:
         return render(request, template, {'error': str(problem)}, status=problem.status)
+    context['export_query'] = urlencode(context['period'])
     return render(request, template, context)
 
 
