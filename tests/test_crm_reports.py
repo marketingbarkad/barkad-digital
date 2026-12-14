@@ -659,3 +659,50 @@ class OfficeRegistryTests(TestCase):
             call_command("deliver_daily_order_reports", stdout=StringIO())
             message, = mail.outbox
             self.assertEqual(message.to, [logist.email])
+
+
+    def test_report_history_records_effective_filters_and_only_successful_files(self):
+        from django.apps import apps
+
+        users = get_user_model()
+        director = users.objects.create_user("history-director")
+        StaffProfile.objects.create(user=director, role="director")
+        filters = {"start": "2026-11-01", "end": "2026-11-15", "channel": "b2b", "status": "accepted"}
+        self.client.force_login(director)
+        saved = self.post("/office/saved-reports", filters | {"name": "History"}).json()
+        self.assertEqual(self.client.get(f"{API}/office/orders.csv", filters | {"ignored": "private"}).status_code, 200)
+        self.assertEqual(self.client.get(saved["export_url"], {"channel": "b2c"}).status_code, 200)
+        self.assertEqual(self.client.get(f"{API}/office/assortment.csv", filters).status_code, 200)
+        journal = "/admin/commerce/reportactivity/"
+        self.client.force_login(users.objects.create_superuser("history-admin"))
+        self.assertContains(self.client.get(journal), "history-director")
+        self.assertEqual(self.client.get(journal + "add/").status_code, 403)
+        history = apps.get_model("commerce", "ReportActivity").objects.order_by("pk")
+        self.assertEqual(list(history.values_list("action", "dataset", "file_format")), [
+            ("export", "orders", "csv"), ("export", "orders", "csv"), ("export", "assortment", "csv"),
+        ])
+        self.assertEqual(history[0].filters, filters)
+        self.assertEqual(history[1].filters, filters)
+        self.assertEqual(str(history[1].preset_id), saved["id"])
+        self.assertEqual(history[2].filters, filters | {"ranking": "quantity", "category": ""})
+
+        self.client.force_login(director)
+        preset = ReportPreset.objects.get(pk=saved["id"])
+        preset.daily_from = date(2026, 11, 19)
+        preset.save(update_fields=("daily_from",))
+        timestamp = datetime(2026, 11, 21, 8, tzinfo=timezone.utc)
+        with patch("django.utils.timezone.now", return_value=timestamp):
+            for _ in range(2):
+                call_command("generate_daily_order_reports", stdout=StringIO())
+            download = f"/office/reports/{preset.pk}/daily.xlsx"
+            self.assertEqual(self.client.get(download, {"date": "2026-11-19"}).status_code, 404)
+            self.assertEqual(self.client.get(download, {"date": "2026-11-20"}).status_code, 200)
+            self.client.force_login(self.first)
+            self.assertEqual(self.client.get(download).status_code, 403)
+        self.assertEqual(history.count(), 5)
+        for event, action, file_format in zip(history[3:], ("generate", "export"), ("", "xlsx")):
+            self.assertEqual((event.action, event.file_format), (action, file_format))
+            self.assertEqual(event.actor_id, director.pk)
+            self.assertEqual(event.preset_id, preset.pk)
+            self.assertEqual(event.filters, filters | {"start": "2026-11-20", "end": "2026-11-20"})
+            self.assertEqual(event.created_at, timestamp)
