@@ -104,7 +104,7 @@ class PartnersTests(TestCase):
         self.assertContains(response, 'aria-labelledby="partner-form-heading"')
         self.assertContains(response, 'id="partner-password" type="password"')
         self.assertContains(response, 'type="button" aria-controls="partner-password" hidden>Показать пароль</button>')
-        self.assertContains(response, '<a href="/business/">Подать заявку на сотрудничество</a>', html=True)
+        self.assertContains(response, 'href="/business/">Подать заявку на сотрудничество</a>')
 
     def test_partner_login_associates_validation_with_the_input_and_never_repeats_the_password(self):
         path = "/business/sign-in/"
