@@ -5,9 +5,9 @@
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office partner-workspace" id="main-content" tabindex="-1">
-  <header class="partner-account-bar partner-welcome">
+  <header class="partner-account-bar partner-overview-header">
     <div>
-      {% if site %}<p>{{ site.company.name }}</p>{% endif %}
+      {% if site %}<p class="partner-overview-company">{{ site.company.name }}</p>{% endif %}
       <h1>Обзор закупок</h1>
       {% if site %}<p>{{ site.name }}{% if site.address %} · {{ site.address }}{% endif %}</p>{% endif %}
     </div>
@@ -22,34 +22,45 @@
     <div class="partner-portal-content partner-overview-content">
       {% include "commerce/partner_site_selector.html" %}
       <section class="work-item" aria-labelledby="purchase-metrics-title">
-        <h2 id="purchase-metrics-title">За последние 30 дней</h2>
-        <p><time datetime="{{ since|date:'Y-m-d' }}">{{ since|date:'d.m.Y' }}</time> – <time datetime="{{ until|date:'Y-m-d' }}">{{ until|date:'d.m.Y' }}</time></p>
+        <div class="partner-overview-section-header">
+          <h2 id="purchase-metrics-title">За последние 30 дней</h2>
+          <p><time datetime="{{ since|date:'Y-m-d' }}">{{ since|date:'d.m.Y' }}</time> – <time datetime="{{ until|date:'Y-m-d' }}">{{ until|date:'d.m.Y' }}</time></p>
+        </div>
         <dl class="finance-metrics">
           <div><dt>Всего заказов</dt><dd>{{ metrics.orders }}</dd></div>
           <div><dt>Сумма заказов без отменённых</dt><dd>{{ metrics.ordered_total_minor|som }}</dd></div>
           <div><dt>Заказов в работе</dt><dd>{{ metrics.in_progress }}</dd></div>
         </dl>
+      </section>
+      <nav class="work-item" aria-labelledby="partner-quick-actions-title">
+        <h2 id="partner-quick-actions-title">Быстрые действия</h2>
         <div class="partner-overview-links">
           <a class="button" href="{{ partner_nav.cabinet }}#partner-catalog">Перейти в каталог</a>
           <a class="button" href="{{ partner_nav.cabinet }}#partner-cart">Открыть корзину</a>
           {% if partner_nav.finance %}<a class="button" href="{{ partner_nav.finance }}#finance-documents">Открыть документы</a>{% endif %}
         </div>
-      </section>
+      </nav>
       <section class="work-item" aria-labelledby="recent-purchases-title">
-        <h2 id="recent-purchases-title">Последние заказы</h2>
+        <div class="partner-overview-section-header">
+          <h2 id="recent-purchases-title">Последние заказы</h2>
+          <a href="{{ partner_nav.cabinet }}#partner-orders">Вся история заказов</a>
+        </div>
         {% if recent_orders %}
-        <ul class="partner-overview-orders">
+        <ul class="partner-overview-orders" role="list">
           {% for order in recent_orders %}
           <li>
-            <a href="{% url 'partner_order' order.pk %}">№ {{ order.pk }}</a>
-            <time datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|date:'d.m.Y' }}</time>
-            {% retail_state order.status %}
-            <strong>{{ order.total_minor|som }}</strong>
+            <div class="partner-overview-order-reference">
+              <a href="{% url 'partner_order' order.pk %}">№ {{ order.pk }}</a>
+              <time datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|date:'d.m.Y' }}</time>
+            </div>
+            <div class="partner-overview-order-summary">
+              <span class="retail-state" data-state="{{ order.status }}">{% with retail_ui=True %}{% retail_state order.status %}{% endwith %}</span>
+              <strong>{{ order.total_minor|som }}</strong>
+            </div>
           </li>
           {% endfor %}
         </ul>
         {% else %}<p>За этот период заказов нет.</p>{% endif %}
-        <p><a href="{{ partner_nav.cabinet }}#partner-orders">Вся история заказов</a></p>
       </section>
     </div>
   </div>
