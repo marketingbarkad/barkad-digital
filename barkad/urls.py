@@ -22,6 +22,7 @@ urlpatterns = [
     path("office/orders/<uuid:order_id>/", registry_web.sales_order, name="sales_order"),
     path("office/orders/<uuid:order_id>/cold-chain/", registry_web.order_cold_chain, name="order_cold_chain"),
     path("office/content/", web.content_office, name="content_office"),
+    path("office/content/analytics/", web.content_analytics, name="content_analytics"),
     path("office/content/navigation/", navigation.office, name="website_navigation"),
     path("office/content/home/", homepage.office, name="homepage_office"),
     path("office/content/catalog-translations/", catalog_translation_web.office, name="catalog_translations"),

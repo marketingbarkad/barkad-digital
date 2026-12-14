@@ -77,6 +77,7 @@
       <p>Маркетинг и контент</p>
       {% include 'commerce/director_link.html' with section='marketing' label='Маркетинг и лояльность' %}
       {% include 'commerce/director_link.html' with section='content' label='Контент сайта и приложения' %}
+      {% include 'commerce/office_link.html' with route='content_analytics' label='Статистика контента' %}
     </div>
     {% endif %}
     {% if perms.commerce.manage_marketing_plans or perms.commerce.manage_referrals or perms.commerce.manage_word_campaign or perms.commerce.confirm_word_purchase %}
@@ -94,6 +95,7 @@
     <div class="office-nav-group">
       <p>Контент сайта и приложения</p>
       {% include 'commerce/office_link.html' with route='content_office' label='Страницы и медиа' %}
+      {% if staff_role != 'director' %}{% include 'commerce/office_link.html' with route='content_analytics' label='Статистика контента' %}{% endif %}
       {% include 'commerce/office_link.html' with route='catalog_translations' label='Каталог и переводы' %}
       {% if perms.commerce.publish_contentpage %}
         {% include 'commerce/office_link.html' with route='homepage_office' label='Главные экраны' %}

@@ -447,6 +447,20 @@ def content_original_image(request, image_id):
 
 @never_cache
 @login_required
+def content_analytics(request):
+    user = request.user
+    if not (staff_role(user) == "director" or user.has_perm("commerce.change_contentpage")
+            or user.has_perm("commerce.publish_contentpage")):
+        return HttpResponseForbidden("Недостаточно прав.")
+    languages = dict(ContentPage.Language.choices)
+    kinds = dict(ContentPage.Kind.choices)
+    rows = [dict(row, language_label=languages[row["language"]], kind_label=kinds[row["kind"]])
+            for row in content.publication_statistics()]
+    return render(request, "commerce/content_analytics.html", {"rows": rows})
+
+
+@never_cache
+@login_required
 def content_office(request):
     can_edit = request.user.has_perm("commerce.change_contentpage")
     can_publish = request.user.has_perm("commerce.publish_contentpage")

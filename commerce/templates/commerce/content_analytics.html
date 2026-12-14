@@ -1,0 +1,27 @@
+{% extends 'commerce/base.html' %}
+{% block title %}Статистика контента · Barkad Digital{% endblock %}
+{% block content %}
+<main class="bound office">
+  <h1>Статистика контента</h1>
+  <p>Всего материалов включает черновики. Публикация, действующая на сайте и в приложении, учитывается в каждом канале.</p>
+  {% if rows %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Сводка по языкам и типам материалов">
+    <table>
+      <caption>Текущее состояние публикаций сайта и приложения</caption>
+      <thead><tr>
+        <th scope="col">Язык</th><th scope="col">Тип материала</th><th scope="col">Всего материалов</th>
+        <th scope="col">Опубликовано на сайте</th><th scope="col">Опубликовано в приложении</th>
+      </tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr><td>{{ row.language_label }}</td><td>{{ row.kind_label }}</td>
+          <td>{{ row.total }}</td><td>{{ row.web }}</td><td>{{ row.mobile }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>В CMS пока нет материалов.</p>
+  {% endif %}
+</main>
+{% endblock %}

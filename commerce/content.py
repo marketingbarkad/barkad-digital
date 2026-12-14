@@ -1,7 +1,7 @@
 import re
 
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -224,14 +224,24 @@ def revision_view(row):
             "channels": [channel for channel, selected in (("web", row.website), ("mobile", row.mobile)) if selected]}
 
 
-def _active_publications(channel):
-    now = timezone.now()
+def _active_publications(channel, *, now=None):
+    if now is None:
+        now = timezone.now()
     eligible = ContentRevision.objects.filter(page_id=OuterRef("page_id"), starts_at__lte=now).order_by("-version")
     return ContentRevision.objects.filter(
         pk=Subquery(eligible.values("pk")[:1]),
         action="publish",
         **{"website" if channel == "web" else "mobile": True},
     ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now)).select_related("page", "image").defer("image__body")
+
+
+def publication_statistics():
+    now = timezone.now()
+    return ContentPage.objects.values("language", "kind").annotate(
+        total=Count("pk"),
+        web=Count("pk", filter=Q(pk__in=_active_publications("web", now=now).values("page_id"))),
+        mobile=Count("pk", filter=Q(pk__in=_active_publications("mobile", now=now).values("page_id"))),
+    ).order_by("language", "kind")
 
 
 def public_queryset(channel, language=None, *, indexable=False, include_targeted=False):
