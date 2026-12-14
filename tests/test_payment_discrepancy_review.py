@@ -71,3 +71,57 @@ class PaymentDiscrepancyReviewTests(TestCase):
         response = self.client.post(f"{self.url}?{query}", {"note": "Reviewed second"}, follow=True)
         self.assertEqual(response.request["QUERY_STRING"], query)
         self.assertEqual(response.context["discrepancies"], [])
+
+
+    def test_finance_summary_exports_filtered_test_aggregates_and_audits_access(self):
+        from csv import DictReader
+        from datetime import datetime
+        from io import BytesIO, StringIO
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        from openpyxl import load_workbook
+
+        from commerce.models import FreedomPayTestPayment, GoPayPayment, Order, ReportActivity
+
+        timestamp = datetime(2026, 12, 14, 0, 15, tzinfo=ZoneInfo("Asia/Bishkek"))
+        with patch("django.utils.timezone.now", return_value=timestamp):
+            for index, status in enumerate(("committed", "committed", "failed")):
+                order = Order.objects.create(user=self.observer, total_minor=1500, idempotency_key=f"summary-{index}")
+                GoPayPayment.objects.create(order=order, status=status, amount_minor=1500,
+                                            provider_id=f"private-provider-{index}")
+            FreedomPayTestPayment.objects.create(provider_id="100", order_ref="private-reference",
+                                                 status="success", amount_minor=5000)
+        GoPayDiscrepancy.objects.filter(pk=self.discrepancy.pk).update(created_at=timestamp)
+        self.client.force_login(self.reviewer)
+        filters = {"from": "2026-12-14", "to": "2026-12-14", "limit": 1, "offset": 1}
+        csv_url, xlsx_url = self.register + "export.csv", self.register + "export.xlsx"
+        self.assertContains(self.client.get(self.register, filters), csv_url)
+        response = self.client.get(csv_url, filters)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        text = response.content.decode("utf-8-sig")
+        rows = list(DictReader(StringIO(text)))
+        payments = {(r["provider"], r["status"]): (r["count"], r["amount_minor"]) for r in rows if r["section"] == "payments"}
+        self.assertEqual(payments, {("gopay", "committed"): ("2", "3000"), ("gopay", "failed"): ("1", "1500"),
+                                    ("freedompay", "success"): ("1", "5000")})
+        discrepancy, = [r for r in rows if r["section"] == "discrepancies"]
+        self.assertEqual((discrepancy["status"], discrepancy["review"], discrepancy["count"], discrepancy["amount_minor"]),
+                         ("amount_mismatch", "pending", "1", ""))
+        self.assertEqual({r["mode"] for r in rows}, {"test"})
+        for private_value in ("private-provider", "private-reference", self.discrepancy.provider_id):
+            self.assertNotIn(private_value, text)
+        response = self.client.get(xlsx_url, filters | {"provider": "gopay", "q": "private-provider-0"})
+        self.assertEqual(response.status_code, 200)
+        workbook = load_workbook(BytesIO(response.content), read_only=True)
+        headers, payment = workbook.active.values
+        self.assertEqual(payment[headers.index("count")], 1)
+        workbook.close()
+        self.assertEqual(self.client.get(csv_url, {"provider": "invalid"}).status_code, 400)
+        self.reviewer.user_permissions.clear()
+        self.assertEqual(self.client.get(csv_url).status_code, 403)
+        self.assertEqual(list(ReportActivity.objects.order_by("pk").values_list("dataset", "file_format", "filters")), [
+            ("payment_verification", "csv", {"from": "2026-12-14", "to": "2026-12-14"}),
+            ("payment_verification", "xlsx", {"from": "2026-12-14", "to": "2026-12-14", "provider": "gopay",
+                                             "search_applied": True}),
+        ])
