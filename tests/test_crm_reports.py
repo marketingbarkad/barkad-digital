@@ -368,3 +368,30 @@ class OfficeRegistryTests(TestCase):
         StaffProfile.objects.create(user=other, role="director")
         self.client.force_login(other)
         self.assertEqual(self.client.get(f"{url}/daily.xlsx").status_code, 404)
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_summary_language_applies_to_download_and_email(self):
+        director = get_user_model().objects.create_user("language-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        preset = ReportPreset.objects.create(
+            user=director, name="Сводка на кыргызском", parameters={"channel": "b2b"}, daily_from=date(2026, 11, 19),
+            daily_result={"date": "2026-11-19", "orders": 3, "ordered_total_minor": 432100},
+        )
+        url = f"/office/reports/{preset.pk}"
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 20, 0, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            self.assertEqual(self.client.post(f"{url}/daily-email/", {"enabled": "1", "language": "xx"}).status_code, 400)
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1", "language": "ru"}),
+                                 "/office/reports/")
+            self.assertIn("Дата,Канал,Статус заказа", self.client.get(f"{url}/daily.csv").content.decode("utf-8-sig"))
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1", "language": "ky"}),
+                                 "/office/reports/")
+            self.assertContains(self.client.get("/office/reports/"), 'value="ky" selected')
+            content = self.client.get(f"{url}/daily.csv").content.decode("utf-8")
+            self.assertIn("Күнү,Канал,Буйрутманын абалы", content)
+            self.assertIn("2026-11-19,b2b,all,3,432100,KGS,Asia/Bishkek", content)
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        message, = mail.outbox
+        self.assertIn("буйрутмалар боюнча отчёт", message.subject)
+        self.assertEqual(message.body, "Буйрутмалар боюнча отчёт тиркемеде.")
+        self.assertEqual(message.attachments[0][1], content)
