@@ -521,3 +521,60 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .store-checkout .order-summary { padding: .85rem; margin: 0; }
 .store-checkout #order-totals > div:last-child { color: var(--red-strong); font-size: 1.08rem; }
 .store-checkout #status { margin-bottom: 0; }
+
+/* Retail buyer account */
+.buyer-account { padding-block: clamp(1.25rem, 4vw, 2.5rem) 3rem; }
+.buyer-account-heading { margin-bottom: 1.25rem; }
+.buyer-account-heading h1 { font-size: clamp(1.8rem, 4vw, 2.75rem); margin-bottom: .35rem; }
+.buyer-account-heading p { color: var(--muted); margin: 0; }
+.buyer-account-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.buyer-account-sidebar {
+  display: grid;
+  gap: .65rem;
+  padding: .75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.buyer-account-sidebar nav, .buyer-account-rewards { display: grid; gap: .2rem; }
+.buyer-account-rewards { border-top: 1px solid var(--line); padding-top: .65rem; }
+.buyer-account-sidebar a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: .5rem .65rem;
+  border-radius: .55rem;
+  text-decoration: none;
+  font-weight: 650;
+}
+.buyer-account-sidebar a:hover { background: var(--cream); text-decoration: underline; }
+.buyer-account-sidebar form { margin: 0; }
+.buyer-account-sidebar button {
+  justify-self: start;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--red-strong);
+}
+.buyer-account-sidebar button:hover { background: var(--cream); }
+.buyer-account-content { display: grid; gap: 1rem; }
+.buyer-account-content > .work-item { margin: 0; padding: clamp(.85rem, 3vw, 1.35rem); scroll-margin-block-start: 1rem; }
+.buyer-account-content > .work-item:target { border-color: var(--red); }
+.buyer-account .retail-history > .buyer-order-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .45rem 1rem;
+  background: var(--canvas);
+}
+.buyer-order-details { display: grid; justify-items: start; min-width: 0; }
+.buyer-order-details a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 650; }
+.buyer-order-empty { margin: 0; padding: .9rem; border-radius: .7rem; background: var(--canvas); color: var(--muted); }
+@media (max-width: 760px) {
+  .buyer-account-layout { grid-template-columns: minmax(0, 1fr); }
+  .buyer-account-sidebar :is(nav, .buyer-account-rewards) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .buyer-account .retail-history > .buyer-order-row { grid-template-columns: minmax(0, 1fr); }
+}

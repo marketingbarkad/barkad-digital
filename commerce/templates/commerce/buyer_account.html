@@ -4,96 +4,115 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office" id="main-content" tabindex="-1">
-  <h1>{% retail 'Кабинет покупателя' %}</h1>
-  <div class="retail-reward-links">
-    <a href="{% url 'word_campaign_store' %}">{% retail 'Акция «Собери слово БАРКАД»' %}</a>
-    <a href="{% url 'referral_web_account' %}">{% retail 'Пригласить друга и мои бонусы' %}</a>
-  </div>
-  <p>{{ profile.phone }}</p>
+<main class="bound buyer-account" id="main-content" tabindex="-1">
+  <header class="buyer-account-heading">
+    <h1>{% retail 'Кабинет покупателя' %}</h1>
+    <p>{{ profile.phone }}</p>
+  </header>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-  <form method="post" action="{% url 'buyer_logout' %}">{% csrf_token %}<button>{% retail 'Выйти' %}</button></form>
-  <section class="work-item" aria-labelledby="orders-title">
-    <h2 id="orders-title">{% retail 'Мои заказы' %}</h2>
-    <ul class="retail-history">{% for row in orders %}
-      <li>
-        <div class="retail-order-overview">
-          <strong>{{ row.total_minor|som }}</strong>
-          <span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>
-        </div>
-        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
-        <a href="{% url 'buyer_order' row.pk %}">{{ row.pk }}</a>
-      </li>
-    {% empty %}<li>{% retail 'Заказов пока нет.' %}</li>{% endfor %}</ul>
-  </section>
-  <section class="work-item" id="notifications">
-    <h2>{% retail 'Уведомления' %}</h2>
-    <ul class="notification-list">{% for row in notifications %}
-      <li>
-        {% if row.order_id %}
-        <a href="{% url 'buyer_order' row.order_id %}">{% retail row.label %}</a>
-        {% else %}
-        <div><strong>{{ row.label }}</strong><p>{{ row.message }}</p></div>
-        {% if row.destination == "cart" %}<a href="{% url 'storefront' %}#basket-title">{% retail 'Перейти в корзину' %}</a>{% endif %}
-        {% endif %}
-        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
-        <span>{% if row.read %}{% retail 'Прочитано' %}{% else %}{% retail 'Новое' %}{% endif %}</span>
-        {% if not row.read %}
+  <div class="buyer-account-layout">
+    <div class="buyer-account-sidebar">
+      <nav aria-label="{% retail 'Разделы кабинета' %}">
+        <a href="#orders">{% retail 'Мои заказы' %}</a>
+        <a href="#notifications">{% retail 'Уведомления' %}</a>
+        <a href="#profile">{% retail 'Профиль' %}</a>
+        <a href="#addresses">{% retail 'Сохранённые адреса' %}</a>
+        <a href="#favorites">{% retail 'Избранное' %}</a>
+      </nav>
+      <div class="buyer-account-rewards">
+        <a href="{% url 'referral_web_account' %}">{% retail 'Пригласить друга и мои бонусы' %}</a>
+        <a href="{% url 'word_campaign_store' %}">{% retail 'Акция «Собери слово БАРКАД»' %}</a>
+      </div>
+      <form method="post" action="{% url 'buyer_logout' %}">{% csrf_token %}<button>{% retail 'Выйти' %}</button></form>
+    </div>
+    <div class="buyer-account-content">
+      <section class="work-item" id="orders" aria-labelledby="orders-title" tabindex="-1">
+        <h2 id="orders-title">{% retail 'Мои заказы' %}</h2>
+        {% if orders %}
+        <ul class="retail-history">{% for row in orders %}
+          <li class="buyer-order-row">
+            <div class="buyer-order-details">
+              <a href="{% url 'buyer_order' row.pk %}">{{ row.pk }}</a>
+              <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
+            </div>
+            <div class="retail-order-overview">
+              <strong>{{ row.total_minor|som }}</strong>
+              <span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>
+            </div>
+          </li>
+        {% endfor %}</ul>
+        {% else %}<p class="buyer-order-empty">{% retail 'Заказов пока нет.' %}</p>{% endif %}
+      </section>
+      <section class="work-item" id="notifications" aria-labelledby="notifications-title" tabindex="-1">
+        <h2 id="notifications-title">{% retail 'Уведомления' %}</h2>
+        <ul class="notification-list">{% for row in notifications %}
+          <li>
+            {% if row.order_id %}
+            <a href="{% url 'buyer_order' row.order_id %}">{% retail row.label %}</a>
+            {% else %}
+            <div><strong>{{ row.label }}</strong><p>{{ row.message }}</p></div>
+            {% if row.destination == "cart" %}<a href="{% url 'storefront' %}#basket-title">{% retail 'Перейти в корзину' %}</a>{% endif %}
+            {% endif %}
+            <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
+            <span>{% if row.read %}{% retail 'Прочитано' %}{% else %}{% retail 'Новое' %}{% endif %}</span>
+            {% if not row.read %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
+              <button name="flow" value="notification_read">{% retail 'Отметить прочитанным' %}</button>
+            </form>
+            {% endif %}
+          </li>
+        {% empty %}<li>{% retail 'Уведомлений пока нет.' %}</li>{% endfor %}</ul>
+      </section>
+      <section class="work-item" id="profile" aria-labelledby="profile-title" tabindex="-1">
+        <h2 id="profile-title">{% retail 'Профиль' %}</h2>
         <form method="post">
-          {% csrf_token %}
-          <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
-          <button name="flow" value="notification_read">{% retail 'Отметить прочитанным' %}</button>
+          {% csrf_token %}<input type="hidden" name="version" value="{{ profile.version }}">
+          <label>{% retail 'Имя' %} <input name="name" maxlength="120" autocomplete="name" value="{{ profile.name }}"></label>
+          <label>{% retail 'Язык общения' %} <select name="language">
+            {% for value, label in languages %}<option value="{{ value }}"{% if profile.language == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></label>
+          <label class="check"><input name="marketing_opt_in" type="checkbox"{% if profile.marketing_opt_in %} checked{% endif %}> {% retail 'Получать предложения' %}</label>
+          <button name="flow" value="profile">{% retail 'Сохранить профиль' %}</button>
         </form>
-        {% endif %}
-      </li>
-    {% empty %}<li>{% retail 'Уведомлений пока нет.' %}</li>{% endfor %}</ul>
-  </section>
-  <section class="work-item">
-    <h2>{% retail 'Профиль' %}</h2>
-    <form method="post">
-      {% csrf_token %}<input type="hidden" name="version" value="{{ profile.version }}">
-      <label>{% retail 'Имя' %} <input name="name" maxlength="120" autocomplete="name" value="{{ profile.name }}"></label>
-      <label>{% retail 'Язык общения' %} <select name="language">
-        {% for value, label in languages %}<option value="{{ value }}"{% if profile.language == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select></label>
-      <label class="check"><input name="marketing_opt_in" type="checkbox"{% if profile.marketing_opt_in %} checked{% endif %}> {% retail 'Получать предложения' %}</label>
-      <button name="flow" value="profile">{% retail 'Сохранить профиль' %}</button>
-    </form>
-  </section>
-  <section class="work-item">
-    <h2>{% retail 'Сохранённые адреса' %}</h2>
-    {% for row in addresses %}
-    <details>
-      <summary>{{ row.label }} · {{ row.address }}{% if row.is_default %} · {% retail 'основной' %}{% endif %}</summary>
-      <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="version" value="{{ row.version }}">
-        <input type="hidden" name="address_id" value="{{ row.pk }}">
-        <label>{% retail 'Название' %} <input name="label" maxlength="80" value="{{ row.label }}" required></label>
-        <label>{% retail 'Адрес' %} <input name="address" maxlength="400" value="{{ row.address }}" required></label>
-        <label class="check"><input name="is_default" type="checkbox"{% if row.is_default %} checked{% endif %}> {% retail 'Основной адрес' %}</label>
-        <button name="flow" value="address_edit">{% retail 'Сохранить адрес' %}</button>
-        <button name="flow" value="address_archive" formnovalidate>{% retail 'Убрать адрес' %}</button>
-      </form>
-    </details>
-    {% empty %}<p>{% retail 'Адресов пока нет.' %}</p>{% endfor %}
-    <details>
-      <summary>{% retail 'Добавить адрес' %}</summary>
-      <form method="post">
-        {% csrf_token %}
-        <label>{% retail 'Название' %} <input name="label" maxlength="80" required></label>
-        <label>{% retail 'Адрес' %} <input name="address" maxlength="400" required></label>
-        <label class="check"><input name="is_default" type="checkbox"> {% retail 'Основной адрес' %}</label>
-        <button name="flow" value="address_create">{% retail 'Добавить адрес' %}</button>
-      </form>
-    </details>
-  </section>
-  <section class="work-item" id="favorites">
-    <h2>{% retail 'Избранное' %}</h2>
-    <ul>{% for row in favorites %}<li><a href="{% url 'product_page' row.id %}">{{ row.name }}</a></li>
-    {% empty %}<li>{% retail 'На этой странице нет избранных товаров.' %}</li>{% endfor %}</ul>
-    {% if previous_favorites %}<a href="?{{ previous_favorites }}#favorites">{% retail 'Назад' %}</a>{% endif %}
-    {% if next_favorites %}<a href="?{{ next_favorites }}#favorites">{% retail 'Дальше' %}</a>{% endif %}
-  </section>
+      </section>
+      <section class="work-item" id="addresses" aria-labelledby="addresses-title" tabindex="-1">
+        <h2 id="addresses-title">{% retail 'Сохранённые адреса' %}</h2>
+        {% for row in addresses %}
+        <details>
+          <summary>{{ row.label }} · {{ row.address }}{% if row.is_default %} · {% retail 'основной' %}{% endif %}</summary>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="version" value="{{ row.version }}">
+            <input type="hidden" name="address_id" value="{{ row.pk }}">
+            <label>{% retail 'Название' %} <input name="label" maxlength="80" value="{{ row.label }}" required></label>
+            <label>{% retail 'Адрес' %} <input name="address" maxlength="400" value="{{ row.address }}" required></label>
+            <label class="check"><input name="is_default" type="checkbox"{% if row.is_default %} checked{% endif %}> {% retail 'Основной адрес' %}</label>
+            <button name="flow" value="address_edit">{% retail 'Сохранить адрес' %}</button>
+            <button name="flow" value="address_archive" formnovalidate>{% retail 'Убрать адрес' %}</button>
+          </form>
+        </details>
+        {% empty %}<p>{% retail 'Адресов пока нет.' %}</p>{% endfor %}
+        <details>
+          <summary>{% retail 'Добавить адрес' %}</summary>
+          <form method="post">
+            {% csrf_token %}
+            <label>{% retail 'Название' %} <input name="label" maxlength="80" required></label>
+            <label>{% retail 'Адрес' %} <input name="address" maxlength="400" required></label>
+            <label class="check"><input name="is_default" type="checkbox"> {% retail 'Основной адрес' %}</label>
+            <button name="flow" value="address_create">{% retail 'Добавить адрес' %}</button>
+          </form>
+        </details>
+      </section>
+      <section class="work-item" id="favorites" aria-labelledby="favorites-title" tabindex="-1">
+        <h2 id="favorites-title">{% retail 'Избранное' %}</h2>
+        <ul>{% for row in favorites %}<li><a href="{% url 'product_page' row.id %}">{{ row.name }}</a></li>
+        {% empty %}<li>{% retail 'На этой странице нет избранных товаров.' %}</li>{% endfor %}</ul>
+        {% if previous_favorites %}<a href="?{{ previous_favorites }}#favorites">{% retail 'Назад' %}</a>{% endif %}
+        {% if next_favorites %}<a href="?{{ next_favorites }}#favorites">{% retail 'Дальше' %}</a>{% endif %}
+      </section>
+    </div>
+  </div>
 </main>
 {% endblock %}

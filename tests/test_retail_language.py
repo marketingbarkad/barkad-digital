@@ -88,14 +88,16 @@ class RetailLanguageTests(TestCase):
 
     def test_buyer_account_navigation_links_to_each_localized_section(self):
         user = get_user_model().objects.create_user("customer:+996555015307")
-        CustomerProfile.objects.create(user=user)
+        profile = CustomerProfile.objects.create(user=user)
         self.client.force_login(user)
         for language, menu, orders in (
             ("ru", "Разделы кабинета", "Мои заказы"),
             ("ky", "Кабинеттин бөлүмдөрү", "Буйрутмаларым"),
         ):
             with self.subTest(language=language):
-                response = self.client.get("/account/", {"language": language})
+                profile.language = language
+                profile.save(update_fields=["language"])
+                response = self.client.get("/account/")
                 self.assertContains(response, f'aria-label="{menu}"')
                 self.assertContains(response, f'<a href="#orders">{orders}</a>', html=True)
                 for section in ("orders", "notifications", "profile", "addresses", "favorites"):

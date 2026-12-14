@@ -24,7 +24,9 @@ async function run() {
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
     await page.getByLabel('Товарды издөө').waitFor();
     const add = page.getByRole('button', { name: 'Себетке кошуу', exact: true }).first();
-    const card = add.locator('..');
+    const card = page.locator('.product').filter({
+      has: page.getByRole('button', { name: 'Себетке кошуу', exact: true }),
+    }).first();
     await card.locator('h3 a').click();
     await page.getByRole('link', { name: 'Каталогдон көрүү' }).click();
     await add.click();
@@ -35,7 +37,8 @@ async function run() {
     await page.getByLabel('Жеткирүү дареги').fill('Бишкек, Чүй 10');
     await page.getByRole('button', { name: 'Эсептөө', exact: true }).click();
     const status = page.locator('#status');
-    await status.filter({ hasText: 'Төлөнө турган сумма' }).waitFor();
+    const summary = page.getByRole('region', { name: 'Буйрутмаңыз' });
+    await summary.getByText('Төлөнө турган сумма', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Буйрутманы ырастоо' }).click();
     await status.filter({ hasText: 'Буйрутма кабыл алынды' }).waitFor();
     const order = (await status.textContent()).match(/[0-9a-f-]{36}/)[0];
@@ -47,6 +50,17 @@ async function run() {
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
     await page.getByRole('link', { name: 'Сатып алуучунун кабинети' }).click();
     await page.getByRole('heading', { name: 'Буйрутмаларым' }).waitFor();
+    const accountNav = page.getByRole('navigation', { name: 'Кабинеттин бөлүмдөрү' });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await accountNav.getByRole('link', { name: 'Сакталган даректер' }).press('Enter');
+    assert.equal(new URL(page.url()).hash, '#addresses');
+    assert.equal(await page.locator('#addresses').evaluate(section => section === document.activeElement), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await accountNav.getByRole('link', { name: 'Буйрутмаларым' }).click();
+    const navBox = await accountNav.boundingBox();
+    const ordersBox = await page.locator('#orders').boundingBox();
+    assert.ok(navBox.x + navBox.width < ordersBox.x);
     await page.getByRole('link', { name: order, exact: true }).click();
     await page.getByRole('heading', { name: 'Буйрутма', exact: true }).waitFor();
     await page.locator('#order-stage').getByText('Буйрутма кабыл алынды').waitFor();
