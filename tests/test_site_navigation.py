@@ -117,3 +117,36 @@ class WebsiteNavigationTests(TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertContains(response, "Введите полный адрес ссылки", status_code=400)
                 self.assertEqual(response.context["items"], [])
+
+
+class RetailHeaderTests(TestCase):
+    def test_storefront_groups_search_language_account_and_basket_in_header(self):
+        for code, account, search in (
+            ("ru", "Кабинет покупателя", "Поиск товаров"),
+            ("ky", "Сатып алуучунун кабинети", "Товар издөө"),
+        ):
+            with self.subTest(language=code):
+                response = self.client.get("/", {"language": code})
+                self.assertEqual(response.status_code, 200)
+                header = response.content.decode().split("</header>", 1)[0]
+                self.assertIn(f'aria-label="{search}"', header)
+                self.assertIn('action="/#catalog"', header)
+                self.assertIn(f'name="language" value="{code}"', header)
+                self.assertIn('class="store-languages"', header)
+                self.assertIn(f'href="/#phone-form">{account}</a>', header)
+                self.assertIn('href="/#basket-title"', header)
+                self.assertIn('id="header-cart-count"', header)
+                self.assertNotIn('href="/office/"', response.content.decode())
+
+    def test_confirmed_buyers_have_a_direct_link_to_their_account(self):
+        self.client.force_login(get_user_model().objects.create_user("customer:+996700000014"))
+        response = self.client.get("/")
+        header = response.content.decode().split("</header>", 1)[0]
+        self.assertIn('href="/account/">Кабинет покупателя</a>', header)
+        self.assertIn('name="flow" value="language"', header)
+
+    def test_back_office_does_not_render_the_retail_header(self):
+        self.client.force_login(get_user_model().objects.create_superuser("header-admin"))
+        response = self.client.get("/office/content/navigation/")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'id="header-cart-count"')
