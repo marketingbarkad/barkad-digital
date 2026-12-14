@@ -9,16 +9,34 @@ from .reporting import BISHKEK, Period
 def summary(user, params):
     require(user)
     period = Period.read({field: params.get(field) for field in ("start", "end")})
-    promo = period.filter(PromoRedemption.objects.filter(order__site__isnull=True)
-                         .exclude(order__status="cancelled"))
-    ranked_promos = list(promo.values("promo__code", "promo__name").annotate(
-        uses=Count("pk"), buyers=Count("user", distinct=True), ordered_minor=Sum("order__total_minor"),
-        discount_minor=Sum("discount_minor"), fulfilled=Count("pk", filter=Q(order__status="fulfilled")),
+    ranked_promos = list(promo_events(period).values("promo__code", "promo__name").annotate(
+        **promo_metrics(),
     ).order_by("-uses", "promo__code")[:101])
     rows = ranked_promos[:100]
     for row in rows:
         row["code"] = row.pop("promo__code")
         row["name"] = row.pop("promo__name")
+    referrals, word = activity_totals(period)
+    return {
+        "period": {"start": period.start.isoformat(), "end": period.end.isoformat()},
+        "time_zone": str(BISHKEK), "currency": "KGS", "promos": rows, "more_promos": len(ranked_promos) > 100,
+        "referrals": referrals, "word": word,
+    }
+
+
+def promo_events(period):
+    return period.filter(PromoRedemption.objects.filter(order__site__isnull=True).exclude(order__status="cancelled"))
+
+
+def promo_metrics():
+    return {
+        "uses": Count("pk"), "buyers": Count("user", distinct=True),
+        "ordered_minor": Sum("order__total_minor", default=0), "discount_minor": Sum("discount_minor", default=0),
+        "fulfilled": Count("pk", filter=Q(order__status="fulfilled")),
+    }
+
+
+def activity_totals(period):
     ledger = period.filter(BonusLedgerEntry.objects.all())
     referrals = ledger.aggregate(
         rewarded=Count("pk", filter=Q(kind="reward")),
@@ -35,8 +53,12 @@ def summary(user, params):
     start, end = period.start, period.end
     handed = (WordPrize.objects.alias(handover_day=TruncDate("handed_at", tzinfo=BISHKEK))
               .filter(handover_day__range=(start, end)).count())
-    return {
-        "period": {"start": start.isoformat(), "end": end.isoformat()},
-        "time_zone": str(BISHKEK), "currency": "KGS", "promos": rows, "more_promos": len(ranked_promos) > 100,
-        "referrals": referrals, "word": awards | {"prizes": awarded, "handed": handed},
-    }
+    return referrals, awards | {"prizes": awarded, "handed": handed}
+
+
+def totals(period):
+    # Marketing programs apply to retail. The period passed here only filters dates.
+    promos = promo_events(period).aggregate(**promo_metrics())
+    referrals, word = activity_totals(period)
+    return {f"{prefix}_{key}": value for prefix, metrics in
+            (("promo", promos), ("referral", referrals), ("word", word)) for key, value in metrics.items()}

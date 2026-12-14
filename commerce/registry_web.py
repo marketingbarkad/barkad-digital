@@ -438,7 +438,7 @@ def sales_order(request, order_id):
 @require_http_methods(["GET", "POST"])
 def reports(request):
     specs, period, overview, preset = [], {}, None, None
-    delivery_totals = None
+    delivery_totals, marketing_rows = None, []
     order_status, error, status = "", "", 200
     can_schedule = staff_role(request.user) == "director"
     try:
@@ -469,6 +469,9 @@ def reports(request):
             specs.append(spec)
         if preset and params.get("dataset") == "delivery":
             delivery_totals = reporting.delivery_report(request.user, params)
+        elif preset and params.get("dataset") == "marketing":
+            totals = reporting.marketing_report(request.user, params)
+            marketing_rows = [(labels[0], totals[key]) for key, labels in reporting.MARKETING_METRICS.items()]
         else:
             overview = reporting.dashboard(request.user, params)
     except Problem as problem:
@@ -476,7 +479,7 @@ def reports(request):
     return render(request, "commerce/reports.html", {
         "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset, "can_schedule": can_schedule,
         "order_status": order_status, "order_states": reporting.STATUS_LABELS, "delivery_totals": delivery_totals,
-        "report_cadences": ReportPreset.Cadence.choices, "report_file_formats": ReportPreset.FileFormat.choices,
+        "marketing_rows": marketing_rows, "report_cadences": ReportPreset.Cadence.choices, "report_file_formats": ReportPreset.FileFormat.choices,
         "report_languages": ReportPreset.ReportLanguage.choices, "report_delivery_modes": ReportPreset.DeliveryMode.choices,
     }, status=status)
 

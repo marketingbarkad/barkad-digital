@@ -608,7 +608,16 @@ def save_report(user, data):
     if status:
         params["status"] = status
     dataset = text_field(data, "dataset", 16, required=False) or "orders"
-    if dataset == "assortment":
+    defaults = {"parameters": params}
+    if dataset == "marketing":
+        require_role(user, "director")
+        if period.channel == "b2b":
+            raise bad_input("channel")
+        if status:
+            raise bad_input("status")
+        params.update(dataset=dataset, channel="b2c")
+        defaults["report_cadence"] = ReportPreset.Cadence.MONTHLY
+    elif dataset == "assortment":
         params["dataset"] = dataset
     elif dataset == "delivery":
         require_role(user, "director")
@@ -617,7 +626,7 @@ def save_report(user, data):
         params["dataset"] = dataset
     elif dataset != "orders":
         raise bad_input("dataset")
-    row, created = rows.get_or_create(user=user, name=name, defaults={"parameters": params})
+    row, created = rows.get_or_create(user=user, name=name, defaults=defaults)
     if not created and row.parameters != params:
         raise Problem("preset_name_used", "Используйте другое название отчёта.", 409)
     return preset_view(row), 201 if created else 200
@@ -643,9 +652,23 @@ def delivery_report(user, params):
         return period_totals(period.start, period.end, period.channel, timezone.now())
 
 
+def marketing_report(user, params):
+    from .marketing_metrics import totals
+
+    require_role(user, "director")
+    period = Period.read({field: params.get(field) for field in ("start", "end")})
+    with report_source("marketing_activity"):
+        return totals(period)
+
+
 def export_preset(user, preset_id):
     row = report_preset(saved_reports(user), preset_id)
     params = row.parameters
+    if params.get("dataset") == "marketing":
+        totals = marketing_report(user, params)
+        return summary_download(*marketing_summary_file(
+            params["start"], params["end"], totals, row.report_language, ReportPreset.FileFormat.CSV,
+        ))
     if params.get("dataset") == "delivery":
         totals = delivery_report(user, params)
         return summary_download(*delivery_summary_file(
@@ -705,7 +728,49 @@ def delivery_summary_file(start, end, channel, totals, language, file_format):
     return build_summary_file(f"barkad-delivery-{period}", DELIVERY_HEADERS.get(language, columns), (values,), file_format)
 
 
+MARKETING_METRICS = {
+    "promo_uses": ("Применения промокодов", "Промокоддордун колдонулушу"),
+    "promo_buyers": ("Покупатели с промокодом", "Промокод колдонгон сатып алуучулар"),
+    "promo_fulfilled": ("Доставленные заказы с промокодом", "Промокод менен жеткирилген буйрутмалар"),
+    "promo_ordered_minor": ("К оплате по заказам с промокодом, тыйын", "Промокод колдонулган буйрутмалардын суммасы, тыйын"),
+    "promo_discount_minor": ("Скидки по промокодам, тыйын", "Промокод боюнча арзандатуулар, тыйын"),
+    "referral_registered": ("Регистрации по приглашениям", "Чакыруу аркылуу катталуулар"),
+    "referral_rewarded": ("Начисления бонусов за покупки", "Сатып алуулар үчүн кошулган бонустар"),
+    "referral_reward_minor": ("Начислено бонусов, тыйын", "Кошулган бонустар, тыйын"),
+    "referral_spent_minor": ("Списано бонусов, тыйын", "Сарпталган бонустар, тыйын"),
+    "referral_restore_minor": ("Возвращено бонусов, тыйын", "Кайтарылган бонустар, тыйын"),
+    "word_buyers": ("Покупатели с буквами", "Тамга чогулткан сатып алуучулар"),
+    "word_letters": ("Выдано букв", "Берилген тамгалар"),
+    "word_prizes": ("Присуждено призов", "Ыйгарылган байгелер"),
+    "word_handed": ("Вручено призов", "Тапшырылган байгелер"),
+}
+
+
+MARKETING_EXPORT_HEADERS = {
+    "ru": ("Начало периода", "Конец периода", "Канал", "Валюта", "Часовой пояс"),
+    "ky": ("Мезгилдин башталышы", "Мезгилдин аягы", "Канал", "Валюта", "Убакыт алкагы"),
+}
+
+
+def marketing_summary_file(start, end, totals, language, file_format):
+    if language in MARKETING_EXPORT_HEADERS:
+        period_start, period_end, channel, currency, tz = MARKETING_EXPORT_HEADERS[language]
+        label_index = 1 if language == "ky" else 0
+        metrics = (labels[label_index] for labels in MARKETING_METRICS.values())
+        columns = (period_start, period_end, channel, *metrics, currency, tz)
+    else:
+        columns = ("period_start", "date", "channel", *MARKETING_METRICS, "currency", "timezone")
+    values = (start, end, "b2c", *(totals[key] for key in MARKETING_METRICS), "KGS", str(BISHKEK))
+    period = end if start == end else f"{start}-{end}"
+    return build_summary_file(f"barkad-marketing-{period}", columns, (values,), file_format)
+
+
 def daily_report_file(row, file_format):
+    if "marketing_totals" in row.daily_result:
+        snapshot = row.daily_result
+        end = snapshot["date"]
+        return marketing_summary_file(snapshot.get("period_start", end), end, snapshot["marketing_totals"],
+                                      row.report_language, file_format)
     if "delivery_totals" in row.daily_result:
         snapshot = row.daily_result
         end = snapshot["date"]
@@ -823,6 +888,8 @@ def generate_daily_report(preset_id, today):
         _, rows = assortment(user, assortment_preset_filters(params))
         dataset = assortment_export_rows(rows)
         row.daily_result = {"date": end, "assortment_rows": dataset, "assortment_count": len(dataset)}
+    elif params.get("dataset") == "marketing":
+        row.daily_result = {"date": end, "marketing_totals": marketing_report(user, params)}
     elif params.get("dataset") == "delivery":
         row.daily_result = {"date": end, "delivery_totals": delivery_report(user, params)}
     else:

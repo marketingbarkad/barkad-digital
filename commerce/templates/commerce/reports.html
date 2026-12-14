@@ -7,7 +7,15 @@
   {% if preset %}<p><a href="{% url 'report_office' %}">К отчётам по заказам</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
-  {% if delivery_totals %}
+  {% if marketing_rows %}
+  <section class="work-item" aria-labelledby="marketing-report-heading">
+    <h2 id="marketing-report-heading">Результаты маркетинга</h2>
+    <p>{{ period.start }} — {{ period.end }} · Розница</p>
+    <dl>
+      {% for label, amount in marketing_rows %}<dt>{{ label }}</dt><dd>{{ amount }}</dd>{% endfor %}
+    </dl>
+  </section>
+  {% elif delivery_totals %}
   <section class="work-item" aria-labelledby="delivery-report-heading">
     <h2 id="delivery-report-heading">Эффективность доставки</h2>
     <p>{{ period.start }} — {{ period.end }} · {% if period.channel == "b2b" %}Опт{% elif period.channel == "b2c" %}Розница{% else %}Все каналы{% endif %}</p>
@@ -43,11 +51,15 @@
     <label>Отчёт <select name="dataset">
       <option value="orders">Цифровые заказы</option>
       <option value="assortment">Сводка по товарам</option>
-      {% if can_schedule %}<option value="delivery">Эффективность доставки</option>{% endif %}
+      {% if can_schedule %}
+      <option value="delivery">Эффективность доставки</option>
+      <option value="marketing">Результаты маркетинга</option>
+      {% endif %}
     </select></label>
     <div class="filters">
       {% include "commerce/report_filters.html" %}
     </div>
+    {% if can_schedule %}<p>Для доставки и маркетинга выберите статус «Все». Для маркетинга выберите канал «Все» или «Розница».</p>{% endif %}
     <button>Сохранить</button>
   </form>
   {% endif %}
@@ -57,7 +69,7 @@
     <h3>{{ row.name }}</h3>
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
-    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% else %}Скачать CSV заказов{% endif %}</a>
+    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% elif row.parameters.dataset == "marketing" %}Скачать CSV маркетинга{% else %}Скачать CSV заказов{% endif %}</a>
     {% if can_schedule %}
       {% if row.daily_result %}
       <p>
@@ -67,6 +79,8 @@
         за {% if row.daily_result.period_start %}{{ row.daily_result.period_start }} — {% endif %}{{ row.daily_result.date }}
         {% if row.parameters.dataset == "assortment" %}
           · Строк отчёта по товарам {{ row.daily_result.assortment_count }}
+        {% elif row.parameters.dataset == "marketing" %}
+          · Применений промокодов {{ row.daily_result.marketing_totals.promo_uses }} · Регистраций по приглашениям {{ row.daily_result.marketing_totals.referral_registered }}
         {% elif row.parameters.dataset == "delivery" %}
           · Маршрутов {{ row.daily_result.delivery_totals.route_count }} · Неудачных попыток {{ row.daily_result.delivery_totals.failed }}
         {% else %}

@@ -100,6 +100,7 @@ class MarketingMetricsTests(TestCase):
                 ReferralInvitation.objects.filter(pk=invitation.pk).update(created_at=start)
                 BonusLedgerEntry.objects.filter(pk=credit.pk).update(created_at=start)
         with patch("django.utils.timezone.now", return_value=boundary):
+            self.client.force_login(director)
             for _ in range(2):
                 call_command("generate_daily_order_reports", stdout=StringIO())
                 call_command("deliver_daily_order_reports", stdout=StringIO())
