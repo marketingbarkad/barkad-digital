@@ -14,6 +14,9 @@
   {% include "commerce/office_rail.html" %}
   <div class="office-body">
 {% else %}
+{% if retail_ui or request.resolver_match.url_name == 'company_page' %}
+{% include "commerce/retail_header.html" %}
+{% else %}
 <header class="masthead">
   <div class="bound header-inner">
     <a class="wordmark" href="{% url 'storefront' %}"><img src="{% static 'commerce/brand-logo.webp' %}" alt="BARKAD" width="500" height="375"></a>
@@ -22,39 +25,23 @@
       <nav aria-label="{% retail 'Основная навигация' %}">
       <a href="{% url 'storefront' %}#catalog">{% retail 'Каталог' %}</a>
       <a href="{% url 'partner_apply' %}">{% retail 'Для бизнеса' %}</a>
-      {% if retail_ui %}<a href="{% url 'recipe_index' %}?language={{ language }}">{% retail 'Рецепты' %}</a>{% endif %}
       {% if not website_menu.custom_main %}
         {% for item in navigation %}
         <a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>
         {% endfor %}
       {% endif %}
-      {% if request.resolver_match.url_name == 'storefront' %}
-      <a href="#basket-title">{% retail 'Корзина' %}</a>
-      {% elif retail_ui %}
-      <a href="{% url 'storefront' %}#basket-title">{% retail 'Корзина' %}</a>
-      {% else %}
       <a href="{% url 'office' %}">Back Office</a>
-      {% endif %}
       </nav>
-      {% retail 'Разделы сайта' as main_label %}
-      {% retail 'Мобильное меню сайта' as mobile_label %}
-      {% retail 'Дополнительное меню' as secondary_label %}
-      {% if website_menu.mobile %}
-      {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label style="managed-nav-desktop" %}
-      {% include "commerce/navigation_links.html" with items=website_menu.mobile label=mobile_label style="managed-nav-mobile" %}
-      {% else %}
-      {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label %}
-      {% endif %}
-      {% include "commerce/navigation_links.html" with items=website_menu.secondary label=secondary_label %}
+      {% include "commerce/managed_site_menu.html" %}
     </div>
   </div>
 </header>
+{% endif %}
 {% endif %}
 {% block content %}{% endblock %}
 <footer class="bound footer">{{ site_options.display_name|default:"Barkad Digital" }} · Бишкек
   {% if site_options.support_email %} · <a href="mailto:{{ site_options.support_email }}">{{ site_options.support_email }}</a>{% endif %}
   {% if site_options.support_phone %} · <a href="tel:{{ site_options.support_phone }}">{{ site_options.support_phone }}</a>{% endif %}
-  {% if request.resolver_match.url_name == 'storefront' %} · <a href="{% url 'office' %}">Back Office</a>{% endif %}
   {% retail 'Ссылки в подвале' as footer_label %}
   {% include "commerce/navigation_links.html" with items=website_menu.footer label=footer_label %}
 </footer>

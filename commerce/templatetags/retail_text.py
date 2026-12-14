@@ -3,6 +3,7 @@ from django.utils.html import json_script
 from django.utils.safestring import mark_safe
 
 from commerce import retail_ui
+from commerce.access import buyer_browser
 
 
 register = template.Library()
@@ -11,6 +12,11 @@ register = template.Library()
 @register.simple_tag(takes_context=True)
 def retail(context, text):
     return retail_ui.translate(context.get("language"), text)
+
+
+@register.simple_tag(takes_context=True)
+def retail_buyer(context):
+    return buyer_browser(context["request"].user)
 
 
 register.filter("som", retail_ui.som)

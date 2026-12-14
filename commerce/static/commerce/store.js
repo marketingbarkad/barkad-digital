@@ -36,6 +36,7 @@ const basketSummary = document.querySelector('#basket-summary');
 const basketTitle = document.querySelector('#basket-title');
 const shortcut = document.querySelector('#cart-shortcut');
 const cartCount = document.querySelector('#cart-count');
+const headerCartCount = document.querySelector('#header-cart-count');
 let challenge;
 const buyerPhone = storefront?.dataset.buyerPhone || '';
 const cartKey = cartAccount ? accountCart(cartAccount, site) : guestCart;
@@ -256,6 +257,10 @@ function renderBasket() {
 }
 
 function updateShortcut(quantity) {
+  if (headerCartCount) {
+    headerCartCount.textContent = quantity ? String(quantity) : '';
+    headerCartCount.hidden = !quantity;
+  }
   if (!shortcut) return;
   cartCount.textContent = quantity ? String(quantity) : '';
   shortcut.hidden = !quantity || basketNearby;

@@ -395,3 +395,46 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
   border-radius: .75rem;
 }
 .repeat-preview::backdrop { background: rgb(36 19 24 / 50%); }
+
+/* Retail navigation */
+.retail-header { background: var(--surface); }
+.retail-header-inner {
+  display: grid;
+  grid-template-columns: auto minmax(12rem, 1fr) auto;
+  align-items: center;
+  gap: .75rem 1.5rem;
+  padding-block: .85rem 0;
+}
+.retail-header-search, .retail-header-actions { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.retail-header-search input[type="search"] { min-width: 0; flex: 1; margin: 0; background: var(--canvas); }
+.retail-header-actions { justify-content: flex-end; flex-wrap: wrap; }
+.retail-header-actions .store-languages { margin: 0; gap: .25rem; }
+.retail-header-actions .store-languages :is(a, button) { padding-inline: .35rem; min-height: 2.75rem; }
+.retail-header-actions > :is(a, button), .retail-header-search button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 2.75rem;
+  padding: .45rem .75rem;
+  border-radius: .65rem;
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.retail-account-link { background: var(--cream); }
+.retail-cart-link { background: var(--red); color: white; }
+.retail-cart-link:hover { color: white; text-decoration: underline; }
+#header-cart-count { padding-inline: .42rem; border-radius: 1rem; background: white; color: var(--red); }
+.retail-header-navigation { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-block: .25rem; }
+.retail-header-navigation nav { gap: .15rem 1.35rem; }
+.retail-header-navigation nav a { min-height: 2.75rem; }
+@media (max-width: 960px) {
+  .retail-header-inner { grid-template-columns: auto minmax(0, 1fr); padding-bottom: .65rem; }
+  .retail-header-search { grid-area: 2 / 1 / 3 / -1; }
+}
+@media (max-width: 640px) {
+  .retail-header-inner { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .retail-header-search { grid-area: auto; }
+  .retail-header-actions { justify-content: flex-start; }
+}

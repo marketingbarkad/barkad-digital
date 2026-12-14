@@ -1,0 +1,17 @@
+{% load retail_text %}
+{% if buyer_phone and not category_landing %}
+<form class="store-languages" method="post" action="{% url 'buyer_account' %}" aria-label="{% retail 'Язык сайта' %}">
+  {% csrf_token %}
+  <input type="hidden" name="flow" value="language">
+  <input type="hidden" name="next" value="{{ store_language_return }}">
+  {% for code, label, url in store_languages %}
+  <button name="language" value="{{ code }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{{ label }}</button>
+  {% endfor %}
+</form>
+{% else %}
+<nav class="store-languages" aria-label="{% retail 'Язык сайта' %}">
+  {% for code, label, url in store_languages %}
+  <a href="{{ url }}" lang="{{ code }}"{% if code == language %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}

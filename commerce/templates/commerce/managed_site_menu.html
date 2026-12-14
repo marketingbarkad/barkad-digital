@@ -1,0 +1,11 @@
+{% load retail_text %}
+      {% retail 'Разделы сайта' as main_label %}
+      {% retail 'Мобильное меню сайта' as mobile_label %}
+      {% retail 'Дополнительное меню' as secondary_label %}
+      {% if website_menu.mobile %}
+      {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label style="managed-nav-desktop" %}
+      {% include "commerce/navigation_links.html" with items=website_menu.mobile label=mobile_label style="managed-nav-mobile" %}
+      {% else %}
+      {% include "commerce/navigation_links.html" with items=website_menu.main label=main_label %}
+      {% endif %}
+      {% include "commerce/navigation_links.html" with items=website_menu.secondary label=secondary_label %}

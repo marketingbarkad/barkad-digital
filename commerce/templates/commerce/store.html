@@ -44,10 +44,9 @@
     </section>
     <aside class="checkout store-checkout" aria-labelledby="basket-title">
       <h2 id="basket-title" tabindex="-1">{% retail 'Корзина' %}</h2>
-      <p id="buyer-account" {% if not buyer_phone %}hidden{% endif %}><a href="{% url 'buyer_account' %}">{% retail 'Кабинет покупателя' %}</a></p>
       <p id="basket-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
       <ul id="basket"></ul>
-      <form id="phone-form" novalidate {% if buyer_phone %}hidden{% endif %}>
+      <form id="phone-form" tabindex="-1" novalidate {% if buyer_phone %}hidden{% endif %}>
         <label for="phone">{% retail 'Телефон' %}</label>
         <input id="phone" type="tel" autocomplete="tel" placeholder="+996…" required>
         <p id="phone-error" class="field-error" hidden></p>

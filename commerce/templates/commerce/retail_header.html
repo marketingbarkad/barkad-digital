@@ -1,0 +1,31 @@
+{% load retail_text static %}
+{% url 'storefront' as home_url %}
+{% retail_buyer as signed_in %}
+<header class="masthead retail-header">
+  <div class="bound retail-header-inner">
+    <a class="wordmark" href="{{ home_url }}"><img src="{% static 'commerce/brand-logo.webp' %}" alt="BARKAD" width="500" height="375"></a>
+    <form class="retail-header-search" role="search" method="get" action="{{ home_url }}#catalog" aria-label="{% retail 'Поиск товаров' %}">
+      <label class="visually-hidden" for="header-search">{% retail 'Поиск товаров' %}</label>
+      <input id="header-search" type="search" name="q" maxlength="100" value="{{ q|default:'' }}" placeholder="{% retail 'Название или артикул' %}">
+      <input type="hidden" name="language" value="{{ language|default:'ru' }}">
+      <button>{% retail 'Найти' %}</button>
+    </form>
+    <div class="retail-header-actions">
+      {% if store_languages %}{% include "commerce/store_languages.html" %}{% endif %}
+      <a class="retail-account-link" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#phone-form{% endif %}">{% retail 'Кабинет покупателя' %}</a>
+      <a class="retail-cart-link" href="{{ home_url }}#basket-title">{% retail 'Корзина' %}<span id="header-cart-count" hidden></span></a>
+      <button type="button" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu" hidden>{% retail 'Меню' %}</button>
+    </div>
+    <div id="site-menu" class="site-menu retail-header-navigation">
+      <nav aria-label="{% retail 'Основная навигация' %}">
+        <a href="{{ home_url }}#catalog">{% retail 'Каталог' %}</a>
+        <a href="{% url 'partner_apply' %}">{% retail 'Для бизнеса' %}</a>
+        <a href="{% url 'recipe_index' %}?language={{ language|default:'ru' }}">{% retail 'Рецепты' %}</a>
+        {% if not website_menu.custom_main %}
+          {% for item in navigation %}<a href="{% url 'company_page' item.page.language item.page.slug %}">{{ item.title }}</a>{% endfor %}
+        {% endif %}
+      </nav>
+      {% include "commerce/managed_site_menu.html" %}
+    </div>
+  </div>
+</header>
