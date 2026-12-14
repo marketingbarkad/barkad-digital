@@ -1468,6 +1468,10 @@ class ReportPreset(Identified):
         CSV = "csv", "CSV"
         XLSX = "xlsx", "Excel (XLSX)"
 
+    class DeliveryMode(models.TextChoices):
+        ATTACHMENT = "attachment", "Файл во вложении"
+        LINK = "link", "Ссылка с входом в Back Office"
+
     class ReportLanguage(models.TextChoices):
         TECHNICAL = "", "Технические заголовки"
         RUSSIAN = "ru", "Русский"
@@ -1480,6 +1484,7 @@ class ReportPreset(Identified):
     daily_from = models.DateField(null=True, blank=True)
     daily_result = models.JSONField(default=dict, blank=True)
     daily_email_to = models.EmailField(blank=True)
+    daily_email_mode = models.CharField(max_length=10, choices=DeliveryMode.choices, default=DeliveryMode.ATTACHMENT)
     daily_email_format = models.CharField(max_length=4, choices=FileFormat.choices, default=FileFormat.CSV)
     report_language = models.CharField(max_length=2, choices=ReportLanguage.choices, blank=True,
                                        default=ReportLanguage.TECHNICAL)

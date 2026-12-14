@@ -617,10 +617,10 @@ def export_preset(user, preset_id):
     return export_orders(user, report_preset(saved_reports(user), preset_id).parameters)
 
 
-def export_daily_report(user, preset_id, file_format):
+def export_daily_report(user, preset_id, file_format, expected_date=None):
     require_role(user, "director")
     row = report_preset(saved_reports(user), preset_id)
-    if not row.daily_result:
+    if not row.daily_result or (expected_date is not None and row.daily_result.get("date") != expected_date):
         raise missing()
     filename, content, mime = daily_report_file(row, file_format)
     content_type = f"{mime}; charset=utf-8" if isinstance(content, str) else mime

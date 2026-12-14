@@ -399,7 +399,9 @@ class OfficeRegistryTests(TestCase):
     @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, BARKAD_REPORT_PUBLIC_ORIGIN="https://office.example.com",
                        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_protected_summary_link_checks_owner_role_and_snapshot_date(self):
-        director = get_user_model().objects.create_user("link-director", email="director@example.com")
+        director = get_user_model().objects.create_user(
+            "link-director", email="director@example.com", password="test-office-link-password",
+        )
         profile = StaffProfile.objects.create(user=director, role="director")
         preset = ReportPreset.objects.create(
             user=director, name="Сводка по ссылке", parameters={"channel": "b2b"}, daily_from=date(2026, 11, 19),
@@ -425,7 +427,12 @@ class OfficeRegistryTests(TestCase):
         self.assertNotIn("432100", message.body)
 
         self.client.logout()
-        self.assertEqual(self.client.get(download).status_code, 302)
+        login = self.client.get(download)
+        self.assertEqual(login.status_code, 302)
+        self.assertContains(self.client.get(login.url), 'name="next"')
+        self.assertRedirects(self.client.post(login.url, {
+            "username": director.username, "password": "test-office-link-password", "next": download,
+        }), download)
         other = get_user_model().objects.create_user("other-link-director")
         StaffProfile.objects.create(user=other, role="director")
         self.client.force_login(other)

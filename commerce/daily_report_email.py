@@ -1,11 +1,13 @@
 from collections import Counter
 from datetime import date, datetime, timedelta
+from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage
-from django.core.validators import validate_email
+from django.core.validators import URLValidator, validate_email
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from . import reporting
@@ -15,8 +17,20 @@ from .fulfillment import require_role
 from .models import ReportPreset
 
 
+def report_public_origin():
+    origin = settings.BARKAD_REPORT_PUBLIC_ORIGIN
+    try:
+        URLValidator(schemes=["https"])(origin)
+        parts = urlsplit(origin)
+    except (ValidationError, ValueError):
+        return ""
+    if parts.username is not None or parts.path not in {"", "/"} or "?" in origin or "#" in origin:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 @transaction.atomic
-def set_recipient(user, preset_id, enabled, send_time=None, file_format=None, language=None):
+def set_recipient(user, preset_id, enabled, send_time=None, file_format=None, language=None, delivery_mode=None):
     require_role(user, "director")
     row = reporting.report_preset(reporting.saved_reports(user).select_for_update(), preset_id)
     if enabled not in {"0", "1"}:
@@ -40,8 +54,15 @@ def set_recipient(user, preset_id, enabled, send_time=None, file_format=None, la
             if language not in ReportPreset.ReportLanguage.values:
                 raise bad_input("language")
             row.report_language = language
+        if delivery_mode is not None:
+            if delivery_mode not in ReportPreset.DeliveryMode.values:
+                raise bad_input("delivery_mode")
+            row.daily_email_mode = delivery_mode
+        if row.daily_email_mode == ReportPreset.DeliveryMode.LINK and not report_public_origin():
+            raise Problem("missing_report_origin", "Для отправки ссылки настройте адрес HTTPS для Back Office.")
     row.daily_email_to = address
-    row.save(update_fields=("daily_email_to", "daily_email_send_time", "daily_email_format", "report_language"))
+    row.save(update_fields=("daily_email_to", "daily_email_send_time", "daily_email_format", "report_language",
+                            "daily_email_mode"))
 
 
 @transaction.atomic
@@ -61,7 +82,13 @@ def claim_message(preset_id, now):
     user = row.user
     if not user.is_active or staff_role(user) != "director" or user.email != row.daily_email_to:
         return None
-    filename, content, mime = reporting.daily_report_file(row, row.daily_email_format)
+    send_link = row.daily_email_mode == ReportPreset.DeliveryMode.LINK
+    if send_link:
+        origin = report_public_origin()
+        if not origin:
+            return None
+        path = reverse(f"report_daily_{row.daily_email_format}", args=[row.pk])
+        download_url = f"{origin}{path}?{urlencode({'date': end})}"
     period_label = end if start == end else f"{start} — {end}"
     if row.report_language == ReportPreset.ReportLanguage.KYRGYZ:
         subject = f"Barkad Digital — буйрутмалар боюнча отчёт ({period_label})"
@@ -69,8 +96,14 @@ def claim_message(preset_id, now):
     else:
         subject = f"Barkad Digital — сводка заказов за {period_label}"
         body = "Сводка заказов во вложении."
+    if send_link:
+        instruction = ("Отчётту жүктөө үчүн Back Office кызматына кириңиз."
+                       if row.report_language == ReportPreset.ReportLanguage.KYRGYZ
+                       else "Войдите в Back Office, чтобы скачать сводку.")
+        body = f"{instruction}\n{download_url}"
     message = EmailMessage(subject=subject, body=body, to=[row.daily_email_to])
-    message.attach(filename, content, mime)
+    if not send_link:
+        message.attach(*reporting.daily_report_file(row, row.daily_email_format))
     row.daily_email_delivery = {"date": end, "status": "attempted"}
     row.save(update_fields=("daily_email_delivery",))
     return message, end

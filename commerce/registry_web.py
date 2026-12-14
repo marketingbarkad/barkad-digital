@@ -461,7 +461,7 @@ def reports(request):
                 spec.update(daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
                             daily_email_delivery=row.daily_email_delivery, report_cadence=row.report_cadence,
                             daily_email_send_time=row.daily_email_send_time, daily_email_format=row.daily_email_format,
-                            report_language=row.report_language)
+                            report_language=row.report_language, daily_email_mode=row.daily_email_mode)
             specs.append(spec)
         overview = reporting.dashboard(request.user, params)
     except Problem as problem:
@@ -470,7 +470,7 @@ def reports(request):
         "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset, "can_schedule": can_schedule,
         "order_status": order_status, "order_states": reporting.STATUS_LABELS,
         "report_cadences": ReportPreset.Cadence.choices, "report_file_formats": ReportPreset.FileFormat.choices,
-        "report_languages": ReportPreset.ReportLanguage.choices,
+        "report_languages": ReportPreset.ReportLanguage.choices, "report_delivery_modes": ReportPreset.DeliveryMode.choices,
     }, status=status)
 
 
@@ -492,7 +492,7 @@ def report_daily_email(request, preset_id):
     try:
         daily_report_email.set_recipient(request.user, preset_id, request.POST.get("enabled"),
                                          request.POST.get("send_time"), request.POST.get("file_format"),
-                                         request.POST.get("language"))
+                                         request.POST.get("language"), request.POST.get("delivery_mode"))
     except Problem as problem:
         return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
     return redirect("report_office")
@@ -503,7 +503,7 @@ def report_daily_email(request, preset_id):
 @require_http_methods(["GET"])
 def report_daily_download(request, preset_id, file_format):
     try:
-        return reporting.export_daily_report(request.user, preset_id, file_format)
+        return reporting.export_daily_report(request.user, preset_id, file_format, request.GET.get("date"))
     except Problem as problem:
         return HttpResponse(str(problem), status=problem.status, content_type="text/plain; charset=utf-8")
 

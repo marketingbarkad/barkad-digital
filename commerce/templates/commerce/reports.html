@@ -73,7 +73,14 @@
           <label>Время отправки по Бишкеку
             <input type="time" name="send_time" value="{{ row.daily_email_send_time|time:'H:i' }}" required>
           </label>
-          <label>Формат вложения
+          <label>Способ отправки
+            <select name="delivery_mode">
+              {% for value, label in report_delivery_modes %}
+                <option value="{{ value }}"{% if row.daily_email_mode == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Формат файла
             <select name="file_format">
               {% for value, label in report_file_formats %}
                 <option value="{{ value }}"{% if row.daily_email_format == value %} selected{% endif %}>{{ label }}</option>
