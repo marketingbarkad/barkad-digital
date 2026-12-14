@@ -12,7 +12,7 @@ async function run() {
     const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
     await page.goto(base);
     await page.getByRole('button', { name: 'В корзину' }).first().click();
-    await page.getByLabel('Телефон').fill(phone);
+    await page.getByLabel('Телефон', { exact: true }).fill(phone);
     await page.getByRole('button', { name: 'Запросить код' }).click();
     const status = page.locator('#status');
     await status.filter({ hasText: /Тестовый код:/ }).waitFor();

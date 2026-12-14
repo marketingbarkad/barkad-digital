@@ -615,3 +615,24 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 @media (max-width: 760px) {
   .buyer-order-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Buyer phone sign-in within checkout */
+.buyer-sign-in {
+  padding: clamp(.75rem, 2vw, 1rem);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  scroll-margin-block-start: 1rem;
+}
+.buyer-sign-in:target { border-color: var(--red); }
+.buyer-sign-in h4 { margin: 0 0 .6rem; font-size: 1.125rem; color: var(--red-strong); }
+.store-checkout-form .buyer-sign-in form { margin: 0; }
+.buyer-sign-in :is(#sign-in-sms-hint, #sign-in-code-phone) { margin: 0 0 .25rem; color: var(--muted); }
+.buyer-sign-in button { min-height: 2.75rem; }
+.buyer-sign-in #change-sign-in-phone {
+  justify-self: start;
+  background: var(--surface);
+  color: var(--red-strong);
+  border: 1px solid var(--line);
+}
+.buyer-sign-in #change-sign-in-phone:hover { background: var(--cream); }

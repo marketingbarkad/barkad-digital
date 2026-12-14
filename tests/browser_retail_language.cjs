@@ -3,7 +3,7 @@ const { randomInt } = require('node:crypto');
 const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
 
 async function signIn(page, phone, labels) {
-  await page.getByLabel(labels.phone).fill(phone);
+  await page.getByLabel(labels.phone, { exact: true }).fill(phone);
   await page.getByRole('button', { name: labels.request }).click();
   const status = page.locator('#status');
   await status.filter({ hasText: labels.demo }).waitFor();

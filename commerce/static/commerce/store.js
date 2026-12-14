@@ -7,6 +7,8 @@ const phoneForm = document.querySelector('#phone-form');
 const phone = document.querySelector('#phone');
 const codeForm = document.querySelector('#code-form');
 const code = document.querySelector('#code');
+const codePhone = document.querySelector('#sign-in-code-phone strong');
+const changePhone = document.querySelector('#change-sign-in-phone');
 const orderForm = document.querySelector('#order-form');
 const status = document.querySelector('#status');
 const orderSummary = document.querySelector('#order-summary');
@@ -478,8 +480,11 @@ phoneForm?.addEventListener('submit', (event) => {
       showError(t('Проверьте номер телефона в формате +996XXXXXXXXX.'), phone);
       return;
     }
-    const result = await request('/auth/challenges', { data: { phone: phone.value } });
+    const submittedPhone = phone.value.trim();
+    const result = await request('/auth/challenges', { data: { phone: submittedPhone } });
     challenge = result.id;
+    codePhone.textContent = submittedPhone;
+    phoneForm.hidden = true;
     codeForm.hidden = false;
     status.textContent = result.demo_code ? t('Тестовый код:') + ' ' + result.demo_code : t('Код отправлен.');
     code.focus();
@@ -493,8 +498,24 @@ codeForm?.addEventListener('submit', (event) => {
       return;
     }
     await request('/auth/web-verify', { data: { id: challenge, code: code.value } });
+    if (['#buyer-sign-in', '#phone-form'].includes(location.hash)) {
+      history.replaceState(history.state, '', '#basket-title');
+    }
     location.reload();
   }, codeForm);
+});
+
+changePhone?.addEventListener('click', () => {
+  if (busy) return;
+  challenge = undefined;
+  phone.value = codePhone.textContent;
+  codePhone.textContent = '';
+  code.value = '';
+  clearFieldError(code);
+  status.textContent = '';
+  codeForm.hidden = true;
+  phoneForm.hidden = false;
+  phone.focus();
 });
 
 async function calculateQuote() {

@@ -12,7 +12,7 @@
     </form>
     <div class="retail-header-actions">
       {% if store_languages %}{% include "commerce/store_languages.html" %}{% endif %}
-      <a class="retail-account-link" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#phone-form{% endif %}">{% retail 'Кабинет покупателя' %}</a>
+      <a class="retail-account-link" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#buyer-sign-in{% endif %}">{% retail 'Кабинет покупателя' %}</a>
       <a class="retail-cart-link" href="{{ home_url }}#basket-title">{% retail 'Корзина' %}<span id="header-cart-count" hidden></span></a>
       <button type="button" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu" hidden>{% retail 'Меню' %}</button>
     </div>

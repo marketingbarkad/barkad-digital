@@ -48,18 +48,24 @@
       <ul id="basket"></ul>
       <section class="store-checkout-form" aria-labelledby="checkout-title">
         <h3 id="checkout-title">{% retail 'Оформление заказа' %}</h3>
-        <form id="phone-form" tabindex="-1" novalidate {% if buyer_phone %}hidden{% endif %}>
-          <label for="phone">{% retail 'Телефон' %}</label>
-          <input id="phone" type="tel" autocomplete="tel" placeholder="+996…" required>
-          <p id="phone-error" class="field-error" hidden></p>
-          <button>{% retail 'Запросить код' %}</button>
-        </form>
-        <form id="code-form" novalidate hidden>
-          <label for="code">{% retail 'Код подтверждения' %}</label>
-          <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required>
-          <p id="code-error" class="field-error" hidden></p>
-          <button>{% retail 'Войти' %}</button>
-        </form>
+        <section id="buyer-sign-in" class="buyer-sign-in" aria-labelledby="buyer-sign-in-title" tabindex="-1"{% if buyer_phone %} hidden{% endif %}>
+          <h4 id="buyer-sign-in-title">{% retail 'Вход по телефону' %}</h4>
+          <form id="phone-form" tabindex="-1" novalidate>
+            <p id="sign-in-sms-hint">{% retail 'Отправим SMS с кодом для входа.' %}</p>
+            <label for="phone">{% retail 'Телефон' %}</label>
+            <input id="phone" type="tel" autocomplete="tel" placeholder="+996…" aria-describedby="sign-in-sms-hint" required>
+            <p id="phone-error" class="field-error" hidden></p>
+            <button>{% retail 'Запросить код' %}</button>
+          </form>
+          <form id="code-form" novalidate hidden>
+            <p id="sign-in-code-phone">{% retail 'Код для номера' %} <strong></strong></p>
+            <label for="code">{% retail 'Код подтверждения' %}</label>
+            <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" aria-describedby="sign-in-code-phone" required>
+            <p id="code-error" class="field-error" hidden></p>
+            <button>{% retail 'Войти' %}</button>
+            <button id="change-sign-in-phone" type="button">{% retail 'Изменить номер' %}</button>
+          </form>
+        </section>
         <form id="order-form" novalidate {% if not buyer_phone %}hidden{% endif %}>
           <fieldset class="checkout-step">
             <legend>{% retail 'Доставка' %}</legend>
