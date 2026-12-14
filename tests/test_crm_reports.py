@@ -553,3 +553,61 @@ class OfficeRegistryTests(TestCase):
         message, = mail.outbox
         self.assertIn("доставки", message.subject)
         self.assertEqual(message.attachments[0][1], content)
+
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_monthly_company_kpi_matches_dashboard_and_excludes_other_channels(self):
+        director = get_user_model().objects.create_user("kpi-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        start = datetime(2026, 10, 31, 18, tzinfo=timezone.utc)
+        end = datetime(2026, 11, 30, 18, tzinfo=timezone.utc)
+        filters = {"start": "2026-11-01", "end": "2026-11-30", "channel": "b2b"}
+        payload = {"name": "Операционные KPI за ноябрь", "dataset": "company_kpi", **filters}
+        self.client.force_login(self.first)
+        self.assertEqual(self.client.post("/office/reports/", payload).status_code, 403)
+        with patch("django.utils.timezone.now", return_value=start):
+            self.client.force_login(director)
+            self.assertContains(self.client.get("/office/reports/"), 'value="company_kpi"')
+            self.assertEqual(self.client.post("/office/reports/", payload | {"status": "fulfilled"}).status_code, 400)
+            self.assertRedirects(self.client.post("/office/reports/", payload), "/office/reports/")
+            preset = ReportPreset.objects.get(user=director)
+            self.assertEqual(preset.report_cadence, "monthly")
+            url = f"/office/reports/{preset.pk}"
+            self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1"}), "/office/reports/")
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")
+        for key, state, amount, site, clock in (
+            ("delivered", "fulfilled", 1000, self.site, start),
+            ("cancelled", "cancelled", 2000, self.site, start),
+            ("pending", "accepted", 3000, self.site, start),
+            ("retail", "fulfilled", 4000, None, start),
+            ("next-month", "fulfilled", 5000, self.site, end),
+        ):
+            order = Order.objects.create(user=self.client_user, site=site, status=state, total_minor=amount,
+                                         idempotency_key=key, contact="+996555020000", address="Личный адрес")
+            Order.objects.filter(pk=order.pk).update(created_at=clock)
+        with patch("django.utils.timezone.now", return_value=end):
+            self.client.force_login(director)
+            dashboard = self.client.get(f"{API}/office/dashboard", filters).json()
+            expected = {"orders": 3, "ordered_total_minor": 6000, "fulfilled_orders": 1, "cancelled_orders": 1,
+                        "cancelled_share_percent": 33.33}
+            self.assertEqual(dashboard["operational_kpi"], expected)
+            empty = self.client.get(f"{API}/office/dashboard", filters | {"start": "2026-11-02"}).json()
+            self.assertIsNone(empty["operational_kpi"]["cancelled_share_percent"])
+            self.assertContains(self.client.get(f"/office/reports/?preset={preset.pk}"), "Операционные KPI компании")
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            preset.refresh_from_db()
+            self.assertEqual(preset.daily_result["company_kpi"], expected)
+            response = self.client.get(f"{url}/daily.csv")
+            self.assertNotContains(response, "Личный адрес")
+            self.assertNotContains(response, "+996555020000")
+            content = response.content.decode("utf-8")
+            self.assertEqual(list(DictReader(StringIO(content.lstrip("\ufeff")))), [
+                {"period_start": "2026-11-01", "date": "2026-11-30", "channel": "b2b", "currency": "KGS",
+                 "timezone": "Asia/Bishkek", **{key: str(value) for key, value in expected.items()}},
+            ])
+            manual = self.client.get(f"{API}/office/saved-reports/{preset.pk}/export")
+            self.assertEqual(manual.content, response.content)
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        message, = mail.outbox
+        self.assertIn("KPI", message.subject)
+        self.assertEqual(message.attachments[0][1], content)
