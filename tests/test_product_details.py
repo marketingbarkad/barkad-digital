@@ -79,6 +79,28 @@ class ProductDetailsTests(TestCase):
         self.assertEqual(storefront.get(self.api_card).status_code, 404)
         self.assertEqual(storefront.get(self.card).status_code, 404)
 
+    def test_catalog_card_keeps_price_stock_and_action_together(self):
+        page = self.client.get("/", {"q": self.product.sku})
+        self.assertContains(page, 'class="product-purchase"')
+        self.assertContains(page, 'data-minor="32900"')
+        self.assertContains(page, 'data-sku="DETAIL-1"')
+        self.product.available = 0
+        self.product.save(update_fields=["available"])
+        sold_out = self.client.get("/", {"q": self.product.sku})
+        self.assertContains(sold_out, 'data-sku="DETAIL-1" data-name="Манты" disabled')
+
+    def test_card_links_to_visible_information_sections_in_kyrgyz(self):
+        self.publish("source", package="450 г")
+        browser = Client()
+        browser.get("/", {"language": "ky"})
+        page = browser.get(self.card, {"from_catalog": "1", "in_stock": "1", "sort": "price_asc"})
+        self.assertContains(page, 'href="#product-characteristics"')
+        self.assertContains(page, 'href="#product-reviews"')
+        self.assertContains(page, 'id="product-overview"')
+        self.assertContains(page, 'id="product-cart-form"')
+        self.assertIn("in_stock=1", page.context["catalog_url"])
+        self.assertIn("sort=price_asc", page.context["catalog_url"])
+
     def test_web_card_and_mobile_update_the_same_cart_and_respect_current_stock(self):
         browser = Client()
         browser.force_login(self.buyer)
