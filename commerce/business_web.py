@@ -30,8 +30,10 @@ def apply(request):
         try:
             receipt, _ = partners.submit(request.POST, key, request.META.get("REMOTE_ADDR", ""))
         except Problem as problem:
+            error_field = next(iter(problem.details.get("field_errors", {})), "")
             return render(request, "commerce/partner_apply.html", {
                 "fields": request.POST, "key": key, "kinds": partners.BusinessType.choices, "error": str(problem),
+                "error_field": error_field if error_field not in {"key", "idempotency_key"} else "",
             }, status=problem.status)
         return render(request, "commerce/partner_apply.html", {"receipt": receipt, "kinds": partners.BusinessType.choices})
     return render(request, "commerce/partner_apply.html", {"key": key, "kinds": partners.BusinessType.choices})

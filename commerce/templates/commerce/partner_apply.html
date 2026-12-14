@@ -2,31 +2,83 @@
 {% block title %}Стать партнёром · Barkad Digital{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office" id="main-content" tabindex="-1">
-  <h1>Для бизнеса</h1>
-  <p><a href="{% url 'partner_login' %}">Войти в кабинет партнёра</a></p>
-  <p><a href="{% url 'office_login' %}">Вход для сотрудников BARKAD</a></p>
+<main class="bound office partner-application" id="main-content" tabindex="-1">
+  <header class="partner-application-header">
+    <h1>Для бизнеса</h1>
+    <nav aria-label="Вход в кабинеты">
+      <a href="{% url 'partner_login' %}">Войти в кабинет партнёра</a>
+      <a href="{% url 'office_login' %}">Вход для сотрудников BARKAD</a>
+    </nav>
+  </header>
   {% if receipt %}
-    <section class="work-item" role="status">
-      <h2>Заявка принята</h2><p>Номер {{ receipt.id }}. Менеджер проверит данные для подключения.</p>
+    <section class="work-item partner-application-receipt" aria-labelledby="application-receipt-title">
+      <div role="status">
+        <h2 id="application-receipt-title">Заявка принята</h2>
+        <p>Номер заявки <strong>{{ receipt.id }}</strong></p>
+        <p>Менеджер проверит данные для подключения.</p>
+      </div>
     </section>
   {% else %}
-    <h2>Заявка на сотрудничество</h2>
-    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-    <form method="post" class="work-item">
+    <form method="post" class="work-item partner-application-form" aria-labelledby="application-title">
+      <h2 id="application-title">Заявка на сотрудничество</h2>
+      {% if error %}
+        <div id="application-error" class="partner-application-error" role="alert">
+          <p>{{ error }}</p>
+          {% if error_field %}<a href="#application-{{ error_field }}">Перейти к полю</a>{% endif %}
+        </div>
+      {% endif %}
       {% csrf_token %}
       <input type="hidden" name="key" value="{{ key }}">
-      <label>Название компании <input name="company_name" maxlength="180" value="{{ fields.company_name }}" required></label>
-      <label>ИНН <input name="tax_id" inputmode="numeric" pattern="[0-9]{14}" maxlength="14" value="{{ fields.tax_id }}" required></label>
-      <label>Тип бизнеса <select name="kind">{% for value, label in kinds %}<option value="{{ value }}" {% if fields.kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-      <label>Контактное лицо <input name="contact_name" maxlength="160" value="{{ fields.contact_name }}" required></label>
-      <label>Телефон <input name="phone" type="tel" placeholder="+996…" autocomplete="tel" value="{{ fields.phone }}" required></label>
-      <label>Email <input name="email" type="email" value="{{ fields.email }}"></label>
-      <label>Юридический адрес <input name="legal_address" maxlength="400" value="{{ fields.legal_address }}"></label>
-      <label>Торговая точка <input name="site_name" maxlength="180" value="{{ fields.site_name }}" required></label>
-      <label>Адрес доставки <input name="delivery_address" maxlength="400" value="{{ fields.delivery_address }}" required></label>
-      <label>Ожидаемый объём закупок <input name="expected_volume" maxlength="180" value="{{ fields.expected_volume }}"></label>
-      <label>Запрос условий сотрудничества <textarea name="comment" rows="4" maxlength="1000">{{ fields.comment }}</textarea></label>
+      <fieldset>
+        <legend>Компания</legend>
+        <div class="partner-application-fields">
+          <label>Название компании
+            <input id="application-company_name" name="company_name" autocomplete="organization" maxlength="180" value="{{ fields.company_name }}" required{% include "commerce/partner_application_error_attrs.html" with field="company_name" %}>
+          </label>
+          <div>
+            <label for="application-tax_id">ИНН</label>
+            <input id="application-tax_id" name="tax_id" inputmode="numeric" pattern="[0-9]{14}" maxlength="14" value="{{ fields.tax_id }}" aria-describedby="application-tax-id-hint" required{% include "commerce/partner_application_error_attrs.html" with field="tax_id" %}>
+            <span id="application-tax-id-hint" class="form-hint">14 цифр</span>
+          </div>
+          <label>Тип бизнеса
+            <select id="application-kind" name="kind"{% include "commerce/partner_application_error_attrs.html" with field="kind" %}>{% for value, label in kinds %}<option value="{{ value }}"{% if fields.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+          </label>
+          <label>Юридический адрес <span class="form-hint">(необязательно)</span>
+            <input id="application-legal_address" name="legal_address" autocomplete="section-legal street-address" maxlength="400" value="{{ fields.legal_address }}"{% include "commerce/partner_application_error_attrs.html" with field="legal_address" %}>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Контакты</legend>
+        <div class="partner-application-fields">
+          <label>Контактное лицо
+            <input id="application-contact_name" name="contact_name" autocomplete="name" maxlength="160" value="{{ fields.contact_name }}" required{% include "commerce/partner_application_error_attrs.html" with field="contact_name" %}>
+          </label>
+          <label>Телефон
+            <input id="application-phone" name="phone" type="tel" placeholder="+996…" autocomplete="tel" value="{{ fields.phone }}" required{% include "commerce/partner_application_error_attrs.html" with field="phone" %}>
+          </label>
+          <label>Электронная почта <span class="form-hint">(необязательно)</span>
+            <input id="application-email" name="email" type="email" autocomplete="email" maxlength="254" value="{{ fields.email }}"{% include "commerce/partner_application_error_attrs.html" with field="email" %}>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Доставка и закупки</legend>
+        <div class="partner-application-fields">
+          <label>Торговая точка
+            <input id="application-site_name" name="site_name" maxlength="180" value="{{ fields.site_name }}" required{% include "commerce/partner_application_error_attrs.html" with field="site_name" %}>
+          </label>
+          <label>Адрес доставки
+            <input id="application-delivery_address" name="delivery_address" autocomplete="shipping street-address" maxlength="400" value="{{ fields.delivery_address }}" required{% include "commerce/partner_application_error_attrs.html" with field="delivery_address" %}>
+          </label>
+          <label>Ожидаемый объём закупок <span class="form-hint">(необязательно)</span>
+            <input id="application-expected_volume" name="expected_volume" maxlength="180" value="{{ fields.expected_volume }}"{% include "commerce/partner_application_error_attrs.html" with field="expected_volume" %}>
+          </label>
+          <label class="partner-application-comment">Запрос условий сотрудничества <span class="form-hint">(необязательно)</span>
+            <textarea id="application-comment" name="comment" rows="4" maxlength="1000"{% include "commerce/partner_application_error_attrs.html" with field="comment" %}>{{ fields.comment }}</textarea>
+          </label>
+        </div>
+      </fieldset>
       <button>Отправить заявку</button>
     </form>
   {% endif %}

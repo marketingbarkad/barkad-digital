@@ -672,3 +672,42 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
   .partner-login .partner-intro ul { gap: .15rem; font-size: .9rem; }
   .partner-login .partner-intro li { padding-block: .1rem; }
 }
+
+/* B2B partner application */
+.partner-application { max-width: 59rem; padding-block-start: clamp(1rem, 4vw, 2.75rem); }
+.partner-application-header h1 { font-size: clamp(1.8rem, 4.5vw, 3rem); margin-bottom: .35rem; }
+.partner-application-header nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-bottom: 1rem; }
+.partner-application-header a, .partner-application-error a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.partner-application-form, .partner-application-receipt { padding: clamp(.85rem, 3vw, 1.6rem); }
+.partner-application-form { gap: 1rem; }
+.partner-application-form h2, .partner-application-receipt p:last-child { margin-bottom: 0; }
+.partner-application-form fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: clamp(.65rem, 2vw, 1rem);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+.partner-application-form legend { padding-inline: .35rem; color: var(--red-strong); font-weight: 700; }
+.partner-application-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
+.partner-application-fields label { align-self: start; }
+.partner-application-fields :is(input, select, textarea) { min-height: 2.75rem; margin-top: .25rem; background: var(--surface); }
+.partner-application-fields textarea {
+  display: block;
+  width: 100%;
+  padding: .6rem;
+  border: 1px solid #9f8983;
+  border-radius: .5rem;
+  font: inherit;
+  resize: vertical;
+}
+.partner-application-fields :is(input, select, textarea):target { outline: 2px solid var(--red); outline-offset: 2px; }
+.partner-application-comment { grid-column: 1 / -1; }
+.partner-application-form > button { justify-self: start; min-height: 2.75rem; }
+.partner-application-error { padding: .6rem .8rem; background: var(--cream); border-radius: .6rem; }
+.partner-application-error p { margin: 0; color: var(--red-strong); }
+@media (max-width: 600px) {
+  .partner-application-fields { grid-template-columns: minmax(0, 1fr); }
+  .partner-application-form > button { justify-self: stretch; }
+}
