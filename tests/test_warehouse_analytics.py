@@ -279,3 +279,70 @@ class WarehouseAnalyticsTests(TestCase):
             (self.lead.pk, 'warehouse', 'csv', filters),
             (self.director.pk, 'warehouse', 'xlsx', filters | {'channel': 'b2b'}),
         ])
+
+
+    def test_warehouse_dispatcher_schedules_own_weekly_summary_and_loses_access_on_revocation(self):
+        from csv import DictReader
+        from io import StringIO
+
+        from django.core import mail
+        from django.core.management import call_command
+
+        from commerce.models import ReportPreset
+
+        self.lead.email = 'warehouse@example.test'
+        self.lead.save(update_fields=['email'])
+        self.client.force_login(self.lead)
+        self.assertContains(self.client.get(self.url, self.period), 'Сохранённые отчёты и расписание')
+        self.assertContains(self.client.get('/office/reports/'), 'value="warehouse"')
+        self.assertNotContains(self.client.get('/office/reports/'), 'value="delivery"')
+        self.assertEqual(self.client.post('/api/v1/office/saved-reports', {
+            'name': 'Foreign dataset', 'dataset': 'delivery', **self.period,
+        }, content_type='application/json').status_code, 403)
+        created = self.client.post('/api/v1/office/saved-reports', {
+            'name': 'Weekly warehouse', 'dataset': 'warehouse', 'channel': 'b2c', **self.period,
+        }, content_type='application/json')
+        self.assertEqual(created.status_code, 201)
+        preset = ReportPreset.objects.get(pk=created.json()['id'])
+        self.assertEqual(preset.report_cadence, 'weekly')
+        url = f'/office/reports/{preset.pk}'
+        with patch('django.utils.timezone.now', return_value=self.at(8, day=23)):
+            self.assertRedirects(self.client.post(url + '/daily/', {'enabled': '1'}), '/office/reports/')
+            self.assertRedirects(self.client.post(url + '/daily-email/', {'enabled': '1'}), '/office/reports/')
+        task = self.task('weekly-retail', self.picker, 1)
+        self.action(task, self.picker, self.at(0, 5), 'start')
+        self.action(task, self.picker, self.at(0, 15), 'submit', packaging=self.packaging,
+                    actual_lines=[{'sku': 'weekly-retail-0', 'quantity': 2}])
+        self.client.force_login(self.lead)
+        with patch('django.utils.timezone.now', return_value=self.at(8, day=30)):
+            call_command('generate_daily_order_reports', stdout=StringIO())
+            call_command('deliver_daily_order_reports', stdout=StringIO())
+            self.assertContains(self.client.get('/office/reports/'), '2026-11-23 — 2026-11-29')
+            self.assertContains(self.client.get(f'/office/reports/?preset={preset.pk}', follow=True), 'Аналитика склада')
+            self.assertEqual(self.client.get(created.json()['export_url']).status_code, 200)
+            response = self.client.get(url + '/daily.csv')
+            self.assertEqual(response.status_code, 200)
+        row, = DictReader(StringIO(response.content.decode('utf-8-sig')))
+        self.assertEqual((row['start'], row['end'], row['channel'], row['completed']),
+                         ('2026-11-23', '2026-11-29', 'b2c', '1'))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.lead.email])
+        self.assertIn('сводка склада', mail.outbox[0].subject)
+        self.assertIn('barkad-warehouse', mail.outbox[0].attachments[0].filename)
+        self.client.force_login(self.director)
+        self.assertEqual(self.client.get(url + '/daily.csv').status_code, 404)
+
+        def december(day):
+            return datetime(2026, 12, day, 8, tzinfo=ZoneInfo('Asia/Bishkek'))
+
+        with patch('django.utils.timezone.now', return_value=december(7)):
+            call_command('generate_daily_order_reports', stdout=StringIO())
+            self.lead.user_permissions.clear()
+            call_command('deliver_daily_order_reports', stdout=StringIO())
+        self.client.force_login(self.lead)
+        self.assertEqual(self.client.get(url + '/daily.csv').status_code, 403)
+        with patch('django.utils.timezone.now', return_value=december(14)):
+            call_command('generate_daily_order_reports', stdout=StringIO())
+        preset.refresh_from_db()
+        self.assertEqual(preset.daily_result['date'], '2026-12-06')
+        self.assertEqual(len(mail.outbox), 1)
