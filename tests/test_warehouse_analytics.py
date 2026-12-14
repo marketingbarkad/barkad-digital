@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, Product, Site, StaffProfile, WarehouseReturn
 
@@ -281,6 +281,7 @@ class WarehouseAnalyticsTests(TestCase):
         ])
 
 
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_warehouse_dispatcher_schedules_own_weekly_summary_and_loses_access_on_revocation(self):
         from csv import DictReader
         from io import StringIO

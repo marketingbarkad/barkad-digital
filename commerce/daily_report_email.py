@@ -91,6 +91,7 @@ def claim_message(preset_id, now):
     delivery = "delivery_totals" in row.daily_result
     marketing = "marketing_totals" in row.daily_result
     company_kpi = "company_kpi" in row.daily_result
+    warehouse = "warehouse_summary" in row.daily_result
     if row.report_language == ReportPreset.ReportLanguage.KYRGYZ:
         subject = f"Barkad Digital — буйрутмалар боюнча отчёт ({period_label})"
         body = "Буйрутмалар боюнча отчёт тиркемеде."
@@ -100,6 +101,9 @@ def claim_message(preset_id, now):
         elif delivery:
             subject = f"Barkad Digital — жеткирүүнүн натыйжалуулугу ({period_label})"
             body = "Жеткирүү боюнча отчёт тиркемеде."
+        elif warehouse:
+            subject = f"Barkad Digital — кампа боюнча отчёт ({period_label})"
+            body = "Кампа боюнча отчёт тиркемеде."
         elif marketing:
             subject = f"Barkad Digital — маркетингдин жыйынтыктары ({period_label})"
             body = "Маркетинг боюнча отчёт тиркемеде."
@@ -115,6 +119,9 @@ def claim_message(preset_id, now):
         elif delivery:
             subject = f"Barkad Digital — эффективность доставки за {period_label}"
             body = "Сводка по доставке во вложении."
+        elif warehouse:
+            subject = f"Barkad Digital — сводка склада за {period_label}"
+            body = "Сводка склада во вложении."
         elif marketing:
             subject = f"Barkad Digital — результаты маркетинга за {period_label}"
             body = "Сводка по маркетингу во вложении."

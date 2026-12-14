@@ -459,6 +459,9 @@ def reports(request):
                 raise bad_input("preset") from None
             preset = reporting.report_preset(rows, preset_id)
             params = preset.parameters
+            if params.get("dataset") == "warehouse":
+                query = urlencode(reporting.Period.read(params).params())
+                return redirect(f"{reverse('warehouse_analytics')}?{query}")
             if params.get("dataset") == "assortment":
                 query = urlencode(reporting.assortment_preset_filters(params))
                 return redirect(f"{reverse('assortment_office')}?{query}")
@@ -489,7 +492,8 @@ def reports(request):
         "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset,
         "report_datasets": [(key, label) for key, label in reporting.REPORT_DATASETS.items() if key in datasets],
         "has_order_reports": has_order_reports, "has_delivery_reports": "delivery" in datasets,
-        "has_marketing_reports": "marketing" in datasets, "order_status": order_status,
+        "has_marketing_reports": "marketing" in datasets, "has_warehouse_reports": "warehouse" in datasets,
+        "order_status": order_status,
         "order_states": reporting.STATUS_LABELS if has_order_reports else {},
         "delivery_totals": delivery_totals,
         "marketing_rows": marketing_rows, "report_cadences": ReportPreset.Cadence.choices, "report_file_formats": ReportPreset.FileFormat.choices,

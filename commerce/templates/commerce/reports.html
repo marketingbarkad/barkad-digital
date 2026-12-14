@@ -3,7 +3,7 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <main class="bound office">
-  <h1>{% if preset %}{{ preset.name }}{% elif has_order_reports %}Отчёты по заказам{% elif has_delivery_reports and not has_marketing_reports %}Отчёты по доставке{% elif has_marketing_reports and not has_delivery_reports %}Отчёты по маркетингу{% else %}Отчёты Back Office{% endif %}</h1>
+  <h1>{% if preset %}{{ preset.name }}{% elif has_order_reports %}Отчёты по заказам{% elif has_warehouse_reports and not has_marketing_reports %}Отчёты по складу{% elif has_delivery_reports and not has_marketing_reports %}Отчёты по доставке{% elif has_marketing_reports and not has_delivery_reports %}Отчёты по маркетингу{% else %}Отчёты Back Office{% endif %}</h1>
   {% if preset %}<p><a href="{% url 'report_office' %}">К списку отчётов</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
@@ -61,7 +61,7 @@
     <div class="filters">
       {% include "commerce/report_filters.html" %}
     </div>
-    {% if has_order_reports and has_delivery_reports %}<p>Для доставки и KPI компании выберите статус «Все».</p>{% endif %}
+    {% if has_order_reports and has_delivery_reports %}<p>Для доставки, склада и KPI компании выберите статус «Все».</p>{% endif %}
     {% if has_marketing_reports %}<p>Для маркетинга выберите канал «Все» или «Розница»{% if has_order_reports %} и статус «Все»{% endif %}.</p>{% endif %}
     <button>Сохранить</button>
   </form>
@@ -72,7 +72,7 @@
     <h3>{{ row.name }}</h3>
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
-    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% elif row.parameters.dataset == "marketing" %}Скачать CSV маркетинга{% elif row.parameters.dataset == "company_kpi" %}Скачать CSV показателей{% else %}Скачать CSV заказов{% endif %}</a>
+    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% elif row.parameters.dataset == "warehouse" %}Скачать CSV склада{% elif row.parameters.dataset == "marketing" %}Скачать CSV маркетинга{% elif row.parameters.dataset == "company_kpi" %}Скачать CSV показателей{% else %}Скачать CSV заказов{% endif %}</a>
     {% if row.can_schedule %}
       {% if row.pending_period %}
       <p role="status">Нет сводки за период {{ row.pending_period.0 }} — {{ row.pending_period.1 }}.</p>
@@ -89,6 +89,8 @@
           · Заказов {{ row.daily_result.company_kpi.orders }} · Доставлено {{ row.daily_result.company_kpi.fulfilled_orders }} · Отменено {{ row.daily_result.company_kpi.cancelled_orders }}
         {% elif row.parameters.dataset == "marketing" %}
           · Применений промокодов {{ row.daily_result.marketing_totals.promo_uses }} · Регистраций по приглашениям {{ row.daily_result.marketing_totals.referral_registered }}
+        {% elif row.parameters.dataset == "warehouse" %}
+          · Поступило {{ row.daily_result.warehouse_summary.received }} · Готово к отгрузке {{ row.daily_result.warehouse_summary.completed }}
         {% elif row.parameters.dataset == "delivery" %}
           · Маршрутов {{ row.daily_result.delivery_totals.route_count }} · Неудачных попыток {{ row.daily_result.delivery_totals.failed }}
         {% else %}

@@ -614,12 +614,15 @@ REPORT_DATASETS = {
     "orders": "Цифровые заказы",
     "assortment": "Сводка по товарам",
     "delivery": "Эффективность доставки",
+    "warehouse": "Сводка склада",
     "marketing": "Результаты маркетинга",
     "company_kpi": "Операционные KPI компании",
 }
 
 
 def report_datasets(user, *, scheduled=False):
+    from .warehouse_analytics import can_view
+
     if not user.is_authenticated or not user.is_active:
         return set()
     role = staff_role(user)
@@ -630,6 +633,8 @@ def report_datasets(user, *, scheduled=False):
         datasets.update(("orders", "assortment"))
     if role == "logist":
         datasets.add("delivery")
+    if can_view(user):
+        datasets.add("warehouse")
     if user.has_perm(MARKETING_PERMISSION):
         datasets.add("marketing")
     return datasets
@@ -678,11 +683,11 @@ def save_report(user, data):
         defaults["report_cadence"] = ReportPreset.Cadence.MONTHLY
     elif dataset == "assortment":
         params["dataset"] = dataset
-    elif dataset in {"delivery", "company_kpi"}:
+    elif dataset in {"delivery", "warehouse", "company_kpi"}:
         if status:
             raise bad_input("status")
         params["dataset"] = dataset
-        defaults["report_cadence"] = (ReportPreset.Cadence.WEEKLY if dataset == "delivery"
+        defaults["report_cadence"] = (ReportPreset.Cadence.WEEKLY if dataset in {"delivery", "warehouse"}
                                       else ReportPreset.Cadence.MONTHLY)
     row, created = ReportPreset.objects.get_or_create(user=user, name=name, defaults=defaults)
     if not created and row.parameters != params:
@@ -761,6 +766,11 @@ def export_preset(user, preset_id):
         return export_orders(user, params, preset=row)
     if dataset == "assortment":
         return export_assortment(user, assortment_preset_filters(params), preset=row)
+
+    if dataset == "warehouse":
+        from .warehouse_analytics import export_summary
+
+        return export_summary(user, params, ReportPreset.FileFormat.CSV, preset=row, language=row.report_language)
 
     start, end, channel = params["start"], params["end"], params["channel"]
     file_format = ReportPreset.FileFormat.CSV
@@ -886,6 +896,13 @@ def company_kpi_file(start, end, channel, totals, language, file_format):
 
 
 def daily_report_file(row, file_format):
+    if "warehouse_summary" in row.daily_result:
+        from .warehouse_analytics import summary_file
+
+        snapshot = row.daily_result
+        end = snapshot["date"]
+        period = {"start": snapshot.get("period_start", end), "end": end, "channel": row.parameters["channel"]}
+        return summary_file(period, snapshot["warehouse_summary"], file_format, language=row.report_language)
     if "company_kpi" in row.daily_result:
         snapshot = row.daily_result
         end = snapshot["date"]
@@ -999,7 +1016,7 @@ def generate_daily_reports():
     today = timezone.localdate(timezone=BISHKEK)
     due = ReportPreset.objects.filter(daily_from__lt=today, user__is_active=True).filter(
         Q(user__staff_profile__role="director") | Q(user__staff_profile__role="logist", parameters__dataset="delivery")
-        | Q(parameters__dataset="marketing"),
+        | Q(parameters__dataset="marketing") | Q(user__staff_profile__role="warehouse", parameters__dataset="warehouse"),
     )
     preset_ids = list(due.order_by("pk").values_list("pk", flat=True))
     generated = failed = 0
@@ -1033,6 +1050,11 @@ def generate_daily_report(preset_id, today):
         row.daily_result = {"date": end, "company_kpi": company_kpi_report(user, params)["operational_kpi"]}
     elif params.get("dataset") == "marketing":
         row.daily_result = {"date": end, "marketing_totals": marketing_report(user, params)}
+    elif params.get("dataset") == "warehouse":
+        from .warehouse_analytics import summary_report
+
+        _, summary = summary_report(user, params)
+        row.daily_result = {"date": end, "warehouse_summary": summary}
     elif params.get("dataset") == "delivery":
         row.daily_result = {"date": end, "delivery_totals": delivery_report(user, params)}
     else:

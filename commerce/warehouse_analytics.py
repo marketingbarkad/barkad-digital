@@ -165,11 +165,23 @@ def report(user, params):
             'employees': sorted(employees.values(), key=lambda row: row['employee'].casefold())}
 
 
-def export_summary(user, params, file_format):
+def summary_report(user, params):
     with report_source('warehouse_activity'):
         result = report(user, params)
-    period = result['period']
-    summary = result['summary']
+    return result['period'], result['summary']
+
+
+SUMMARY_HEADERS = {
+    'ru': ('Начало периода', 'Конец периода', 'Канал', 'Поступило', 'Готово к отгрузке', 'В срок', 'С опозданием',
+           'Частичная комплектация', 'Расхождения', 'Возвраты', 'Среднее время, мин', 'Текущая очередь',
+           'Текущие просроченные задания', 'Часовой пояс'),
+    'ky': ('Мезгилдин башталышы', 'Мезгилдин аягы', 'Канал', 'Түшкөн тапшырмалар', 'Жөнөтүүгө даяр', 'Өз убагында',
+           'Кечиккен', 'Жарым-жартылай жыйналган', 'Айырмачылыктар', 'Кайтаруулар', 'Орточо убакыт, мүн',
+           'Учурдагы кезек', 'Учурдагы кечиккен тапшырмалар', 'Убакыт алкагы'),
+}
+
+
+def summary_file(period, summary, file_format, *, language=''):
     historical_fields = (
         'received', 'completed', 'on_time', 'late', 'partial', 'discrepancies', 'returns', 'average_minutes',
     )
@@ -177,8 +189,13 @@ def export_summary(user, params, file_format):
     values = (period['start'], period['end'], period['channel'], *(summary[key] for key in historical_fields),
               summary['queued'], summary['overdue_open'], str(BISHKEK))
     filename = f"barkad-warehouse-{period['start']}-{period['end']}-{period['channel']}"
-    response = summary_download(*build_summary_file(filename, columns, (values,), file_format))
-    record_report_activity(user, 'warehouse', period, file_format=file_format)
+    return build_summary_file(filename, SUMMARY_HEADERS.get(language, columns), (values,), file_format)
+
+
+def export_summary(user, params, file_format, *, preset=None, language=''):
+    period, summary = summary_report(user, params)
+    response = summary_download(*summary_file(period, summary, file_format, language=language))
+    record_report_activity(user, 'warehouse', period, preset=preset, file_format=file_format)
     return response
 
 

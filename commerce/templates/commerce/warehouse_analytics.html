@@ -18,6 +18,7 @@
       <button>Показать</button>
     </form>
     <p>Период по времени Бишкека.</p>
+<p><a href="{% url 'report_office' %}">Сохранённые отчёты и расписание</a></p>
 <p>
   <a class="button" href="{% url 'warehouse_analytics_csv' %}?{{ export_query }}">Скачать CSV сводки склада</a>
   <a class="button" href="{% url 'warehouse_analytics_xlsx' %}?{{ export_query }}">Скачать Excel сводки склада</a>
