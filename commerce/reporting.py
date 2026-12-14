@@ -22,7 +22,7 @@ from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .fulfillment import require_role, visible_picking
 from .marketing import PERMISSION as MARKETING_PERMISSION
 from .models import (
-    Audit, Claim, ClaimCause, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportPreset, Site,
+    Audit, Claim, ClaimCause, Delivery, OrderLine, PartnerApplication, PartnerDecision, ReportActivity, ReportPreset, Site,
     WarehouseReturn,
 )
 from .order_tracking import PAYMENT_STATUS_LABELS, STAGE_LABELS
@@ -243,9 +243,9 @@ def director_recent_events(user, channel):
             for order_id, site_id, action, happened_at in rows]
 
 
-def export_orders(user, params):
+def export_orders(user, params, *, preset=None):
     require_role(user, "manager", "director")
-    filters = Period.read(params).params() | {"status": params.get("status")}
+    filters = Period.read(params).params() | {"status": order_status(params)}
     rows = registry_filter(office_orders(user), filters)
     with report_source("digital_orders"):
         dataset = list(rows.order_by("created_at", "pk").values_list(
@@ -261,6 +261,7 @@ def export_orders(user, params):
     for order_id, created_at, site_id, status, total in dataset:
         writer.writerow([order_id, created_at.astimezone(BISHKEK).isoformat(), "b2b" if site_id else "b2c",
                          status if status in WORKFLOW_STATES else "unknown", total, "KGS"])
+    record_report_activity(user, "orders", filters, preset=preset, file_format=ReportPreset.FileFormat.CSV)
     return response
 
 
@@ -586,8 +587,8 @@ def csv_text(value):
     return value
 
 
-def export_assortment(user, params):
-    _, rows = assortment(user, params)
+def export_assortment(user, params, *, preset=None):
+    selection, rows = assortment(user, params)
     dataset = assortment_export_rows(rows)
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="barkad-assortment.csv"'
@@ -596,6 +597,8 @@ def export_assortment(user, params):
     writer = csv.writer(response)
     writer.writerow((*ASSORTMENT_FIELDS, "currency"))
     writer.writerows((*map(csv_text, row), "KGS") for row in dataset)
+    filters = selection["period"] | {field: selection[field] for field in ("status", "ranking", "category")}
+    record_report_activity(user, "assortment", filters, preset=preset, file_format=ReportPreset.FileFormat.CSV)
     return response
 
 
@@ -732,34 +735,58 @@ def company_kpi_report(user, params):
     return dashboard(user, Period.read(params).params())
 
 
+def record_report_activity(user, dataset, filters, *, preset=None, file_format=""):
+    action = ReportActivity.Action.EXPORT if file_format else ReportActivity.Action.GENERATE
+    with report_source("report_activity"):
+        ReportActivity.objects.create(actor=user, dataset=dataset, filters=filters, preset=preset,
+                                      file_format=file_format, action=action)
+
+
+def snapshot_filters(preset, start, end):
+    params = preset.parameters
+    dataset = params.get("dataset", "orders")
+    filters = {"start": start, "end": end, "channel": params["channel"]}
+    if dataset == "orders":
+        filters["status"] = params.get("status", "")
+    elif dataset == "assortment":
+        filters.update(status=params.get("status", "all"), ranking="quantity", category="")
+    return filters
+
+
 def export_preset(user, preset_id):
     row = report_preset(saved_reports(user), preset_id)
     params = row.parameters
-    if params.get("dataset") == "company_kpi":
+    dataset = params.get("dataset", "orders")
+    if dataset == "orders":
+        return export_orders(user, params, preset=row)
+    if dataset == "assortment":
+        return export_assortment(user, assortment_preset_filters(params), preset=row)
+
+    start, end, channel = params["start"], params["end"], params["channel"]
+    file_format = ReportPreset.FileFormat.CSV
+    if dataset == "company_kpi":
         totals = company_kpi_report(user, params)["operational_kpi"]
-        return summary_download(*company_kpi_file(
-            params["start"], params["end"], params["channel"], totals, row.report_language, ReportPreset.FileFormat.CSV,
-        ))
-    if params.get("dataset") == "marketing":
+        report_file = company_kpi_file(start, end, channel, totals, row.report_language, file_format)
+    elif dataset == "marketing":
         totals = marketing_report(user, params)
-        return summary_download(*marketing_summary_file(
-            params["start"], params["end"], totals, row.report_language, ReportPreset.FileFormat.CSV,
-        ))
-    if params.get("dataset") == "delivery":
+        report_file = marketing_summary_file(start, end, totals, row.report_language, file_format)
+    else:
         totals = delivery_report(user, params)
-        return summary_download(*delivery_summary_file(
-            params["start"], params["end"], params["channel"], totals, row.report_language, ReportPreset.FileFormat.CSV,
-        ))
-    if params.get("dataset") == "assortment":
-        return export_assortment(user, assortment_preset_filters(params))
-    return export_orders(user, params)
+        report_file = delivery_summary_file(start, end, channel, totals, row.report_language, file_format)
+    response = summary_download(*report_file)
+    record_report_activity(user, dataset, snapshot_filters(row, start, end), preset=row, file_format=file_format)
+    return response
 
 
 def export_daily_report(user, preset_id, file_format, expected_date=None):
     row = scheduled_preset(user, preset_id)
     if not row.daily_result or (expected_date is not None and row.daily_result.get("date") != expected_date):
         raise missing()
-    return summary_download(*daily_report_file(row, file_format))
+    response = summary_download(*daily_report_file(row, file_format))
+    end = row.daily_result["date"]
+    filters = snapshot_filters(row, row.daily_result.get("period_start", end), end)
+    record_report_activity(user, row.parameters.get("dataset", "orders"), filters, preset=row, file_format=file_format)
+    return response
 
 
 def summary_download(filename, content, mime):
@@ -1002,4 +1029,6 @@ def generate_daily_report(preset_id, today):
         if row.report_cadence == ReportPreset.Cadence.MONTHLY:
             row.daily_result["cadence"] = row.report_cadence
     row.save(update_fields=("daily_result",))
+    filters = snapshot_filters(row, start, end)
+    record_report_activity(user, params.get("dataset", "orders"), filters, preset=row)
     return True

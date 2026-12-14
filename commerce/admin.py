@@ -3,7 +3,7 @@ from django import forms
 from django.core.validators import RegexValidator
 
 from .models import (Audit, Claim, Company, ContentImage, Delivery, DeliveryWindow, Membership, Order, Outbox, Picking,
-                     Product, PromoCode, PromoRedemption, Site, SitePrice)
+                     Product, ReportActivity, PromoCode, PromoRedemption, Site, SitePrice)
 
 
 @admin.register(Product)
@@ -48,6 +48,15 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(ReportActivity)
+class ReportActivityAdmin(ReadOnlyAdmin):
+    list_display = ("created_at", "actor", "action", "dataset", "file_format")
+    list_filter = ("action", "dataset", "file_format")
+    list_select_related = ("actor",)
+    ordering = ("-created_at", "-pk")
+    readonly_fields = ("created_at", "actor", "preset", "action", "dataset", "filters", "file_format")
 
 
 class IntegrationAdmin(ReadOnlyAdmin):

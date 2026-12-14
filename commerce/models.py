@@ -1496,6 +1496,20 @@ class ReportPreset(Identified):
         constraints = [models.UniqueConstraint(fields=["user", "name"], name="unique_report_preset_name")]
 
 
+class ReportActivity(models.Model):
+    class Action(models.TextChoices):
+        GENERATE = "generate", "Формирование по расписанию"
+        EXPORT = "export", "Скачивание"
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    preset = models.ForeignKey(ReportPreset, on_delete=models.SET_NULL, null=True, blank=True)
+    action = models.CharField(max_length=8, choices=Action.choices)
+    dataset = models.CharField(max_length=16)
+    filters = models.JSONField()
+    file_format = models.CharField(max_length=4, choices=ReportPreset.FileFormat.choices, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
 class BulkTransfer(Identified):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     idempotency_key = models.CharField(max_length=80)

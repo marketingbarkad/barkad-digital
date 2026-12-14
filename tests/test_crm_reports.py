@@ -706,3 +706,16 @@ class OfficeRegistryTests(TestCase):
             self.assertEqual(event.preset_id, preset.pk)
             self.assertEqual(event.filters, filters | {"start": "2026-11-20", "end": "2026-11-20"})
             self.assertEqual(event.created_at, timestamp)
+
+
+    def test_report_journal_uses_effective_dataset_filters(self):
+        from django.apps import apps
+
+        director = get_user_model().objects.create_user("journal-director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+        dates = {"start": "2026-11-01", "end": "2026-11-15"}
+        saved = self.post("/office/saved-reports", dates | {"name": "Marketing", "dataset": "marketing"}).json()
+        self.assertEqual(self.client.get(saved["export_url"]).status_code, 200)
+        event = apps.get_model("commerce", "ReportActivity").objects.get()
+        self.assertEqual(event.filters, dates | {"channel": "b2c"})
