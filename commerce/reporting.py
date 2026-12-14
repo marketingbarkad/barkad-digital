@@ -607,8 +607,14 @@ def assortment_export_rows(rows):
 
 
 def saved_reports(user):
-    require_role(user, "manager", "director")
-    return ReportPreset.objects.filter(user=user).order_by("name", "pk")
+    require_role(user, "manager", "director", "logist")
+    rows = ReportPreset.objects.filter(user=user).order_by("name", "pk")
+    role = staff_role(user)
+    if role == "logist":
+        return rows.filter(parameters__dataset="delivery")
+    if role == "manager":
+        return rows.filter(Q(parameters__dataset__isnull=True) | Q(parameters__dataset__in=("orders", "assortment")))
+    return rows
 
 
 def preset_view(row):
@@ -626,6 +632,10 @@ def save_report(user, data):
     if status:
         params["status"] = status
     dataset = text_field(data, "dataset", 16, required=False) or "orders"
+    if dataset == "delivery":
+        require_role(user, "logist", "director")
+    else:
+        require_role(user, "manager", "director")
     defaults = {"parameters": params}
     if dataset == "marketing":
         require_role(user, "director")
@@ -638,12 +648,13 @@ def save_report(user, data):
     elif dataset == "assortment":
         params["dataset"] = dataset
     elif dataset in {"delivery", "company_kpi"}:
-        require_role(user, "director")
+        if dataset == "company_kpi":
+            require_role(user, "director")
         if status:
             raise bad_input("status")
         params["dataset"] = dataset
-        if dataset == "company_kpi":
-            defaults["report_cadence"] = ReportPreset.Cadence.MONTHLY
+        defaults["report_cadence"] = (ReportPreset.Cadence.WEEKLY if dataset == "delivery"
+                                      else ReportPreset.Cadence.MONTHLY)
     elif dataset != "orders":
         raise bad_input("dataset")
     row, created = rows.get_or_create(user=user, name=name, defaults=defaults)
@@ -659,6 +670,18 @@ def report_preset(rows, preset_id):
     return row
 
 
+def scheduled_preset(user, preset_id, *, lock=False):
+    require_role(user, "director", "logist")
+    rows = saved_reports(user)
+    return report_preset(rows.select_for_update() if lock else rows, preset_id)
+
+
+def can_run_scheduled_report(preset):
+    user = preset.user
+    role = staff_role(user)
+    return user.is_active and (role == "director" or (role == "logist" and preset.parameters.get("dataset") == "delivery"))
+
+
 def assortment_preset_filters(params):
     return Period.read(params).params() | {"status": params.get("status", "all")}
 
@@ -666,7 +689,7 @@ def assortment_preset_filters(params):
 def delivery_report(user, params):
     from .delivery_overview import period_totals
 
-    require_role(user, "director")
+    require_role(user, "director", "logist")
     period = Period.read(params)
     with report_source("delivery_plans"):
         return period_totals(period.start, period.end, period.channel, timezone.now())
@@ -710,8 +733,7 @@ def export_preset(user, preset_id):
 
 
 def export_daily_report(user, preset_id, file_format, expected_date=None):
-    require_role(user, "director")
-    row = report_preset(saved_reports(user), preset_id)
+    row = scheduled_preset(user, preset_id)
     if not row.daily_result or (expected_date is not None and row.daily_result.get("date") != expected_date):
         raise missing()
     return summary_download(*daily_report_file(row, file_format))
@@ -888,8 +910,7 @@ def build_summary_file(basename, columns, rows, file_format):
 
 @transaction.atomic
 def set_daily_report(user, preset_id, enabled, cadence=None):
-    require_role(user, "director")
-    row = report_preset(saved_reports(user).select_for_update(), preset_id)
+    row = scheduled_preset(user, preset_id, lock=True)
     if enabled not in {"1", "0"}:
         raise bad_input("enabled")
     if cadence is not None and cadence not in ReportPreset.Cadence.values:
@@ -919,7 +940,9 @@ def closed_report_period(row, today):
 
 def generate_daily_reports():
     today = timezone.localdate(timezone=BISHKEK)
-    due = ReportPreset.objects.filter(daily_from__lt=today, user__is_active=True, user__staff_profile__role="director")
+    due = ReportPreset.objects.filter(daily_from__lt=today, user__is_active=True).filter(
+        Q(user__staff_profile__role="director") | Q(user__staff_profile__role="logist", parameters__dataset="delivery"),
+    )
     preset_ids = list(due.values_list("pk", flat=True))
     return sum(generate_daily_report(preset_id, today) for preset_id in preset_ids)
 
@@ -933,9 +956,9 @@ def generate_daily_report(preset_id, today):
     start, end = period
     if row.daily_result.get("date", "") >= end:
         return False
-    user = row.user
-    if not user.is_active or staff_role(user) != "director":
+    if not can_run_scheduled_report(row):
         return False
+    user = row.user
     params = row.parameters | {"start": start, "end": end}
     if params.get("dataset") == "assortment":
         _, rows = assortment(user, assortment_preset_filters(params))

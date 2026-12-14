@@ -11,9 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import reporting
-from .access import staff_role
 from .contracts import Problem, bad_input
-from .fulfillment import require_role
 from .models import ReportPreset
 
 
@@ -31,8 +29,7 @@ def report_public_origin():
 
 @transaction.atomic
 def set_recipient(user, preset_id, enabled, send_time=None, file_format=None, language=None, delivery_mode=None):
-    require_role(user, "director")
-    row = reporting.report_preset(reporting.saved_reports(user).select_for_update(), preset_id)
+    row = reporting.scheduled_preset(user, preset_id, lock=True)
     if enabled not in {"0", "1"}:
         raise bad_input("enabled")
     address = user.email if enabled == "1" else ""
@@ -80,7 +77,7 @@ def claim_message(preset_id, now):
             or row.daily_email_delivery.get("date", "") >= end):
         return None
     user = row.user
-    if not user.is_active or staff_role(user) != "director" or user.email != row.daily_email_to:
+    if not reporting.can_run_scheduled_report(row) or user.email != row.daily_email_to:
         return None
     send_link = row.daily_email_mode == ReportPreset.DeliveryMode.LINK
     if send_link:

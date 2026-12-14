@@ -56,6 +56,7 @@
         {% include 'commerce/office_link.html' with route='shipping_office' label='Готовые к отгрузке' %}
       {% endif %}
       {% include 'commerce/office_link.html' with route='delivery_summary' label='Сводка доставки' %}
+      {% if staff_role == 'logist' %}{% include 'commerce/office_link.html' with route='report_office' label='Отчёты по доставке' %}{% endif %}
       {% include 'commerce/office_link.html' with route='delivery_control' label='Контроль доставок' %}
     </div>
     {% endif %}

@@ -38,7 +38,7 @@ class OfficeNavigationTests(TestCase):
             ("director", "office", ("report_office", "stock_office", "crm_office", "picking_office"), ("staff_office", "settings_office")),
             ("warehouse", "office", ("return_office", "picking_office", "stock_office"), ("report_office", "finance_documents")),
             ("quality", "picking_office", ("return_office",), ("shipping_office", "stock_office")),
-            ("logist", "office", ("delivery_plan_office", "delivery_control", "shipping_office"), ("return_office", "report_office")),
+            ("logist", "office", ("delivery_plan_office", "delivery_control", "shipping_office", "report_office"), ("return_office", "finance_documents")),
         ):
             with self.subTest(role=role):
                 self.assert_nav(self.employee(role, role=role), landing, visible, hidden)

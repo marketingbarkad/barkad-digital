@@ -3,8 +3,8 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <main class="bound office">
-  <h1>{{ preset.name|default:"Отчёты по заказам" }}</h1>
-  {% if preset %}<p><a href="{% url 'report_office' %}">К отчётам по заказам</a></p>{% endif %}
+  <h1>{% if preset %}{{ preset.name }}{% elif staff_role == 'logist' %}Отчёты по доставке{% else %}Отчёты по заказам{% endif %}</h1>
+  {% if preset %}<p><a href="{% url 'report_office' %}">К списку отчётов</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
   {% if marketing_rows %}
@@ -35,7 +35,7 @@
       {% include "commerce/order_kpi.html" %}
       <p><a href="/api/v1/office/saved-reports/{{ preset.pk }}/export">Скачать CSV показателей</a></p>
     {% endif %}
-  {% else %}
+  {% elif staff_role != 'logist' %}
   <form method="get" class="filters" aria-label="Фильтры отчёта">
     {% include "commerce/report_filters.html" %}
     <button>Применить</button>
@@ -45,21 +45,25 @@
     <p><a href="/api/v1/office/orders.csv?{{ overview.export_query }}">Скачать CSV</a></p>
   {% endif %}
   {% endif %}
+  {% if staff_role != 'logist' %}
   <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
   {% if staff_role == 'manager' or staff_role == 'director' %}
   <p><a href="{% url 'claim_report_office' %}">Аналитика претензий</a></p>
   {% endif %}
   <p><a href="{% url 'b2b_purchases_office' %}">Закупки B2B по компаниям</a></p>
   <p><a href="{% url 'b2b_partner_activity_office' %}">Регистрация и активность B2B-партнёров</a></p>
+  {% endif %}
   <form method="post" class="work-item">
     {% csrf_token %}
     <h2>Сохранить фильтр</h2>
     <label>Название <input name="name" maxlength="120" required></label>
     <label>Отчёт <select name="dataset">
+      {% if staff_role != 'logist' %}
       <option value="orders">Цифровые заказы</option>
       <option value="assortment">Сводка по товарам</option>
-      {% if can_schedule %}
-      <option value="delivery">Эффективность доставки</option>
+      {% endif %}
+      {% if can_schedule %}<option value="delivery">Эффективность доставки</option>{% endif %}
+      {% if staff_role == 'director' %}
       <option value="marketing">Результаты маркетинга</option>
       <option value="company_kpi">Операционные KPI компании</option>
       {% endif %}
@@ -67,7 +71,7 @@
     <div class="filters">
       {% include "commerce/report_filters.html" %}
     </div>
-    {% if can_schedule %}<p>Для доставки, маркетинга и KPI компании выберите статус «Все». Для маркетинга выберите канал «Все» или «Розница».</p>{% endif %}
+    {% if staff_role == 'director' %}<p>Для доставки, маркетинга и KPI компании выберите статус «Все». Для маркетинга выберите канал «Все» или «Розница».</p>{% endif %}
     <button>Сохранить</button>
   </form>
   {% endif %}
