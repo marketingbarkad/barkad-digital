@@ -7,7 +7,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Count, Exists, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, FilteredRelation, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
 from .access import has_partner_access, sales_companies, sites_for, staff_role
@@ -93,7 +93,9 @@ def catalog(user, site_id=None, query="", category="", offset=0, limit=30, *, la
     site = scoped_site(user, site_id)
     products = Product.objects.filter(active=True)
     if site is not None:
-        products = products.filter(siteprice__site=site)
+        products = products.alias(
+            outlet_price=FilteredRelation("siteprice", condition=Q(siteprice__site=site)),
+        ).filter(outlet_price__isnull=False)
     outlet_products = products if site is not None else None
     if category:
         products = products.filter(category=category)

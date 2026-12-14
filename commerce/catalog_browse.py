@@ -42,7 +42,8 @@ def rank(products, *, section, sort, in_stock, channel, language, site):
         products = products.filter(pk__in={pk for ids in collections for pk in ids})
     if in_stock:
         reserved = OrderLine.objects.filter(product_id=OuterRef("pk"), held=True)
-        products = products.alias(reserved=units(reserved)).filter(available__gt=F("reserved"))
+        minimum = F("outlet_price__multiple") if site else 1
+        products = products.alias(reserved=units(reserved)).filter(available__gte=F("reserved") + minimum)
     if sort == "popular":
         now = timezone.now()
         delivered = Audit.objects.filter(
@@ -54,7 +55,7 @@ def rank(products, *, section, sort, in_stock, channel, language, site):
         )
         return products.alias(sold=units(sold)).order_by("-sold", "sku")
     if sort in ("price_asc", "price_desc"):
-        price = "siteprice__amount_minor" if site else "retail_price_minor"
+        price = "outlet_price__amount_minor" if site else "retail_price_minor"
         return products.order_by(("-" if sort == "price_desc" else "") + price, "sku")
     return products.order_by("sku")
 

@@ -241,13 +241,27 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
   .partner-overview-orders li { grid-template-columns: minmax(0, 1fr); }
 }
 .partner-catalog-tools { margin-bottom: 1rem; }
-.partner-catalog-tools .filters { margin-bottom: 0; }
+.partner-catalog-tools .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0; }
+.partner-catalog-tools .filters :is(input, select) { min-width: 0; }
+.partner-catalog-tools .partner-stock-filter { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; }
+.partner-stock-filter input { width: auto; accent-color: var(--red); }
+.partner-catalog-products { display: grid; gap: .75rem; }
+.partner-catalog-product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8.25rem, .9fr); gap: .8rem 1rem; align-items: center; padding: 1rem; }
+.partner-catalog-product-with-image { grid-template-columns: 4rem minmax(0, 1fr) minmax(8.25rem, .9fr); }
+.partner-catalog-product .product-image { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: .65rem; background: var(--cream); }
+.partner-catalog-product :is(h4, p) { margin: 0; }
+.partner-catalog-product-info { overflow-wrap: anywhere; }
+.partner-catalog-product-buy { display: grid; gap: .4rem; justify-items: start; overflow-wrap: anywhere; }
+.partner-catalog-product-buy button { min-height: 2.75rem; }
+@media (max-width: 40rem), (min-width: 62.01rem) and (max-width: 75rem) {
+  .partner-catalog-product-with-image { grid-template-columns: 4rem minmax(0, 1fr); }
+  .partner-catalog-product-with-image .partner-catalog-product-buy { grid-column: 2; }
+}
+@media (max-width: 30rem) {
+  .partner-catalog-tools .filters, .partner-catalog-product:not(.partner-catalog-product-with-image) { grid-template-columns: minmax(0, 1fr); }
+}
 .partner-price-downloads { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-block-start: .5rem; }
 .partner-price-downloads a { display: inline-flex; align-items: center; min-block-size: 2.75rem; font-weight: 650; }
-.partner-workspace .product { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
-.partner-workspace .product p, .partner-workspace .product h3 { margin: 0; }
-.partner-workspace .product-image { width: 100%; aspect-ratio: 4 / 3; border-radius: .65rem; }
-.partner-workspace .product button { margin-top: auto; width: 100%; }
 .partner-sku, .partner-stock { font-size: .9rem; color: var(--muted); }
 .partner-price { font-size: 1.2rem; color: var(--red-strong); }
 .partner-orders-list li > button { justify-self: start; }

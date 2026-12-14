@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import claim_photos, claims, content, fulfillment, gopay, operations, partner_finance
+from . import catalog_browse, claim_photos, claims, content, fulfillment, gopay, operations, partner_finance
 from . import partner_price_list, partners, retail_ui, sales
 from .access import buyer_browser, financial_sites, password_user, sites_for, staff_role
 from .contracts import Problem, bad_input, forbidden, identity, missing, natural
@@ -245,7 +245,16 @@ def cabinet(request):
     order_filters = PartnerOrderFilters(request.GET)
     history = partner_history_query(request.GET, order_filters)
     query, order_query = history.get("q", ""), history.get("order_q", "")
-    product_feed = sales.catalog(request.user, site.pk, query=query, limit=100)
+    category = request.GET.get("category", "")[:120]
+    sort = request.GET.get("sort", "")
+    if sort not in ("price_asc", "price_desc"):
+        sort = ""
+    in_stock = request.GET.get("in_stock") == "1"
+    catalog_options = {"query": query, "sort": sort, "in_stock": in_stock, "limit": 100}
+    product_feed = sales.catalog(request.user, site.pk, category=category, **catalog_options)
+    if category and category not in product_feed["categories"]:
+        category = ""
+        product_feed = sales.catalog(request.user, site.pk, **catalog_options)
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
     repeat_order_id = None
     if requested_repeat := request.GET.get("repeat"):
@@ -272,6 +281,9 @@ def cabinet(request):
                         if claims_page.has_next() else "")
     return render(request, "commerce/partner_cabinet.html", {
         "site": site, "memberships": memberships, "products": product_feed["items"],
+        "catalog_categories": product_feed["categories"], "catalog_category": category,
+        "catalog_sorts": {key: catalog_browse.SORTS[key] for key in ("", "price_asc", "price_desc")},
+        "catalog_sort": sort, "catalog_in_stock": in_stock,
         "partner_nav": partner_navigation(request.user, site.pk),
         "orders": orders_page, "claims": claims_page, "q": query, "order_q": order_query,
         "repeat_order_id": repeat_order_id,

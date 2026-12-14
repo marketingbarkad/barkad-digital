@@ -5,9 +5,9 @@
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office partner-workspace" id="main-content" tabindex="-1">
-  <header class="partner-account-bar partner-welcome">
+  <header class="partner-account-bar partner-overview-header">
     <div>
-      {% if site %}<p>Кабинет партнёра</p>{% endif %}
+      {% if site %}<p class="partner-overview-company">Кабинет партнёра</p>{% endif %}
       <h1>{% if site %}{{ site.company.name }}{% else %}Кабинет партнёра{% endif %}</h1>
       {% if site %}<p>{{ site.name }}{% if site.address %} · {{ site.address }}{% endif %}</p>{% endif %}
     </div>
@@ -28,6 +28,14 @@
             <option value="{{ link.site_id }}" {% if link.site_id == site.pk %}selected{% endif %}>{{ link.site.company.name }} · {{ link.site.name }}</option>
           {% endfor %}</select></label>
           <label>Название или артикул <input type="search" name="q" maxlength="100" value="{{ q }}"></label>
+          <label>Категория <select name="category">
+            <option value="">Все категории</option>
+            {% for category in catalog_categories %}<option value="{{ category }}"{% if category == catalog_category %} selected{% endif %}>{{ category }}</option>{% endfor %}
+          </select></label>
+          <label>Сортировка <select name="sort">
+            {% for value, label in catalog_sorts.items %}<option value="{{ value }}"{% if value == catalog_sort %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></label>
+          <label class="partner-stock-filter"><input type="checkbox" name="in_stock" value="1"{% if catalog_in_stock %} checked{% endif %}> Только в наличии</label>
           <button>Применить</button>
         </form>
         <div class="partner-price-downloads" role="group" aria-label="Скачать прайс торговой точки">
@@ -35,20 +43,27 @@
           <a href="{% url 'partner_price_list' site.pk 'pdf' %}">Скачать прайс (PDF)</a>
         </div>
       </div>
-      <div class="products">
-        {% for item in products %}
-          <article class="product">
+      <section aria-labelledby="partner-catalog-results-title">
+        <h3 id="partner-catalog-results-title">Товары</h3>
+        <div class="partner-catalog-products">
+          {% for item in products %}
+          <article class="product partner-catalog-product{% if item.image %} partner-catalog-product-with-image{% endif %}">
             {% if item.image %}<img class="product-image" src="{{ item.image.variants.catalog|default:item.image.url }}" alt="{{ item.image.alt }}" width="{{ item.image.width }}" height="{{ item.image.height }}" loading="lazy">{% endif %}
-            {% if item.category %}<p class="category">{{ item.category }}</p>{% endif %}
-            <h3>{{ item.name }}</h3>
-            <span class="partner-sku">Арт. {{ item.sku }}</span>
-            <p><strong class="partner-price">{{ item.unit_price_minor|som }}</strong> / {{ item.unit }}</p>
-            <p class="partner-stock">Доступно {{ item.available }} · кратность {{ item.multiple }}</p>
-            <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" data-step="{{ item.multiple }}"
-              {% if item.available < item.multiple %}disabled{% endif %}>В корзину</button>
+            <div class="partner-catalog-product-info">
+              {% if item.category %}<p class="category">{{ item.category }}</p>{% endif %}
+              <h4>{{ item.name }}</h4>
+              <span class="partner-sku">Арт. {{ item.sku }}</span>
+            </div>
+            <div class="partner-catalog-product-buy">
+              <p><strong class="partner-price">{{ item.unit_price_minor|som }}</strong> / {{ item.unit }}</p>
+              <p class="partner-stock">Доступно {{ item.available }} · кратность {{ item.multiple }}</p>
+              <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" data-step="{{ item.multiple }}"
+                {% if item.available < item.multiple %}disabled{% endif %}>В корзину</button>
+            </div>
           </article>
-        {% empty %}<p class="work-item">{% if q %}По запросу товары не найдены.{% else %}Для точки не найдено товаров с согласованными ценами.{% endif %}</p>{% endfor %}
-      </div>
+          {% empty %}<p class="work-item">{% if q or catalog_category or catalog_in_stock %}По запросу товары не найдены.{% else %}Для точки не найдено товаров с согласованными ценами.{% endif %}</p>{% endfor %}
+        </div>
+      </section>
     </section>
     <aside class="checkout" id="partner-cart" aria-labelledby="basket-title" data-site="{{ site.pk }}" data-cart-account="{{ request.user.pk|unlocalize }}">
       <h2 id="basket-title" tabindex="-1">Корзина</h2>
