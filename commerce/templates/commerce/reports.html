@@ -7,6 +7,20 @@
   {% if preset %}<p><a href="{% url 'report_office' %}">К отчётам по заказам</a></p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if period %}
+  {% if delivery_totals %}
+  <section class="work-item" aria-labelledby="delivery-report-heading">
+    <h2 id="delivery-report-heading">Эффективность доставки</h2>
+    <p>{{ period.start }} — {{ period.end }} · {% if period.channel == "b2b" %}Опт{% elif period.channel == "b2c" %}Розница{% else %}Все каналы{% endif %}</p>
+    <dl>
+      <dt>Маршруты</dt><dd>{{ delivery_totals.route_count }}</dd>
+      <dt>Попытки доставки</dt><dd>{{ delivery_totals.total }}</dd>
+      <dt>Завершённые попытки</dt><dd>{{ delivery_totals.completed }}</dd>
+      <dt>Неудачные попытки</dt><dd>{{ delivery_totals.failed }}</dd>
+      <dt>Просроченные текущие попытки</dt><dd>{{ delivery_totals.overdue }}</dd>
+      <dt>Вместимость маршрутов</dt><dd>{{ delivery_totals.capacity }}</dd>
+    </dl>
+  </section>
+  {% else %}
   <form method="get" class="filters" aria-label="Фильтры отчёта">
     {% include "commerce/report_filters.html" %}
     <button>Применить</button>
@@ -14,6 +28,7 @@
   {% if overview %}
     {% include "commerce/order_kpi.html" %}
     <p><a href="/api/v1/office/orders.csv?{{ overview.export_query }}">Скачать CSV</a></p>
+  {% endif %}
   {% endif %}
   <p><a href="{% url 'assortment_office' %}">Ассортимент цифровых заказов</a></p>
   {% if staff_role == 'manager' or staff_role == 'director' %}
@@ -28,6 +43,7 @@
     <label>Отчёт <select name="dataset">
       <option value="orders">Цифровые заказы</option>
       <option value="assortment">Сводка по товарам</option>
+      {% if can_schedule %}<option value="delivery">Эффективность доставки</option>{% endif %}
     </select></label>
     <div class="filters">
       {% include "commerce/report_filters.html" %}
@@ -41,7 +57,7 @@
     <h3>{{ row.name }}</h3>
     <p>{{ row.parameters.start }} — {{ row.parameters.end }} · {{ row.parameters.channel }} {{ row.parameters.status }}</p>
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
-    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% else %}Скачать CSV заказов{% endif %}</a>
+    <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% else %}Скачать CSV заказов{% endif %}</a>
     {% if can_schedule %}
       {% if row.daily_result %}
       <p>
@@ -51,6 +67,8 @@
         за {% if row.daily_result.period_start %}{{ row.daily_result.period_start }} — {% endif %}{{ row.daily_result.date }}
         {% if row.parameters.dataset == "assortment" %}
           · Строк отчёта по товарам {{ row.daily_result.assortment_count }}
+        {% elif row.parameters.dataset == "delivery" %}
+          · Маршрутов {{ row.daily_result.delivery_totals.route_count }} · Неудачных попыток {{ row.daily_result.delivery_totals.failed }}
         {% else %}
           · Заказов {{ row.daily_result.orders }} · Сумма {{ row.daily_result.ordered_total_minor }} тыйын
         {% endif %}

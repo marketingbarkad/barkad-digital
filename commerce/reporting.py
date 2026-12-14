@@ -610,6 +610,11 @@ def save_report(user, data):
     dataset = text_field(data, "dataset", 16, required=False) or "orders"
     if dataset == "assortment":
         params["dataset"] = dataset
+    elif dataset == "delivery":
+        require_role(user, "director")
+        if status:
+            raise bad_input("status")
+        params["dataset"] = dataset
     elif dataset != "orders":
         raise bad_input("dataset")
     row, created = rows.get_or_create(user=user, name=name, defaults={"parameters": params})
@@ -629,8 +634,23 @@ def assortment_preset_filters(params):
     return Period.read(params).params() | {"status": params.get("status", "all")}
 
 
+def delivery_report(user, params):
+    from .delivery_overview import period_totals
+
+    require_role(user, "director")
+    period = Period.read(params)
+    with report_source("delivery_plans"):
+        return period_totals(period.start, period.end, period.channel, timezone.now())
+
+
 def export_preset(user, preset_id):
-    params = report_preset(saved_reports(user), preset_id).parameters
+    row = report_preset(saved_reports(user), preset_id)
+    params = row.parameters
+    if params.get("dataset") == "delivery":
+        totals = delivery_report(user, params)
+        return summary_download(*delivery_summary_file(
+            params["start"], params["end"], params["channel"], totals, row.report_language, ReportPreset.FileFormat.CSV,
+        ))
     if params.get("dataset") == "assortment":
         return export_assortment(user, assortment_preset_filters(params))
     return export_orders(user, params)
@@ -641,7 +661,10 @@ def export_daily_report(user, preset_id, file_format, expected_date=None):
     row = report_preset(saved_reports(user), preset_id)
     if not row.daily_result or (expected_date is not None and row.daily_result.get("date") != expected_date):
         raise missing()
-    filename, content, mime = daily_report_file(row, file_format)
+    return summary_download(*daily_report_file(row, file_format))
+
+
+def summary_download(filename, content, mime):
     content_type = f"{mime}; charset=utf-8" if isinstance(content, str) else mime
     response = HttpResponse(content, content_type=content_type)
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -665,7 +688,29 @@ ASSORTMENT_HEADERS = {
 }
 
 
+DELIVERY_REPORT_FIELDS = ("route_count", "total", "completed", "failed", "overdue", "capacity")
+DELIVERY_HEADERS = {
+    "ru": ("Начало периода", "Конец периода", "Канал", "Маршруты", "Попытки доставки", "Завершённые попытки",
+           "Неудачные попытки", "Просроченные текущие попытки", "Вместимость маршрутов", "Часовой пояс"),
+    "ky": ("Мезгилдин башталышы", "Мезгилдин аягы", "Канал", "Каттамдар", "Жеткирүү аракеттери",
+           "Аяктаган аракеттер", "Ийгиликсиз аракеттер", "Мөөнөтү өткөн учурдагы аракеттер",
+           "Каттамдардын сыйымдуулугу", "Убакыт алкагы"),
+}
+
+
+def delivery_summary_file(start, end, channel, totals, language, file_format):
+    columns = ("period_start", "date", "channel", *DELIVERY_REPORT_FIELDS, "timezone")
+    values = (start, end, channel, *(totals[field] for field in DELIVERY_REPORT_FIELDS), str(BISHKEK))
+    period = end if start == end else f"{start}-{end}"
+    return build_summary_file(f"barkad-delivery-{period}", DELIVERY_HEADERS.get(language, columns), (values,), file_format)
+
+
 def daily_report_file(row, file_format):
+    if "delivery_totals" in row.daily_result:
+        snapshot = row.daily_result
+        end = snapshot["date"]
+        return delivery_summary_file(snapshot.get("period_start", end), end, row.parameters["channel"],
+                                     snapshot["delivery_totals"], row.report_language, file_format)
     if "assortment_rows" in row.daily_result:
         snapshot = row.daily_result
         day = snapshot["date"]
@@ -778,6 +823,8 @@ def generate_daily_report(preset_id, today):
         _, rows = assortment(user, assortment_preset_filters(params))
         dataset = assortment_export_rows(rows)
         row.daily_result = {"date": end, "assortment_rows": dataset, "assortment_count": len(dataset)}
+    elif params.get("dataset") == "delivery":
+        row.daily_result = {"date": end, "delivery_totals": delivery_report(user, params)}
     else:
         metrics = dashboard(user, params)["metrics"]
         row.daily_result = {"date": end, **metrics}

@@ -438,6 +438,7 @@ def sales_order(request, order_id):
 @require_http_methods(["GET", "POST"])
 def reports(request):
     specs, period, overview, preset = [], {}, None, None
+    delivery_totals = None
     order_status, error, status = "", "", 200
     can_schedule = staff_role(request.user) == "director"
     try:
@@ -466,12 +467,15 @@ def reports(request):
                             daily_email_send_time=row.daily_email_send_time, daily_email_format=row.daily_email_format,
                             report_language=row.report_language, daily_email_mode=row.daily_email_mode)
             specs.append(spec)
-        overview = reporting.dashboard(request.user, params)
+        if preset and params.get("dataset") == "delivery":
+            delivery_totals = reporting.delivery_report(request.user, params)
+        else:
+            overview = reporting.dashboard(request.user, params)
     except Problem as problem:
         error, status = str(problem), problem.status
     return render(request, "commerce/reports.html", {
         "error": error, "specs": specs, "period": period, "overview": overview, "preset": preset, "can_schedule": can_schedule,
-        "order_status": order_status, "order_states": reporting.STATUS_LABELS,
+        "order_status": order_status, "order_states": reporting.STATUS_LABELS, "delivery_totals": delivery_totals,
         "report_cadences": ReportPreset.Cadence.choices, "report_file_formats": ReportPreset.FileFormat.choices,
         "report_languages": ReportPreset.ReportLanguage.choices, "report_delivery_modes": ReportPreset.DeliveryMode.choices,
     }, status=status)

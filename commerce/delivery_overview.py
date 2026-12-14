@@ -16,17 +16,7 @@ def progress():
     return Counter(total=0, completed=0, failed=0, overdue=0, capacity=0, route_count=0)
 
 
-def overview(user, params):
-    require_role(user, "logist", "director")
-    now = timezone.now()
-    day = date_field(params, "day", timezone.localtime(now).date())
-    channel = params.get("channel", "")
-    if channel and channel not in ("b2c", "b2b"):
-        raise bad_input("channel")
-
-    plans = DeliveryPlan.objects.filter(day=day)
-    if channel:
-        plans = plans.filter(channel=channel)
+def route_progress(plans, now):
     routes = {plan.pk: (plan, progress())
               for plan in plans.select_related("assignee").order_by("shift", "name", "pk")}
     for plan, counts in routes.values():
@@ -43,6 +33,31 @@ def overview(user, params):
         elif stop.is_current and timing(stop, *attempt_interval(stop), now) == "overdue":
             counts["overdue"] += 1
 
+    return routes
+
+
+def period_totals(start, end, channel, now):
+    plans = DeliveryPlan.objects.filter(day__range=(start, end))
+    if channel != "all":
+        plans = plans.filter(channel=channel)
+    totals = progress()
+    for _, counts in route_progress(plans, now).values():
+        totals.update(counts)
+    return dict(totals)
+
+
+def overview(user, params):
+    require_role(user, "logist", "director")
+    now = timezone.now()
+    day = date_field(params, "day", timezone.localtime(now).date())
+    channel = params.get("channel", "")
+    if channel and channel not in ("b2c", "b2b"):
+        raise bad_input("channel")
+
+    plans = DeliveryPlan.objects.filter(day=day)
+    if channel:
+        plans = plans.filter(channel=channel)
+    routes = route_progress(plans, now)
     employees = {}
     totals = progress()
     for plan, counts in routes.values():

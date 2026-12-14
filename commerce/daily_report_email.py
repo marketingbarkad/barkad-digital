@@ -91,18 +91,25 @@ def claim_message(preset_id, now):
         download_url = f"{origin}{path}?{urlencode({'date': end})}"
     period_label = end if start == end else f"{start} — {end}"
     assortment = "assortment_rows" in row.daily_result
+    delivery = "delivery_totals" in row.daily_result
     if row.report_language == ReportPreset.ReportLanguage.KYRGYZ:
         subject = f"Barkad Digital — буйрутмалар боюнча отчёт ({period_label})"
         body = "Буйрутмалар боюнча отчёт тиркемеде."
         if assortment:
             subject = f"Barkad Digital — товарлар боюнча отчёт ({period_label})"
             body = "Товарлар боюнча отчёт тиркемеде."
+        elif delivery:
+            subject = f"Barkad Digital — жеткирүүнүн натыйжалуулугу ({period_label})"
+            body = "Жеткирүү боюнча отчёт тиркемеде."
     else:
         subject = f"Barkad Digital — сводка заказов за {period_label}"
         body = "Сводка заказов во вложении."
         if assortment:
             subject = f"Barkad Digital — сводка по товарам за {period_label}"
             body = "Сводка по товарам во вложении."
+        elif delivery:
+            subject = f"Barkad Digital — эффективность доставки за {period_label}"
+            body = "Сводка по доставке во вложении."
     if send_link:
         instruction = ("Отчётту жүктөө үчүн Back Office кызматына кириңиз."
                        if row.report_language == ReportPreset.ReportLanguage.KYRGYZ
