@@ -9,7 +9,9 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from openpyxl import load_workbook
 
-from commerce.models import Company, Membership, Order, OrderLine, Product, ReportPreset, Site, StaffProfile
+from commerce.models import (
+    Company, Delivery, DeliveryPlan, Membership, Order, OrderLine, Product, ReportPreset, Site, StaffProfile,
+)
 
 
 API = "/api/v1"
@@ -502,4 +504,52 @@ class OfficeRegistryTests(TestCase):
             call_command("deliver_daily_order_reports", stdout=StringIO())
         message, = mail.outbox
         self.assertIn("по товарам", message.subject)
+        self.assertEqual(message.attachments[0][1], content)
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_weekly_delivery_summary_uses_route_dates_and_channel(self):
+        director = get_user_model().objects.create_user("delivery-report-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        payload = {"name": "Доставка за неделю", "dataset": "delivery", "start": "2026-11-23",
+                   "end": "2026-11-29", "channel": "b2c"}
+        self.client.force_login(self.first)
+        self.assertEqual(self.client.post("/office/reports/", payload).status_code, 403)
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 23, 2, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            self.assertContains(self.client.get("/office/reports/"), 'value="delivery"')
+            self.assertRedirects(self.client.post("/office/reports/", payload), "/office/reports/")
+            preset = ReportPreset.objects.get(user=director)
+            url = f"/office/reports/{preset.pk}"
+            self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1", "cadence": "weekly"}), "/office/reports/")
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")
+        for day, channel, statuses in (
+            (22, "b2c", ["delivered"]), (23, "b2c", ["delivered", "failed", "cancelled"]),
+            (29, "b2c", ["partial", "in_transit"]), (29, "b2b", ["delivered"]), (30, "b2c", ["delivered"]),
+        ):
+            plan = DeliveryPlan.objects.create(name="Маршрут", day=date(2026, 11, day), channel=channel,
+                                               capacity=5, assignee=director)
+            for status in statuses:
+                key = f"{day}-{channel}-{status}"
+                order = Order.objects.create(user=self.client_user, idempotency_key=key, total_minor=100,
+                                             address="Скрытый адрес", contact="+996555020000", pricing={
+                                                 "delivery_window": {"starts_at": "2026-11-29T08:00:00+00:00",
+                                                                     "ends_at": "2026-11-29T10:00:00+00:00"},
+                                             })
+                Delivery.objects.create(order=order, plan=plan, assignee=director, status=status)
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 29, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            report = self.client.get(f"/office/reports/?preset={preset.pk}")
+            self.assertContains(report, "Эффективность доставки")
+            content = self.client.get(f"{url}/daily.csv").content.decode("utf-8")
+            self.assertNotIn("Скрытый адрес", content)
+            self.assertNotIn("+996555020000", content)
+            self.assertEqual(list(DictReader(StringIO(content.lstrip("\ufeff")))), [
+                {"period_start": "2026-11-23", "date": "2026-11-29", "channel": "b2c", "route_count": "2",
+                 "total": "4", "completed": "3", "failed": "1", "overdue": "1", "capacity": "10", "timezone": "Asia/Bishkek"},
+            ])
+            manual = self.client.get(f"{API}/office/saved-reports/{preset.pk}/export")
+            self.assertEqual(manual.content.decode("utf-8"), content)
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        message, = mail.outbox
+        self.assertIn("доставки", message.subject)
         self.assertEqual(message.attachments[0][1], content)
