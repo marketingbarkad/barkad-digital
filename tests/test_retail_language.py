@@ -15,6 +15,14 @@ class RetailLanguageTests(TestCase):
             "id": challenge["id"], "code": challenge["demo_code"],
         }, content_type="application/json", HTTP_X_CSRFTOKEN=browser.cookies["csrftoken"].value)
 
+    def test_checkout_title_names_the_section_in_both_languages(self):
+        for language, title in (("ru", "Оформление заказа"), ("ky", "Буйрутманы тариздөө")):
+            with self.subTest(language=language):
+                response = self.client.get("/", {"language": language})
+                self.assertContains(response, 'aria-labelledby="checkout-title"')
+                self.assertContains(response, f'<h3 id="checkout-title">{title}</h3>')
+                self.assertContains(response, 'id="payment-method"')
+
     def test_guest_language_reaches_product_and_persists_after_new_buyer_signs_in(self):
         browser = Client(enforce_csrf_checks=True)
         product = Product.objects.create(external_id="locale-sku", sku="L001", name="Манты",

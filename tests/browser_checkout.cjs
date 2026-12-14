@@ -17,7 +17,10 @@ async function run() {
     const add = page.getByRole('button', { name: 'В корзину' }).first();
     const name = await add.getAttribute('data-name');
     await add.click();
-    await add.click();
+    const increase = page.getByRole('button', { name: 'Увеличить количество: ' + name });
+    await increase.waitFor({ timeout: 4000 });
+    await increase.press('Enter');
+    assert.equal(await increase.evaluate((button) => button === document.activeElement), true);
     const twoItems = page.locator('#basket li').filter({ hasText: name + ' × 2' });
     await twoItems.waitFor();
     await page.reload();
@@ -26,6 +29,7 @@ async function run() {
     await page.reload();
     const savedItem = page.locator('#basket li').filter({ hasText: name + ' × 1' });
     await savedItem.waitFor({ timeout: 4000 });
+    await page.getByRole('heading', { name: 'Оформление заказа', exact: true }).waitFor();
     await page.getByLabel('Телефон').fill('+996555' + String(randomInt(0, 1_000_000)).padStart(6, '0'));
     await page.getByRole('button', { name: 'Запросить код' }).click();
     const status = page.locator('#status');
