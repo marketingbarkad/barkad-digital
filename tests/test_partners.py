@@ -99,6 +99,39 @@ class PartnersTests(TestCase):
         empty = self.client.get('/business/account/', {'site': self.site_b.pk, 'q': 'нет совпадений'})
         self.assertContains(empty, 'По запросу товары не найдены.')
 
+    def test_wholesale_catalog_filters_categories_within_the_selected_price_list(self):
+        Membership.objects.create(user=self.client_a, site=self.site_b)
+        other = Product.objects.create(external_id="1c-3", sku="S-3", name="Колбаса", category="Колбасы",
+                                       unit="уп.", retail_price_minor=30000, available=12)
+        SitePrice.objects.create(site=self.site_b, product=other, amount_minor=22000, multiple=3)
+        self.client.force_login(self.client_a)
+        url = "/business/account/"
+        page = self.client.get(url, {"site": self.site_a.pk, "q": "S-1", "category": "Заморозка"})
+        self.assertContains(page, '<option value="Заморозка" selected>Заморозка</option>', html=True)
+        self.assertNotContains(page, '<option value="Колбасы">')
+        self.assertEqual([item["sku"] for item in page.context["products"]], ["S-1"])
+        self.assertContains(page, 'aria-labelledby="partner-catalog-results-title"')
+        switched = self.client.get(url, {"site": self.site_b.pk, "category": "Заморозка"})
+        self.assertContains(switched, '<option value="Колбасы">Колбасы</option>', html=True)
+        self.assertEqual([item["sku"] for item in switched.context["products"]], ["S-3"])
+
+    def test_wholesale_stock_filter_uses_one_full_pack_and_sort_uses_the_selected_price(self):
+        Membership.objects.create(user=self.client_a, site=self.site_b)
+        SitePrice.objects.create(site=self.site_b, product=self.product, amount_minor=900, multiple=1)
+        for sku, amount, available in (("S-3", 13000, 8), ("S-4", 1000, 2)):
+            product = Product.objects.create(external_id=sku, sku=sku, name=sku, unit="уп.",
+                                             category="Заморозка", retail_price_minor=50000, available=available)
+            SitePrice.objects.create(site=self.site_a, product=product, amount_minor=amount, multiple=2)
+            if sku == "S-4":
+                OrderLine.objects.create(order=self.order, product=product, sku=sku, name=sku, unit="уп.",
+                                         unit_price_minor=amount, quantity=1, held=True)
+        self.client.force_login(self.client_a)
+        page = self.client.get("/business/account/", {"site": self.site_a.pk, "in_stock": "1", "sort": "price_asc"})
+        self.assertEqual([(item["sku"], item["unit_price_minor"]) for item in page.context["products"]],
+                         [("S-3", 13000), ("S-1", 18000)])
+        self.assertContains(page, '<input type="checkbox" name="in_stock" value="1" checked>', html=True)
+        self.assertContains(page, '<option value="price_asc" selected>Сначала дешевле</option>', html=True)
+
     def test_web_application_groups_fields_and_explains_tax_id_format(self):
         response = self.client.get("/business/")
         for legend in ("Компания", "Контакты", "Доставка и закупки"):
