@@ -133,7 +133,7 @@ class RetailHeaderTests(TestCase):
                 self.assertIn('action="/#catalog"', header)
                 self.assertIn(f'name="language" value="{code}"', header)
                 self.assertIn('class="store-languages"', header)
-                self.assertIn(f'href="/#phone-form">{account}</a>', header)
+                self.assertIn(f'href="/#buyer-sign-in">{account}</a>', header)
                 self.assertIn('href="/#basket-title"', header)
                 self.assertIn('id="header-cart-count"', header)
                 self.assertNotIn('href="/office/"', response.content.decode())

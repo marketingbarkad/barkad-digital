@@ -15,6 +15,18 @@ class RetailLanguageTests(TestCase):
             "id": challenge["id"], "code": challenge["demo_code"],
         }, content_type="application/json", HTTP_X_CSRFTOKEN=browser.cookies["csrftoken"].value)
 
+    def test_checkout_exposes_localized_phone_sign_in_steps(self):
+        for language, title, edit in (
+            ("ru", "Вход по телефону", "Изменить номер"),
+            ("ky", "Телефон аркылуу кирүү", "Номерди өзгөртүү"),
+        ):
+            with self.subTest(language=language):
+                response = Client().get("/", {"language": language})
+                self.assertContains(response, 'aria-labelledby="buyer-sign-in-title"')
+                self.assertContains(response, f'<h4 id="buyer-sign-in-title">{title}</h4>', html=True)
+                self.assertContains(response, f'<button id="change-sign-in-phone" type="button">{edit}</button>', html=True)
+                self.assertContains(response, 'autocomplete="one-time-code"')
+
     def test_checkout_title_names_the_section_in_both_languages(self):
         for language, title in (("ru", "Оформление заказа"), ("ky", "Буйрутманы тариздөө")):
             with self.subTest(language=language):
