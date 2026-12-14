@@ -170,10 +170,19 @@ def payment_review_filters(params):
 @never_cache
 @login_required
 @require_http_methods(["GET"])
-def finance_verification(request):
+def finance_verification(request, file_format=None):
+    if file_format:
+        try:
+            return payment_register.export_summary(request.user, request.GET, file_format)
+        except Problem as problem:
+            return render(request, "commerce/payment_verification.html", {"error": str(problem)}, status=problem.status)
+
     def load_rows():
         rows = payment_register.register(request.user, request.GET, *paging(request))
-        return rows | {"review_query": urlencode(payment_review_filters(request.GET))}
+        filters = payment_review_filters(request.GET)
+        review_query = urlencode(filters)
+        filters.pop("limit", None)
+        return rows | {"review_query": review_query, "export_query": urlencode(filters)}
 
     return register_page(request, "commerce/payment_verification.html", load_rows)
 

@@ -1,12 +1,13 @@
 import uuid
 
-from django.db.models import BooleanField, Case, CharField, OuterRef, Q, Subquery, Value, When
+from django.db.models import BooleanField, Case, CharField, Count, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import Cast, Coalesce, Replace
 from django.utils.dateparse import parse_date
 
 from . import gopay
 from .contracts import Problem, bad_input, forbidden, missing, text_field
 from .models import FreedomPayTestPayment, GoPayDiscrepancy, GoPayDiscrepancyReview, GoPayPayment, GoPayStatusChange
+from .reporting import BISHKEK, build_summary_file, csv_text, record_report_activity, report_source, summary_download
 
 
 PROVIDERS = {"gopay": "GoPay", "freedompay": "Freedom Pay"}
@@ -115,7 +116,7 @@ def discrepancy_view(row):
             }}
 
 
-def register(user, params, offset, limit):
+def filtered_register(user, params):
     gopay.require_verification_access(user)
     provider = selected(params, "provider", PROVIDERS)
     channel = selected(params, "channel", CHANNELS)
@@ -128,10 +129,8 @@ def register(user, params, offset, limit):
     start, end = date_value(params, "from"), date_value(params, "to")
     if start and end and start > end:
         raise bad_input("to")
-    records = [date_range(rows, "created_at", start, end).values(*COLUMNS)
-               for rows in payment_rows(provider, channel, method, status, query)]
-    unified = records[0].union(*records[1:], all=True) if len(records) > 1 else records[0]
-    payments = list(unified.order_by("-created_at", "-id")[offset:offset + limit + 1])
+    payments = [date_range(rows, "created_at", start, end)
+                for rows in payment_rows(provider, channel, method, status, query)]
     discrepancies = GoPayDiscrepancy.objects.all() if provider != "freedompay" else GoPayDiscrepancy.objects.none()
     discrepancies = date_range(discrepancies, "created_at", start, end)
     if review:
@@ -139,6 +138,17 @@ def register(user, params, offset, limit):
     if query:
         discrepancies = discrepancies.filter(Q(order_ref__icontains=query.replace("-", ""))
                                              | Q(provider_id__icontains=query))
+    filters = {"provider": provider, "channel": channel, "method": method, "status": status, "review": review,
+               "from": start.isoformat() if start else "", "to": end.isoformat() if end else "",
+               "search_applied": bool(query)}
+    return payments, discrepancies, {field: value for field, value in filters.items() if value}
+
+
+def register(user, params, offset, limit):
+    matching_payments, discrepancies, _ = filtered_register(user, params)
+    records = [rows.values(*COLUMNS) for rows in matching_payments]
+    unified = records[0].union(*records[1:], all=True) if len(records) > 1 else records[0]
+    payments = list(unified.order_by("-created_at", "-id")[offset:offset + limit + 1])
     discrepancies = list(discrepancies.select_related("review__reviewer")
                          .order_by("-created_at", "-pk")[offset:offset + limit + 1])
     return {
@@ -149,3 +159,24 @@ def register(user, params, offset, limit):
         "filters": {"provider": PROVIDERS, "channel": CHANNELS, "method": METHODS, "status": STATUSES,
                     "review": REVIEW_STATES},
     }
+
+
+def export_summary(user, params, file_format):
+    payments, discrepancies, filters = filtered_register(user, params)
+    with report_source("payment_verification"):
+        totals = [group for source in payments for group in source.order_by().values(
+            "provider", "channel", "status",
+        ).annotate(count=Count("pk"), amount_minor=Sum("amount_minor")).order_by("provider", "channel", "status")]
+        differences = list(discrepancies.order_by().annotate(review_state=Case(
+            When(review__isnull=True, then=Value("pending")), default=Value("reviewed"),
+        )).values("reason", "review_state").annotate(count=Count("pk")).order_by("reason", "review_state"))
+    rows = [("payments", row["provider"], row["channel"], csv_text(row["status"]), "", row["count"], row["amount_minor"])
+            for row in totals]
+    rows.extend(("discrepancies", "gopay", "", csv_text(row["reason"]), row["review_state"], row["count"], None)
+                for row in differences)
+    columns = ("section", "provider", "channel", "status", "review", "count", "amount_minor", "currency", "mode", "from", "to", "timezone")
+    metadata = ("KGS", "test", filters.get("from", ""), filters.get("to", ""), str(BISHKEK))
+    response = summary_download(*build_summary_file("barkad-payment-verification-test", columns,
+                                                     ((*row, *metadata) for row in rows), file_format))
+    record_report_activity(user, "payment_check", filters, file_format=file_format)
+    return response

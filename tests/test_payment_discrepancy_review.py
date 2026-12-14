@@ -121,7 +121,7 @@ class PaymentDiscrepancyReviewTests(TestCase):
         self.reviewer.user_permissions.clear()
         self.assertEqual(self.client.get(csv_url).status_code, 403)
         self.assertEqual(list(ReportActivity.objects.order_by("pk").values_list("dataset", "file_format", "filters")), [
-            ("payment_verification", "csv", {"from": "2026-12-14", "to": "2026-12-14"}),
-            ("payment_verification", "xlsx", {"from": "2026-12-14", "to": "2026-12-14", "provider": "gopay",
+            ("payment_check", "csv", {"from": "2026-12-14", "to": "2026-12-14"}),
+            ("payment_check", "xlsx", {"from": "2026-12-14", "to": "2026-12-14", "provider": "gopay",
                                              "search_applied": True}),
         ])

@@ -28,6 +28,10 @@
     </select></label>
     <button>Показать</button>
   </form>
+  <p>
+    <a class="button" href="{% url 'finance_verification_csv' %}{% if export_query %}?{{ export_query }}{% endif %}">Скачать CSV учебной сводки</a>
+    <a class="button" href="{% url 'finance_verification_xlsx' %}{% if export_query %}?{{ export_query }}{% endif %}">Скачать Excel учебной сводки</a>
+  </p>
   <h2>Платежи</h2>
   <div class="table-wrap"><table>
     <thead><tr><th scope="col">Заказ и клиент</th><th scope="col">Канал</th><th scope="col">Провайдер и способ</th><th scope="col">Внешний ID</th><th scope="col">Статус и источник</th><th scope="col">Сумма, тыйын</th><th scope="col">Обновлено</th></tr></thead>
