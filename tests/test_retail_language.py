@@ -105,6 +105,33 @@ class RetailLanguageTests(TestCase):
                     self.assertContains(response, f'id="{section}" aria-labelledby="{section}-title"')
                 self.assertContains(response, 'action="/account/logout/"')
 
+    def test_order_details_separate_tracking_and_summary_in_both_languages(self):
+        user = get_user_model().objects.create_user("customer:+996555015308")
+        profile = CustomerProfile.objects.create(user=user)
+        order = Order.objects.create(user=user, status="fulfilled", total_minor=12000,
+                                     address="Чүй 12", payment_method="cash_on_delivery",
+                                     idempotency_key="order-summary", request_hash="test")
+        product = Product.objects.create(external_id="summary-product", sku="SUM01", name="Манты",
+                                         retail_price_minor=6000)
+        OrderLine.objects.create(order=order, product=product, sku=product.sku, name=product.name,
+                                 unit="уп.", unit_price_minor=6000, quantity=2, held=False)
+        self.client.force_login(user)
+        for language, title, total in (
+            ("ru", "Состав заказа", "Итого по заказу"),
+            ("ky", "Буйрутманын курамы", "Буйрутманын жалпы суммасы"),
+        ):
+            with self.subTest(language=language):
+                profile.language = language
+                profile.save(update_fields=["language"])
+                response = self.client.get(f"/account/orders/{order.pk}/")
+                self.assertContains(response, 'aria-labelledby="tracking-title"')
+                self.assertContains(response, 'aria-labelledby="buyer-order-items-title"')
+                self.assertContains(response, f'<h2 id="buyer-order-items-title">{title}</h2>', html=True)
+                self.assertContains(response, total)
+                self.assertContains(response, "120,00 сом")
+                self.assertContains(response, "Чүй 12")
+                self.assertContains(response, f'href="/?repeat={order.pk}#basket-title"')
+
     def test_order_details_localize_order_and_claim_states(self):
         user = get_user_model().objects.create_user("customer:+996555015306")
         CustomerProfile.objects.create(user=user, language="ky")
