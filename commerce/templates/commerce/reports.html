@@ -74,6 +74,9 @@
     <a class="button" href="{% url 'report_office' %}?preset={{ row.id }}">Открыть отчёт</a>
     <a class="button" href="{{ row.export_url }}">{% if row.parameters.dataset == "assortment" %}Скачать CSV по товарам{% elif row.parameters.dataset == "delivery" %}Скачать CSV доставки{% elif row.parameters.dataset == "marketing" %}Скачать CSV маркетинга{% elif row.parameters.dataset == "company_kpi" %}Скачать CSV показателей{% else %}Скачать CSV заказов{% endif %}</a>
     {% if row.can_schedule %}
+      {% if row.pending_period %}
+      <p role="status">Нет сводки за период {{ row.pending_period.0 }} — {{ row.pending_period.1 }}.</p>
+      {% endif %}
       {% if row.daily_result %}
       <p>
         {% if row.daily_result.cadence == "monthly" %}Последний ежемесячный отчёт

@@ -461,10 +461,12 @@ def reports(request):
                 return redirect(f"{reverse('assortment_office')}?{query}")
         period = reporting.Period.read(params).params()
         order_status = reporting.order_status(params)
+        today = timezone.localdate(timezone=reporting.BISHKEK)
         for row in rows[:100]:
             spec = reporting.preset_view(row)
             if row.parameters.get("dataset", "orders") in scheduled_datasets:
-                spec.update(can_schedule=True, daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
+                spec.update(can_schedule=True, pending_period=reporting.pending_report_period(row, today),
+                            daily_from=row.daily_from, daily_result=row.daily_result, daily_email_to=row.daily_email_to,
                             daily_email_delivery=row.daily_email_delivery, report_cadence=row.report_cadence,
                             daily_email_send_time=row.daily_email_send_time, daily_email_format=row.daily_email_format,
                             report_language=row.report_language, daily_email_mode=row.daily_email_mode)

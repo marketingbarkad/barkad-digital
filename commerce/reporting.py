@@ -988,25 +988,39 @@ def closed_report_period(row, today):
     return start.isoformat(), end.isoformat()
 
 
+def pending_report_period(row, today):
+    period = closed_report_period(row, today)
+    if period and row.daily_result.get("date", "") < period[1]:
+        return period
+    return None
+
+
 def generate_daily_reports():
     today = timezone.localdate(timezone=BISHKEK)
     due = ReportPreset.objects.filter(daily_from__lt=today, user__is_active=True).filter(
         Q(user__staff_profile__role="director") | Q(user__staff_profile__role="logist", parameters__dataset="delivery")
         | Q(parameters__dataset="marketing"),
     )
-    preset_ids = list(due.values_list("pk", flat=True))
-    return sum(generate_daily_report(preset_id, today) for preset_id in preset_ids)
+    preset_ids = list(due.order_by("pk").values_list("pk", flat=True))
+    generated = failed = 0
+    for preset_id in preset_ids:
+        try:
+            generated += generate_daily_report(preset_id, today)
+        except Problem as problem:
+            failed += 1
+            logger.error("Scheduled report %s failed (%s)", preset_id, problem.code)
+    if failed:
+        raise Problem("scheduled_reports_failed", f"Сформировано сводок: {generated}. Ошибок: {failed}.", 503)
+    return generated
 
 
 @transaction.atomic
 def generate_daily_report(preset_id, today):
     row = ReportPreset.objects.select_for_update().filter(pk=preset_id, daily_from__lt=today).first()
-    period = closed_report_period(row, today) if row else None
+    period = pending_report_period(row, today) if row else None
     if period is None:
         return False
     start, end = period
-    if row.daily_result.get("date", "") >= end:
-        return False
     if not can_run_scheduled_report(row):
         return False
     user = row.user
