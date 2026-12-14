@@ -99,6 +99,40 @@ class PartnersTests(TestCase):
         empty = self.client.get('/business/account/', {'site': self.site_b.pk, 'q': 'нет совпадений'})
         self.assertContains(empty, 'По запросу товары не найдены.')
 
+    def test_web_application_groups_fields_and_explains_tax_id_format(self):
+        response = self.client.get("/business/")
+        for legend in ("Компания", "Контакты", "Доставка и закупки"):
+            self.assertContains(response, f"<legend>{legend}</legend>", html=True)
+        self.assertContains(response, 'aria-describedby="application-tax-id-hint"')
+        self.assertContains(response, 'id="application-tax-id-hint"')
+
+    def test_web_application_links_to_invalid_field_and_keeps_submitted_values(self):
+        key = self.client.get("/business/").context["key"]
+        response = self.client.post("/business/", {
+            "key": key, "company_name": "Учебный магазин", "tax_id": "123",
+        })
+        self.assertContains(response, 'href="#application-tax_id"', status_code=400)
+        self.assertContains(response, 'aria-invalid="true"', status_code=400)
+        self.assertContains(response, 'value="Учебный магазин"', status_code=400)
+        self.assertContains(response, f'name="key" value="{key}"', status_code=400)
+        self.assertFalse(PartnerApplication.objects.exists())
+
+    def test_web_application_shows_receipt_once_for_repeated_submission(self):
+        key = self.client.get("/business/").context["key"]
+        fields = {
+            "key": key, "company_name": "Учебное кафе", "tax_id": "12345678901234",
+            "kind": "store", "contact_name": "Учебный контакт", "phone": "+996555018017",
+            "site_name": "Первая точка", "delivery_address": "Бишкек, учебный адрес",
+        }
+        for _ in range(2):
+            response = self.client.post("/business/", fields)
+            self.assertContains(response, 'aria-labelledby="application-receipt-title"')
+            self.assertContains(response, "Заявка принята")
+        application = PartnerApplication.objects.get(idempotency_key=key)
+        self.assertContains(response, str(application.pk))
+        self.assertNotContains(response, 'name="company_name"')
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_partner_login_provides_password_visibility_control_and_application_link(self):
         response = self.client.get("/business/sign-in/")
         self.assertContains(response, 'aria-labelledby="partner-form-heading"')
