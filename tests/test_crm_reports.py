@@ -9,7 +9,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from openpyxl import load_workbook
 
-from commerce.models import Company, Membership, Order, ReportPreset, Site, StaffProfile
+from commerce.models import Company, Membership, Order, OrderLine, Product, ReportPreset, Site, StaffProfile
 
 
 API = "/api/v1"
@@ -444,3 +444,47 @@ class OfficeRegistryTests(TestCase):
         preset.daily_result["date"] = "2026-11-20"
         preset.save(update_fields=("daily_result",))
         self.assertEqual(self.client.get(download).status_code, 404)
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_weekly_assortment_summary_uses_saved_filters_and_order_line_prices(self):
+        director = get_user_model().objects.create_user("assortment-director", email="director@example.com")
+        StaffProfile.objects.create(user=director, role="director")
+        filters = {"start": "2026-11-23", "end": "2026-11-29", "channel": "b2b", "status": "fulfilled"}
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 23, 1, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            self.assertContains(self.client.get("/office/reports/"), 'value="assortment"')
+            self.assertRedirects(self.client.post("/office/reports/", filters | {"name": "Товары за неделю",
+                                                                                "dataset": "assortment"}), "/office/reports/")
+            preset = ReportPreset.objects.get(user=director)
+            url = f"/office/reports/{preset.pk}"
+            self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1", "cadence": "weekly"}), "/office/reports/")
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")
+        product = Product.objects.create(external_id="weekly-sku", sku="weekly-sku", name="Новое имя",
+                                         category="Пельмени", retail_price_minor=9900)
+        for key, status, day, hour, quantity, price in (
+            ("include-one", "fulfilled", 22, 18, 2, 550), ("include-two", "fulfilled", 29, 17, 3, 700),
+            ("before-week", "fulfilled", 22, 17, 9, 900), ("cancelled", "cancelled", 25, 17, 9, 900),
+            ("next-week", "fulfilled", 29, 18, 9, 900),
+        ):
+            order = Order.objects.create(user=self.client_user, site=self.site, status=status, idempotency_key=key,
+                                         total_minor=quantity * price)
+            Order.objects.filter(pk=order.pk).update(created_at=datetime(2026, 11, day, hour, tzinfo=timezone.utc))
+            OrderLine.objects.create(order=order, product=product, sku=product.sku, name="Имя в заказе", unit="pack",
+                                     quantity=quantity, unit_price_minor=price)
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 29, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            self.assertContains(self.client.get("/office/reports/"), "Строк отчёта по товарам 1")
+            self.assertRedirects(self.client.get(f"/office/reports/?preset={preset.pk}"),
+                                 "/office/reports/assortment/?start=2026-11-23&end=2026-11-29&channel=b2b&status=fulfilled")
+            response = self.client.get(f"{url}/daily.csv")
+            self.assertIn("barkad-weekly-assortment-2026-11-23-2026-11-29.csv", response["Content-Disposition"])
+            content = response.content.decode("utf-8")
+            rows = list(DictReader(StringIO(content.lstrip("\ufeff"))))
+            self.assertEqual(rows, [{"period_start": "2026-11-23", "date": "2026-11-29", "channel": "b2b",
+                                     "order_status": "fulfilled", "sku": "weekly-sku", "name": "Имя в заказе",
+                                     "category": "Пельмени", "unit": "pack", "orders": "2", "quantity": "5",
+                                     "line_value_minor": "3200", "currency": "KGS", "timezone": "Asia/Bishkek"}])
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+        message, = mail.outbox
+        self.assertIn("по товарам", message.subject)
+        self.assertEqual(message.attachments[0][1], content)
