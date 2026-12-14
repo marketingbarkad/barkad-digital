@@ -93,6 +93,7 @@ def claim_message(preset_id, now):
     assortment = "assortment_rows" in row.daily_result
     delivery = "delivery_totals" in row.daily_result
     marketing = "marketing_totals" in row.daily_result
+    company_kpi = "company_kpi" in row.daily_result
     if row.report_language == ReportPreset.ReportLanguage.KYRGYZ:
         subject = f"Barkad Digital — буйрутмалар боюнча отчёт ({period_label})"
         body = "Буйрутмалар боюнча отчёт тиркемеде."
@@ -105,6 +106,9 @@ def claim_message(preset_id, now):
         elif marketing:
             subject = f"Barkad Digital — маркетингдин жыйынтыктары ({period_label})"
             body = "Маркетинг боюнча отчёт тиркемеде."
+        elif company_kpi:
+            subject = f"Barkad Digital — компаниянын операциялык KPI көрсөткүчтөрү ({period_label})"
+            body = "Буйрутмалар боюнча KPI отчёту тиркемеде."
     else:
         subject = f"Barkad Digital — сводка заказов за {period_label}"
         body = "Сводка заказов во вложении."
@@ -117,6 +121,9 @@ def claim_message(preset_id, now):
         elif marketing:
             subject = f"Barkad Digital — результаты маркетинга за {period_label}"
             body = "Сводка по маркетингу во вложении."
+        elif company_kpi:
+            subject = f"Barkad Digital — операционные KPI компании за {period_label}"
+            body = "Сводка показателей по заказам во вложении."
     if send_link:
         instruction = ("Отчётту жүктөө үчүн Back Office кызматына кириңиз."
                        if row.report_language == ReportPreset.ReportLanguage.KYRGYZ

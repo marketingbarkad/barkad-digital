@@ -472,6 +472,8 @@ def reports(request):
         elif preset and params.get("dataset") == "marketing":
             totals = reporting.marketing_report(request.user, params)
             marketing_rows = [(labels[0], totals[key]) for key, labels in reporting.MARKETING_METRICS.items()]
+        elif preset and params.get("dataset") == "company_kpi":
+            overview = reporting.company_kpi_report(request.user, params)
         else:
             overview = reporting.dashboard(request.user, params)
     except Problem as problem:

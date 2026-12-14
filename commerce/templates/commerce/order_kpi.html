@@ -3,6 +3,13 @@
   <dl class="office-metrics">
     <div><dt>{{ overview.kpi.orders.label }}</dt><dd>{{ overview.metrics.orders }}</dd></div>
     <div><dt>{{ overview.kpi.ordered_total_minor.label }}</dt><dd data-minor="{{ overview.metrics.ordered_total_minor|unlocalize }}">{% if director_dashboard == 'director' %}{{ overview.metrics.ordered_total_minor|som }}{% else %}{{ overview.metrics.ordered_total_minor }} <small>{{ overview.kpi.ordered_total_minor.unit }}</small>{% endif %}</dd></div>
+    {% if overview.operational_kpi %}
+      <div><dt>{{ overview.kpi.fulfilled_orders.label }}</dt><dd>{{ overview.operational_kpi.fulfilled_orders }}</dd></div>
+      <div><dt>{{ overview.kpi.cancelled_orders.label }}</dt><dd>{{ overview.operational_kpi.cancelled_orders }}</dd></div>
+      <div><dt>{{ overview.kpi.cancelled_share_percent.label }}</dt><dd>
+        {% if overview.operational_kpi.cancelled_share_percent is None %}Нет заказов{% else %}{{ overview.operational_kpi.cancelled_share_percent|floatformat:2 }} %{% endif %}
+      </dd></div>
+    {% endif %}
     {% if director_dashboard == 'director' and overview.period.channel == 'all' %}
       {% for channel, totals in overview.channels.items %}
       <div data-channel="{{ channel }}">

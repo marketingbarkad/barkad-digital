@@ -38,6 +38,15 @@ ORDER_KPI = {
     "ordered_total_minor": {"label": "Сумма заказов", "unit": "тыйын",
                             "formula": "Сумма итоговых значений цифровых заказов по выбранным фильтрам."},
 }
+ORDER_OUTCOME_KPI = {
+    "fulfilled_orders": {"label": "Доставленные заказы", "unit": "заказы",
+                         "formula": "Заказы выбранного периода со статусом «Доставлен» на момент расчёта."},
+    "cancelled_orders": {"label": "Отменённые заказы", "unit": "заказы",
+                         "formula": "Заказы выбранного периода со статусом «Отменён» на момент расчёта."},
+    "cancelled_share_percent": {"label": "Доля отмен", "unit": "%",
+                                "formula": "Отменённые заказы / все заказы выбранного периода и канала × 100."
+                                           " При отсутствии заказов показатель не рассчитывается."},
+}
 REPORT_ROLES = {"manager", "warehouse", "logist", "director"}
 STATUS_LABELS = {
     "accepted": "Принят", "confirmed": "Подтверждён", "in_progress": "В работе",
@@ -180,6 +189,15 @@ def dashboard(user, params, *, include_director_details=False):
                 for channel in ("b2c", "b2b") if period.channel in ("all", channel)
             }
         result.update(kpi=ORDER_KPI, order_status=status, accounting_revenue_minor=None, export_query=urlencode(filters))
+        if role == "director" and not status:
+            cancelled = states.get("cancelled", 0)
+            count = metrics["orders"]
+            result["operational_kpi"] = metrics | {
+                "fulfilled_orders": states.get("fulfilled", 0),
+                "cancelled_orders": cancelled,
+                "cancelled_share_percent": round(100 * cancelled / count, 2) if count else None,
+            }
+            result["kpi"] = ORDER_KPI | ORDER_OUTCOME_KPI
         if role == "manager":
             result["registry_url"] = "/api/v1/orders?" + result["export_query"]
     else:
@@ -619,11 +637,13 @@ def save_report(user, data):
         defaults["report_cadence"] = ReportPreset.Cadence.MONTHLY
     elif dataset == "assortment":
         params["dataset"] = dataset
-    elif dataset == "delivery":
+    elif dataset in {"delivery", "company_kpi"}:
         require_role(user, "director")
         if status:
             raise bad_input("status")
         params["dataset"] = dataset
+        if dataset == "company_kpi":
+            defaults["report_cadence"] = ReportPreset.Cadence.MONTHLY
     elif dataset != "orders":
         raise bad_input("dataset")
     row, created = rows.get_or_create(user=user, name=name, defaults=defaults)
@@ -661,9 +681,19 @@ def marketing_report(user, params):
         return totals(period)
 
 
+def company_kpi_report(user, params):
+    require_role(user, "director")
+    return dashboard(user, Period.read(params).params())
+
+
 def export_preset(user, preset_id):
     row = report_preset(saved_reports(user), preset_id)
     params = row.parameters
+    if params.get("dataset") == "company_kpi":
+        totals = company_kpi_report(user, params)["operational_kpi"]
+        return summary_download(*company_kpi_file(
+            params["start"], params["end"], params["channel"], totals, row.report_language, ReportPreset.FileFormat.CSV,
+        ))
     if params.get("dataset") == "marketing":
         totals = marketing_report(user, params)
         return summary_download(*marketing_summary_file(
@@ -765,7 +795,30 @@ def marketing_summary_file(start, end, totals, language, file_format):
     return build_summary_file(f"barkad-marketing-{period}", columns, (values,), file_format)
 
 
+COMPANY_KPI_HEADERS = {
+    "ru": ("Начало периода", "Конец периода", "Канал", "Заказы", "Сумма заказов, тыйын", "Доставленные заказы",
+           "Отменённые заказы", "Доля отмен, %", "Валюта", "Часовой пояс"),
+    "ky": ("Мезгилдин башталышы", "Мезгилдин аягы", "Канал", "Буйрутмалар", "Буйрутмалардын суммасы, тыйын",
+           "Жеткирилген буйрутмалар", "Жокко чыгарылган буйрутмалар", "Жокко чыгарылгандардын үлүшү, %",
+           "Валюта", "Убакыт алкагы"),
+}
+
+
+def company_kpi_file(start, end, channel, totals, language, file_format):
+    fields = (*ORDER_KPI, *ORDER_OUTCOME_KPI)
+    columns = ("period_start", "date", "channel", *fields, "currency", "timezone")
+    values = (start, end, channel, *(totals[key] for key in fields), "KGS", str(BISHKEK))
+    period = end if start == end else f"{start}-{end}"
+    return build_summary_file(f"barkad-company-kpi-{period}", COMPANY_KPI_HEADERS.get(language, columns),
+                              (values,), file_format)
+
+
 def daily_report_file(row, file_format):
+    if "company_kpi" in row.daily_result:
+        snapshot = row.daily_result
+        end = snapshot["date"]
+        return company_kpi_file(snapshot.get("period_start", end), end, row.parameters["channel"],
+                                snapshot["company_kpi"], row.report_language, file_format)
     if "marketing_totals" in row.daily_result:
         snapshot = row.daily_result
         end = snapshot["date"]
@@ -888,6 +941,8 @@ def generate_daily_report(preset_id, today):
         _, rows = assortment(user, assortment_preset_filters(params))
         dataset = assortment_export_rows(rows)
         row.daily_result = {"date": end, "assortment_rows": dataset, "assortment_count": len(dataset)}
+    elif params.get("dataset") == "company_kpi":
+        row.daily_result = {"date": end, "company_kpi": company_kpi_report(user, params)["operational_kpi"]}
     elif params.get("dataset") == "marketing":
         row.daily_result = {"date": end, "marketing_totals": marketing_report(user, params)}
     elif params.get("dataset") == "delivery":
