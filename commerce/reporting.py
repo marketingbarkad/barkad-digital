@@ -630,6 +630,14 @@ def export_daily_report(user, preset_id, file_format):
     return response
 
 
+SUMMARY_HEADERS = {
+    "ru": ("Начало периода", "Дата", "Канал", "Статус заказа", "Заказы", "Сумма заказов, тыйын",
+           "Валюта", "Часовой пояс"),
+    "ky": ("Мезгилдин башталышы", "Күнү", "Канал", "Буйрутманын абалы", "Буйрутмалар",
+           "Буйрутмалардын суммасы, тыйын", "Валюта", "Убакыт алкагы"),
+}
+
+
 def daily_report_file(row, file_format):
     snapshot = row.daily_result
     day = date.fromisoformat(snapshot["date"]).isoformat()
@@ -643,6 +651,8 @@ def daily_report_file(row, file_format):
         values = (start, *values)
         cadence = snapshot.get("cadence", ReportPreset.Cadence.WEEKLY)
         basename = f"barkad-{cadence}-orders-{start}-{day}"
+    if row.report_language in SUMMARY_HEADERS:
+        columns = SUMMARY_HEADERS[row.report_language][-len(columns):]
     if file_format == ReportPreset.FileFormat.XLSX:
         workbook = Workbook()
         workbook.active.append(columns)

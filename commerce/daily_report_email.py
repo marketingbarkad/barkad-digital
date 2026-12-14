@@ -16,7 +16,7 @@ from .models import ReportPreset
 
 
 @transaction.atomic
-def set_recipient(user, preset_id, enabled, send_time=None, file_format=None):
+def set_recipient(user, preset_id, enabled, send_time=None, file_format=None, language=None):
     require_role(user, "director")
     row = reporting.report_preset(reporting.saved_reports(user).select_for_update(), preset_id)
     if enabled not in {"0", "1"}:
@@ -36,8 +36,12 @@ def set_recipient(user, preset_id, enabled, send_time=None, file_format=None):
             if file_format not in ReportPreset.FileFormat.values:
                 raise bad_input("file_format")
             row.daily_email_format = file_format
+        if language is not None:
+            if language not in ReportPreset.ReportLanguage.values:
+                raise bad_input("language")
+            row.report_language = language
     row.daily_email_to = address
-    row.save(update_fields=("daily_email_to", "daily_email_send_time", "daily_email_format"))
+    row.save(update_fields=("daily_email_to", "daily_email_send_time", "daily_email_format", "report_language"))
 
 
 @transaction.atomic
@@ -59,10 +63,13 @@ def claim_message(preset_id, now):
         return None
     filename, content, mime = reporting.daily_report_file(row, row.daily_email_format)
     period_label = end if start == end else f"{start} — {end}"
-    message = EmailMessage(
-        subject=f"Barkad Digital — сводка заказов за {period_label}",
-        body="Сводка заказов во вложении.", to=[row.daily_email_to],
-    )
+    if row.report_language == ReportPreset.ReportLanguage.KYRGYZ:
+        subject = f"Barkad Digital — буйрутмалар боюнча отчёт ({period_label})"
+        body = "Буйрутмалар боюнча отчёт тиркемеде."
+    else:
+        subject = f"Barkad Digital — сводка заказов за {period_label}"
+        body = "Сводка заказов во вложении."
+    message = EmailMessage(subject=subject, body=body, to=[row.daily_email_to])
     message.attach(filename, content, mime)
     row.daily_email_delivery = {"date": end, "status": "attempted"}
     row.save(update_fields=("daily_email_delivery",))

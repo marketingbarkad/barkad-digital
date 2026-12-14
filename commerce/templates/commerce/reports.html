@@ -80,6 +80,13 @@
               {% endfor %}
             </select>
           </label>
+          <label>Язык сводки и письма
+            <select name="language">
+              {% for value, label in report_languages %}
+                <option value="{{ value }}"{% if row.report_language == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
           <button name="enabled" value="1">{% if row.daily_email_to == request.user.email %}Сохранить настройки отправки{% else %}Включить отправку по почте{% endif %}</button>
         {% endif %}
         {% if row.daily_email_to %}<button name="enabled" value="0" formnovalidate>Отключить отправку по почте</button>{% endif %}
