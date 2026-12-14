@@ -395,3 +395,45 @@ class OfficeRegistryTests(TestCase):
         self.assertIn("буйрутмалар боюнча отчёт", message.subject)
         self.assertEqual(message.body, "Буйрутмалар боюнча отчёт тиркемеде.")
         self.assertEqual(message.attachments[0][1], content)
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, BARKAD_REPORT_PUBLIC_ORIGIN="https://office.example.com",
+                       EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_protected_summary_link_checks_owner_role_and_snapshot_date(self):
+        director = get_user_model().objects.create_user("link-director", email="director@example.com")
+        profile = StaffProfile.objects.create(user=director, role="director")
+        preset = ReportPreset.objects.create(
+            user=director, name="Сводка по ссылке", parameters={"channel": "b2b"}, daily_from=date(2026, 11, 19),
+            daily_result={"date": "2026-11-19", "orders": 3, "ordered_total_minor": 432100},
+        )
+        url = f"/office/reports/{preset.pk}"
+        download = f"{url}/daily.xlsx?date=2026-11-19"
+        settings = {"enabled": "1", "file_format": "xlsx", "delivery_mode": "link"}
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 20, 0, tzinfo=timezone.utc)):
+            self.client.force_login(director)
+            with override_settings(BARKAD_REPORT_PUBLIC_ORIGIN="http://office.example.com"):
+                self.assertEqual(self.client.post(f"{url}/daily-email/", settings).status_code, 400)
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", settings), "/office/reports/")
+            self.assertContains(self.client.get("/office/reports/"), 'value="link" selected')
+            with override_settings(BARKAD_REPORT_PUBLIC_ORIGIN=""):
+                call_command("deliver_daily_order_reports", stdout=StringIO())
+                self.assertFalse(getattr(mail, "outbox", []))
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            self.assertEqual(self.client.get(download).status_code, 200)
+        message, = mail.outbox
+        self.assertEqual(message.attachments, [])
+        self.assertIn(f"https://office.example.com{download}", message.body)
+        self.assertNotIn("432100", message.body)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(download).status_code, 302)
+        other = get_user_model().objects.create_user("other-link-director")
+        StaffProfile.objects.create(user=other, role="director")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(download).status_code, 404)
+        self.client.force_login(director)
+        StaffProfile.objects.filter(pk=profile.pk).update(role="manager")
+        self.assertEqual(self.client.get(download).status_code, 403)
+        StaffProfile.objects.filter(pk=profile.pk).update(role="director")
+        preset.daily_result["date"] = "2026-11-20"
+        preset.save(update_fields=("daily_result",))
+        self.assertEqual(self.client.get(download).status_code, 404)
