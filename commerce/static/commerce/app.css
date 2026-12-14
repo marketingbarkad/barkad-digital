@@ -578,3 +578,40 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 @media (max-width: 560px) {
   .buyer-account .retail-history > .buyer-order-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Retail order details */
+.buyer-order { padding-block-start: clamp(1.25rem, 4vw, 2.5rem); }
+.buyer-order-heading { margin-bottom: 1.25rem; }
+.buyer-order-heading a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.buyer-order-heading h1 { font-size: clamp(1.8rem, 4vw, 2.75rem); margin: .35rem 0; }
+.buyer-order-heading p { color: var(--muted); margin: 0; }
+.buyer-order-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.buyer-order-layout > .work-item { margin: 0; padding: clamp(.85rem, 3vw, 1.35rem); }
+.buyer-order-layout > .work-item:only-child { grid-column: 1 / -1; }
+.buyer-order .tracking-facts {
+  padding: .8rem;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+}
+.buyer-order .tracking-facts dd:last-child { margin-bottom: 0; }
+.buyer-order .tracking-event { padding-block: .65rem; }
+.buyer-order-items, .buyer-order-summary { margin: 0 0 1rem; padding: 0; }
+.buyer-order-items { list-style: none; }
+.buyer-order-items li, .buyer-order-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .3rem 1rem;
+  padding: .65rem .8rem;
+  border-top: 1px solid var(--line);
+}
+.buyer-order-items strong { flex: 1 1 9rem; }
+.buyer-order-summary dd { margin: 0; }
+.buyer-order-summary > div:last-child { background: var(--cream); color: var(--red-strong); border-radius: .65rem; }
+.buyer-order-repeat { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.buyer-order-repeat + p { margin: .75rem 0 0; }
+@media (max-width: 760px) {
+  .buyer-order-layout { grid-template-columns: minmax(0, 1fr); }
+}
