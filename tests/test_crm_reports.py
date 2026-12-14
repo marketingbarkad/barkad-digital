@@ -611,3 +611,51 @@ class OfficeRegistryTests(TestCase):
         message, = mail.outbox
         self.assertIn("KPI", message.subject)
         self.assertEqual(message.attachments[0][1], content)
+
+
+    @override_settings(BARKAD_REPORT_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_logist_schedules_only_own_delivery_reports_and_role_loss_stops_email(self):
+        users = get_user_model().objects
+        logist = users.create_user("report-logist", email="logistics@example.com")
+        profile = StaffProfile.objects.create(user=logist, role="logist")
+        colleague = users.create_user("report-logist-colleague")
+        StaffProfile.objects.create(user=colleague, role="logist")
+        params = {"dataset": "delivery", "start": "2026-11-23", "end": "2026-11-29", "channel": "all"}
+        restricted = ReportPreset.objects.create(user=logist, name="Закрытая сводка заказов",
+                                                 parameters=params | {"dataset": "orders"})
+        self.client.force_login(logist)
+        content = self.client.get("/office/reports/")
+        self.assertContains(content, 'value="delivery"')
+        self.assertNotContains(content, 'value="company_kpi"')
+        self.assertNotContains(content, restricted.name)
+        for dataset in ("orders", "assortment", "marketing", "company_kpi"):
+            self.assertEqual(self.client.post("/office/reports/", params | {"dataset": dataset, "name": dataset}).status_code,
+                             403)
+        self.assertEqual(self.client.post(f"/office/reports/{restricted.pk}/daily/", {"enabled": "1"}).status_code, 404)
+        self.assertEqual(self.client.get(f"{API}/office/saved-reports/{restricted.pk}/export").status_code, 404)
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 23, 2, tzinfo=timezone.utc)):
+            self.client.force_login(logist)
+            self.assertRedirects(self.client.post("/office/reports/", params | {"name": "Маршруты за неделю"}),
+                                 "/office/reports/")
+            preset = ReportPreset.objects.get(user=logist, parameters__dataset="delivery")
+            url = f"/office/reports/{preset.pk}"
+            self.assertRedirects(self.client.post(f"{url}/daily/", {"enabled": "1", "cadence": "weekly"}),
+                                 "/office/reports/")
+            self.assertRedirects(self.client.post(f"{url}/daily-email/", {"enabled": "1"}), "/office/reports/")
+            self.assertContains(self.client.get(f"/office/reports/?preset={preset.pk}"), "Эффективность доставки")
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 29, 18, tzinfo=timezone.utc)):
+            call_command("generate_daily_order_reports", stdout=StringIO())
+            self.assertContains(self.client.get(f"{url}/daily.csv"), "2026-11-29")
+            self.client.force_login(colleague)
+            self.assertEqual(self.client.get(f"{url}/daily.csv").status_code, 404)
+            self.assertEqual(self.client.post(f"{url}/daily-email/", {"enabled": "1"}).status_code, 404)
+            self.assertEqual(self.client.get(f"/office/reports/?preset={preset.pk}").status_code, 404)
+            StaffProfile.objects.filter(pk=profile.pk).update(role="warehouse")
+            self.client.force_login(logist)
+            self.assertEqual(self.client.get(f"{url}/daily.csv").status_code, 403)
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            self.assertFalse(getattr(mail, "outbox", []))
+            StaffProfile.objects.filter(pk=profile.pk).update(role="logist")
+            call_command("deliver_daily_order_reports", stdout=StringIO())
+            message, = mail.outbox
+            self.assertEqual(message.to, [logist.email])
