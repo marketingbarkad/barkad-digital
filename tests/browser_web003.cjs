@@ -151,6 +151,13 @@ async function businessEntry(page, options) {
   const secret = page.getByLabel('Пароль');
   await username.fill('demo-partner');
   await secret.fill('invalid demo password');
+  const show = page.getByRole('button', { name: 'Показать пароль', exact: true });
+  await show.press('Enter');
+  assert.equal(await secret.getAttribute('type'), 'text');
+  assert.equal(await secret.inputValue(), 'invalid demo password');
+  await page.getByRole('button', { name: 'Скрыть пароль', exact: true }).press('Space');
+  assert.equal(await secret.getAttribute('type'), 'password');
+  assert.equal(await secret.inputValue(), 'invalid demo password');
   await secret.press('Enter');
   await fieldError(username, 'Проверьте логин и пароль.');
   await fieldError(secret, 'Проверьте логин и пароль.', { focused: false });

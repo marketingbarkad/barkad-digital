@@ -99,6 +99,13 @@ class PartnersTests(TestCase):
         empty = self.client.get('/business/account/', {'site': self.site_b.pk, 'q': 'нет совпадений'})
         self.assertContains(empty, 'По запросу товары не найдены.')
 
+    def test_partner_login_provides_password_visibility_control_and_application_link(self):
+        response = self.client.get("/business/sign-in/")
+        self.assertContains(response, 'aria-labelledby="partner-form-heading"')
+        self.assertContains(response, 'id="partner-password" type="password"')
+        self.assertContains(response, 'type="button" aria-controls="partner-password" hidden>Показать пароль</button>')
+        self.assertContains(response, '<a href="/business/">Подать заявку на сотрудничество</a>', html=True)
+
     def test_partner_login_associates_validation_with_the_input_and_never_repeats_the_password(self):
         path = "/business/sign-in/"
         empty = self.client.post(path, {"username": "company-a", "password": ""})
