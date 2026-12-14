@@ -53,6 +53,10 @@ class PartnerOverviewTests(TestCase):
         self.assertEqual([row.pk for row in response.context["recent_orders"]],
                          [self.recent.pk, self.canceled.pk, self.boundary.pk])
         self.assertContains(response, f'/business/account/orders/{self.recent.pk}/')
+        self.assertContains(response, '<span class="retail-state" data-state="accepted">Принят</span>', html=True)
+        self.assertContains(response, '<span class="retail-state" data-state="cancelled">Отменён</span>', html=True)
+        self.assertContains(response, 'aria-labelledby="partner-quick-actions-title"')
+        self.assertContains(response, f'href="/business/account/finance/?site={self.first.pk}#finance-documents"')
         for order in (self.old, self.disallowed, self.retail):
             self.assertNotContains(response, str(order.pk))
         self.assertIn("no-store", response["Cache-Control"])
@@ -63,6 +67,8 @@ class PartnerOverviewTests(TestCase):
         self.assertContains(first, f'/business/account/finance/?site={self.first.pk}')
         second = self.client.get(OVERVIEW, {"site": self.second.pk})
         self.assertContains(second, "За этот период заказов нет")
+        self.assertContains(second, 'aria-labelledby="partner-quick-actions-title"')
+        self.assertNotContains(second, "Открыть документы")
         for section in ("partner-catalog", "partner-cart", "partner-orders"):
             self.assertContains(second, f'/business/account/?site={self.second.pk}#{section}')
         self.assertNotContains(second, "/business/account/finance/")
