@@ -719,3 +719,43 @@ class OfficeRegistryTests(TestCase):
         self.assertEqual(self.client.get(saved["export_url"]).status_code, 200)
         event = apps.get_model("commerce", "ReportActivity").objects.get()
         self.assertEqual(event.filters, dates | {"channel": "b2c"})
+
+
+    def test_scheduled_report_source_failure_leaves_previous_snapshot_and_other_reports_available(self):
+        from django.core.management.base import CommandError
+        from django.db import OperationalError
+
+        director = get_user_model().objects.create_user("schedule-recovery-director")
+        StaffProfile.objects.create(user=director, role="director")
+        self.client.force_login(director)
+        previous = {"date": "2026-10-31", "period_start": "2026-10-01", "cadence": "monthly",
+                    "marketing_totals": {"promo_uses": 3, "referral_registered": 1}}
+        marketing = ReportPreset.objects.create(
+            id="00000000-0000-0000-0000-000000000001", user=director, name="Marketing recovery",
+            parameters={"dataset": "marketing", "channel": "b2c"}, report_cadence="monthly",
+            daily_from=date(2026, 10, 1), daily_result=previous,
+        )
+        orders = ReportPreset.objects.create(
+            id="00000000-0000-0000-0000-000000000002", user=director, name="Orders recovery",
+            parameters={"channel": "all"}, daily_from=date(2026, 12, 1),
+        )
+        now = datetime(2026, 12, 14, 8, tzinfo=timezone.utc)
+        with patch("django.utils.timezone.now", return_value=now):
+            with patch("commerce.marketing_metrics.totals", side_effect=OperationalError("unavailable")):
+                with self.assertLogs("commerce.reporting", level="ERROR"):
+                    with self.assertRaises(CommandError):
+                        call_command("generate_daily_order_reports", stdout=StringIO())
+            orders.refresh_from_db()
+            marketing.refresh_from_db()
+            self.assertEqual(orders.daily_result["date"], "2026-12-13")
+            self.assertEqual(marketing.daily_result, previous)
+            notice = "Нет сводки за период 2026-11-01 — 2026-11-30"
+            page = self.client.get("/office/reports/")
+            self.assertContains(page, notice)
+            self.assertContains(page, "2026-10-01 — 2026-10-31")
+            output = StringIO()
+            call_command("generate_daily_order_reports", stdout=output)
+            self.assertIn("generated=1", output.getvalue())
+            marketing.refresh_from_db()
+            self.assertEqual(marketing.daily_result["date"], "2026-11-30")
+            self.assertNotContains(self.client.get("/office/reports/"), notice)
