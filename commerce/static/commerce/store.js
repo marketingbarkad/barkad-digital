@@ -223,6 +223,18 @@ async function loadPaymentMethods() {
   }
 }
 
+function basketQuantityButton(sku, name, step, increase) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.quantitySku = sku;
+  button.dataset.quantityAction = increase ? 'add' : 'remove';
+  button.textContent = increase ? '+' : '−';
+  const label = increase ? t('Увеличить количество:') : t('Уменьшить количество:');
+  button.setAttribute('aria-label', label + ' ' + name);
+  button.addEventListener('click', () => change(sku, name, increase ? step : -step, step));
+  return button;
+}
+
 function renderBasket() {
   const quantity = Array.from(items.values()).reduce((total, item) => total + item.quantity, 0);
   const announcement = quantity ? t('Товаров в корзине:') + ' ' + quantity : t('Корзина пуста.');
@@ -230,17 +242,18 @@ function renderBasket() {
   updateShortcut(quantity);
   const previousButtons = [...basket.querySelectorAll('button')];
   const focused = previousButtons.indexOf(document.activeElement);
-  const previousSku = previousButtons[focused]?.dataset.removeSku;
+  const previousControl = previousButtons[focused]?.dataset;
   basket.replaceChildren();
   for (const [sku, { name, quantity, step }] of items) {
     const row = document.createElement('li');
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.dataset.removeSku = sku;
-    remove.textContent = '−';
-    remove.setAttribute('aria-label', t('Уменьшить количество:') + ' ' + name);
-    remove.addEventListener('click', () => change(sku, name, -step, step));
-    row.append(document.createTextNode(name + ' × ' + quantity), remove);
+    const description = document.createElement('span');
+    description.className = 'basket-line-name';
+    description.textContent = name + ' × ' + quantity;
+    const controls = document.createElement('div');
+    controls.className = 'basket-line-controls';
+    controls.append(basketQuantityButton(sku, name, step, false));
+    if (storefront) controls.append(basketQuantityButton(sku, name, step, true));
+    row.append(description, controls);
     basket.append(row);
   }
   if (!items.size) {
@@ -250,7 +263,8 @@ function renderBasket() {
   }
   if (focused >= 0) {
     const buttons = [...basket.querySelectorAll('button')];
-    const next = buttons.find((button) => button.dataset.removeSku === previousSku) ||
+    const next = buttons.find((button) => button.dataset.quantitySku === previousControl.quantitySku &&
+      button.dataset.quantityAction === previousControl.quantityAction) ||
       buttons[Math.min(focused, buttons.length - 1)] || basketTitle;
     next.focus({ preventScroll: true });
   }

@@ -493,3 +493,31 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
   .product-detail #product-cart-form { grid-template-columns: minmax(0, 1fr); }
   .product-detail #product-cart-form input[type="number"] { max-width: 8rem; }
 }
+
+/* Retail basket and checkout */
+.store-checkout { padding: clamp(1rem, 2.5vw, 1.5rem); }
+.store-checkout #basket { margin-block: .8rem 1.2rem; }
+.store-checkout #basket li { justify-content: space-between; gap: .5rem; }
+.basket-line-name { min-width: 0; }
+.store-checkout .basket-line-name { flex: 1 1 7rem; font-weight: 650; }
+.basket-line-controls { display: flex; gap: .3rem; }
+.store-checkout .basket-line-controls button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: .25rem;
+  background: var(--surface);
+  color: var(--red-strong);
+  border: 1px solid var(--line);
+  font-size: 1.15rem;
+}
+.store-checkout .basket-line-controls button:hover { border-color: var(--red); }
+.store-checkout-form { border-top: 1px solid var(--line); padding-top: 1rem; }
+.store-checkout-form h3 { margin-bottom: .75rem; }
+.store-checkout-form form { margin-bottom: .6rem; }
+.store-checkout .checkout-step { background: var(--canvas); padding: .75rem; }
+.store-checkout :is(input, select) { min-height: 2.75rem; background: var(--surface); }
+.checkout-total { display: grid; gap: .5rem; padding-top: .35rem; }
+.checkout-total > button { min-height: 2.75rem; }
+.store-checkout .order-summary { padding: .85rem; margin: 0; }
+.store-checkout #order-totals > div:last-child { color: var(--red-strong); font-size: 1.08rem; }
+.store-checkout #status { margin-bottom: 0; }
