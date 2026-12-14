@@ -230,3 +230,52 @@ class WarehouseAnalyticsTests(TestCase):
                 self.assertEqual(self.client.get(self.url, self.period).status_code, expected)
         self.assertIn(f'href="{self.url}"', self.client.get('/office/stock/').content.decode())
         self.assertEqual(self.client.get(self.url, {**self.period, 'end': '2026-11-25'}).status_code, 400)
+
+
+    def test_warehouse_export_uses_displayed_filters_and_records_only_authorized_downloads(self):
+        from csv import DictReader
+        from io import BytesIO, StringIO
+
+        from openpyxl import load_workbook
+
+        from commerce.models import ReportActivity
+
+        retail = self.task('retail-private-sku', self.picker, 1)
+        wholesale = self.task('wholesale-private-sku', self.other, 0)
+        site = Site.objects.create(company=Company.objects.create(name='Private company'), name='Private site')
+        Order.objects.filter(pk=wholesale.order_id).update(site=site)
+        self.action(retail, self.picker, self.at(0, 5), 'start')
+        self.action(retail, self.picker, self.at(0, 15), 'submit', packaging=self.packaging,
+                    actual_lines=[{'sku': 'retail-private-sku-0', 'quantity': 2}])
+        filters = self.period | {'channel': 'b2c'}
+        csv_url, xlsx_url = self.url + 'export.csv', self.url + 'export.xlsx'
+        self.client.force_login(self.lead)
+        page = self.client.get(self.url, filters)
+        self.assertContains(page, csv_url + '?start=2026-11-26&amp;end=2026-11-26&amp;channel=b2c')
+        self.assertContains(page, xlsx_url)
+        response = self.client.get(csv_url, filters | {'ignored': 'private value'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('no-store', response['Cache-Control'])
+        file_text = response.content.decode('utf-8-sig')
+        row, = DictReader(StringIO(file_text))
+        self.assertEqual({key: row[key] for key in filters}, filters)
+        for metric in ('received', 'completed', 'discrepancies', 'returns'):
+            self.assertEqual(row[metric], str(page.context['summary'][metric]))
+        self.assertEqual((row['received'], row['completed']), ('1', '1'))
+        for private_value in ('retail-private-sku', 'Private company', self.picker.username):
+            self.assertNotIn(private_value, file_text)
+        self.assertEqual(self.client.get(csv_url, filters | {'channel': 'invalid'}).status_code, 400)
+        self.client.force_login(self.director)
+        response = self.client.get(xlsx_url, filters | {'channel': 'b2b'})
+        self.assertEqual(response.status_code, 200)
+        headers, values = load_workbook(BytesIO(response.content), read_only=True).active.values
+        self.assertEqual((values[headers.index('channel')], values[headers.index('completed')]), ('b2b', 0))
+        self.client.force_login(self.picker)
+        self.assertEqual(self.client.get(xlsx_url, filters).status_code, 403)
+        self.lead.user_permissions.clear()
+        self.client.force_login(self.lead)
+        self.assertEqual(self.client.get(csv_url, filters).status_code, 403)
+        self.assertEqual(list(ReportActivity.objects.order_by('pk').values_list('actor_id', 'dataset', 'file_format', 'filters')), [
+            (self.lead.pk, 'warehouse', 'csv', filters),
+            (self.director.pk, 'warehouse', 'xlsx', filters | {'channel': 'b2b'}),
+        ])
