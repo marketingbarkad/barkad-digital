@@ -86,6 +86,23 @@ class RetailLanguageTests(TestCase):
         self.assertEqual(self.sign_in(browser, "+996555015305").json()["language"], "ru")
         self.assertEqual(CustomerProfile.objects.get(user__username="customer:+996555015305").language, "ru")
 
+    def test_buyer_account_navigation_links_to_each_localized_section(self):
+        user = get_user_model().objects.create_user("customer:+996555015307")
+        CustomerProfile.objects.create(user=user)
+        self.client.force_login(user)
+        for language, menu, orders in (
+            ("ru", "Разделы кабинета", "Мои заказы"),
+            ("ky", "Кабинеттин бөлүмдөрү", "Буйрутмаларым"),
+        ):
+            with self.subTest(language=language):
+                response = self.client.get("/account/", {"language": language})
+                self.assertContains(response, f'aria-label="{menu}"')
+                self.assertContains(response, f'<a href="#orders">{orders}</a>', html=True)
+                for section in ("orders", "notifications", "profile", "addresses", "favorites"):
+                    self.assertContains(response, f'href="#{section}"', count=1)
+                    self.assertContains(response, f'id="{section}" aria-labelledby="{section}-title"')
+                self.assertContains(response, 'action="/account/logout/"')
+
     def test_order_details_localize_order_and_claim_states(self):
         user = get_user_model().objects.create_user("customer:+996555015306")
         CustomerProfile.objects.create(user=user, language="ky")
@@ -99,6 +116,10 @@ class RetailLanguageTests(TestCase):
         Claim.objects.create(user=user, line=line, quantity=1, reason="Сыноо", status="reviewing",
                              idempotency_key="ky-claim")
         self.client.force_login(user)
+        history = self.client.get("/account/")
+        self.assertContains(history, f'<a href="/account/orders/{order.pk}/">{order.pk}</a>', html=True)
+        self.assertContains(history, '<span class="retail-state" data-state="fulfilled">Аткарылды</span>', html=True)
+        self.assertContains(history, "120,00 сом")
         details = self.client.get(f"/account/orders/{order.pk}/")
         self.assertContains(details, "Аткарылды")
         self.assertContains(details, "Каралууда")
