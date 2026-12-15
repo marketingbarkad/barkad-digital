@@ -17,14 +17,28 @@
     {% if details %}<p>{{ details.id }}</p>{% endif %}
   </header>
   {% else %}
-  <p><a href="{{ cabinet_url }}">{% retail 'Вернуться в кабинет' %}</a></p>
-  <h1>{% retail 'Заказ' %}</h1>
+  <header class="partner-order-heading partner-overview-header">
+    <a href="{{ cabinet_url }}">Вернуться в кабинет</a>
+    <h1>Заказ</h1>
+    {% if details %}<p>{{ details.id }}</p>{% endif %}
+  </header>
   {% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if details %}
   {% if retail %}<div class="buyer-order-layout">{% endif %}
   {% if details.tracking %}{% include "commerce/order_tracking.html" with tracking=details.tracking %}{% endif %}
-  <section class="work-item"{% if retail %} aria-labelledby="buyer-order-items-title"{% endif %}>
+  {% if not retail %}
+  <div class="partner-order-layout">
+    <section class="work-item" aria-labelledby="partner-order-items-title">
+      <h2 id="partner-order-items-title">Состав заказа</h2>
+      <ul class="partner-order-items" role="list">
+        {% for line in details.lines %}
+        <li><strong>{{ line.name }}</strong><span>{{ line.quantity }} {{ line.unit }}</span></li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+  <section class="work-item" aria-labelledby="{% if retail %}buyer-order-items-title{% else %}partner-order-summary-title{% endif %}">
     {% if retail %}
     <h2 id="buyer-order-items-title">{% retail 'Состав заказа' %}</h2>
     {% if not details.tracking %}<p class="retail-state" data-state="{{ details.status }}">{% retail_state details.status %}</p>{% endif %}
@@ -38,17 +52,24 @@
     {% if details.documents_path %}<p><a href="{{ details.documents_path }}">{% retail 'Документы заказа' %}</a></p>{% endif %}
     <a class="button buyer-order-repeat" href="{% url 'storefront' %}?repeat={{ details.id }}#basket-title">{% retail 'Повторить заказ' %}</a>
     {% else %}
-    <p>{{ details.id }}{% if not details.tracking %} · {% retail_state details.status %}{% endif %}</p>
-    <p>{{ details.address }} · {{ details.total_minor }} тыйын</p>
-    {% if details.documents_path %}<p><a href="{{ details.documents_path }}">Документы заказа</a></p>{% endif %}
-    <ul>{% for line in details.lines %}<li>{{ line.name }} × {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
-    <p><a class="button" href="{% url 'partner_cabinet' %}?site={{ details.site_id }}&amp;repeat={{ details.id }}#basket-title">Повторить заказ</a></p>
+    <h2 id="partner-order-summary-title">Сводка заказа</h2>
+    {% if not details.tracking %}
+    {% with retail_ui=True %}<p class="retail-state" data-state="{{ details.status }}">{% retail_state details.status %}</p>{% endwith %}
+    {% endif %}
+    <dl class="partner-order-summary">
+      <div><dt>Адрес доставки</dt><dd>{{ details.address }}</dd></div>
+      <div><dt>Итого по заказу</dt><dd><strong>{{ details.total_minor|som }}</strong></dd></div>
+    </dl>
+    <div class="partner-overview-links">
+      <a class="button partner-order-action" href="{% url 'partner_cabinet' %}?site={{ details.site_id }}&amp;repeat={{ details.id }}#basket-title">Повторить заказ</a>
+      {% if details.documents_path %}<a class="button partner-order-action" href="{{ details.documents_path }}">Документы заказа</a>{% endif %}
+    </div>
     {% endif %}
     {% if details.cancellation_status %}
     <p>{% retail 'Запрос на отмену' %} · {% if details.cancellation_status == 'pending_review' %}{% retail 'На рассмотрении' %}{% elif details.cancellation_status == 'external_pending' %}{% retail 'Ожидает учётной сверки' %}{% elif details.cancellation_status == 'cancelled' %}{% retail 'Отмена подтверждена' %}{% else %}{% retail 'Отклонён' %}{% endif %}</p>
     {% endif %}
   </section>
-  {% if retail %}</div>{% endif %}
+  </div>
   {% if not retail and details.partial_delivery_lines %}
   <section class="work-item" aria-labelledby="partner-partial-delivery">
     <h2 id="partner-partial-delivery">Итоги частичной приёмки</h2>
