@@ -162,6 +162,9 @@ function saveBasket() {
 }
 
 function clearQuote() {
+  if (partnerCart && quote) {
+    basket.querySelectorAll('.partner-basket-price').forEach((price) => price.remove());
+  }
   quote = undefined;
   confirm.disabled = true;
   if (orderSummary) {
@@ -246,6 +249,7 @@ function renderBasket() {
   const focused = previousButtons.indexOf(document.activeElement);
   const previousControl = previousButtons[focused]?.dataset;
   basket.replaceChildren();
+  const prices = new Map((partnerCart && quote ? quote.lines : []).map((line) => [line.sku, line]));
   for (const [sku, { name, quantity, step }] of items) {
     const row = document.createElement('li');
     const description = document.createElement('span');
@@ -254,8 +258,17 @@ function renderBasket() {
     const controls = document.createElement('div');
     controls.className = 'basket-line-controls';
     controls.append(basketQuantityButton(sku, name, step, false));
-    if (storefront) controls.append(basketQuantityButton(sku, name, step, true));
+    if (storefront || partnerCart) controls.append(basketQuantityButton(sku, name, step, true));
     row.append(description, controls);
+    const price = prices.get(sku);
+    if (price) {
+      const details = document.createElement('div');
+      details.className = 'partner-basket-price';
+      const total = document.createElement('strong');
+      total.textContent = som(price.unit_price_minor * price.quantity);
+      details.append(som(price.unit_price_minor) + ' / ' + price.unit, total);
+      row.append(details);
+    }
     basket.append(row);
   }
   if (!items.size) {
@@ -558,6 +571,7 @@ async function calculateQuote() {
     return;
   }
   quote = checked;
+  if (partnerCart) renderBasket();
   confirm.disabled = false;
   const amounts = [];
   if (quote.discount_minor) amounts.push(['Скидка', quote.discount_minor]);

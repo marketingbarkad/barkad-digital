@@ -1,0 +1,6 @@
+{% load retail_text %}
+<p id="total-announcement" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
+<section id="order-summary" class="order-summary" aria-labelledby="order-summary-title" hidden>
+  <h3 id="order-summary-title">{% retail 'Ваш заказ' %}</h3>
+  <dl id="order-totals"></dl>
+</section>

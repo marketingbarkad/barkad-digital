@@ -101,11 +101,7 @@
           </fieldset>
           <div class="checkout-total">
             <button type="submit" id="get-quote">{% retail 'Рассчитать' %}</button>
-            <p id="total-announcement" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-            <section id="order-summary" class="order-summary" aria-labelledby="order-summary-title" hidden>
-              <h3 id="order-summary-title">{% retail 'Ваш заказ' %}</h3>
-              <dl id="order-totals"></dl>
-            </section>
+            {% include "commerce/checkout_summary.html" %}
             <button type="submit" id="confirm" disabled>{% retail 'Подтвердить заказ' %}</button>
           </div>
         </form>
