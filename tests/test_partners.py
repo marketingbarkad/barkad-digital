@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone as utc_timezone
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
@@ -131,6 +132,37 @@ class PartnersTests(TestCase):
                          [("S-3", 13000), ("S-1", 18000)])
         self.assertContains(page, '<input type="checkbox" name="in_stock" value="1" checked>', html=True)
         self.assertContains(page, '<option value="price_asc" selected>Сначала дешевле</option>', html=True)
+
+    def test_wholesale_catalog_pages_keep_filters_and_use_selected_outlet_prices(self):
+        products = Product.objects.bulk_create([
+            Product(external_id=f"paging-{index}", sku=f"PAGE-{index:03}", name="Учебные манты",
+                    category="Заморозка", unit="уп.", retail_price_minor=1000, available=8)
+            for index in range(25)
+        ])
+        SitePrice.objects.bulk_create([
+            SitePrice(site=self.site_a, product=product, amount_minor=1000 + index, multiple=2)
+            for index, product in enumerate(products)
+        ])
+        SitePrice.objects.create(site=self.site_b, product=products[-1], amount_minor=5000)
+        self.client.force_login(self.client_a)
+        url = "/business/account/"
+        filters = {"site": self.site_a.pk, "q": "Учебные манты", "category": "Заморозка",
+                   "sort": "price_desc", "in_stock": "1"}
+        first = self.client.get(url, filters)
+        self.assertEqual([item["sku"] for item in first.context["products"]],
+                         [product.sku for product in reversed(products[1:])])
+        second_query = urlencode(filters | {"catalog_page": 2})
+        self.assertContains(first, f'<a href="?{second_query.replace("&", "&amp;")}#partner-catalog" rel="next">'
+                                   'Следующая страница</a>', html=True)
+        second = self.client.get(url + "?" + second_query)
+        self.assertEqual([item["sku"] for item in second.context["products"]], [products[0].sku])
+        self.assertContains(second, "Страница 2")
+        self.assertContains(second, 'rel="prev"')
+        self.assertNotContains(second, 'rel="next"')
+        for invalid in ("0", "-1", "abc", "9999999999", "3"):
+            with self.subTest(page=invalid):
+                response = self.client.get(url, filters | {"catalog_page": invalid})
+                self.assertEqual(response.context["products"], first.context["products"])
 
     def test_web_application_groups_fields_and_explains_tax_id_format(self):
         response = self.client.get("/business/")
