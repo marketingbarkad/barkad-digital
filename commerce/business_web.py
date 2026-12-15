@@ -381,6 +381,7 @@ def finance_page(request):
         "document_kind": kind, "kind_filters": kinds, "document_status": status,
         "reset_query": urlencode(base_query | selected_kind), "page_limit": base_query.get("limit"),
         "issued_from": issued_from, "issued_to": issued_to, "has_document_filters": bool(filters),
+        "document_start": offset + 1, "document_end": offset + len(context["documents"]),
     })
 
 

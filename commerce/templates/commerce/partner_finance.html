@@ -5,10 +5,10 @@
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
 <main class="bound office partner-workspace partner-finance" id="main-content" tabindex="-1">
-  <header class="partner-account-bar partner-welcome">
+  <header class="partner-account-bar partner-overview-header">
     <div>
       <h1>Финансы и документы</h1>
-      {% if site_name %}<p>{{ site_name }}</p>{% endif %}
+      {% if site_name %}<p class="partner-overview-company">{{ site_name }}</p>{% endif %}
     </div>
     <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
   </header>
@@ -29,10 +29,16 @@
     {% if issued_to %}<input type="hidden" name="issued_to" value="{{ issued_to }}">{% endif %}
     <button>Показать</button>
   </form>
+  <nav class="partner-workspace-nav finance-sections" aria-label="Разделы финансов и документов">
+    <a href="#finance-balance">Взаиморасчёты</a>
+    <a href="#finance-documents">Документы</a>
+  </nav>
   <section class="work-item" id="finance-balance" aria-labelledby="finance-balance-title">
-    <h2 id="finance-balance-title">Взаиморасчёты</h2>
+    <div class="finance-section-heading">
+      <h2 id="finance-balance-title">Взаиморасчёты</h2>
+      {% if balance %}<p class="finance-date">Последние данные 1С · <time datetime="{{ balance.as_of|date:'c' }}">{{ balance.as_of|date:"d.m.Y H:i" }}</time> (Бишкек)</p>{% endif %}
+    </div>
     {% if balance %}
-    <p class="finance-date">Последние данные 1С · <time datetime="{{ balance.as_of|date:'c' }}">{{ balance.as_of|date:"d.m.Y H:i" }}</time> (Бишкек)</p>
     <dl class="finance-metrics">
       <div><dt>Задолженность</dt><dd>{{ balance.debt_minor|som }}</dd></div>
       <div><dt>Просрочено</dt><dd>{{ balance.overdue_minor|som }}</dd></div>
@@ -43,14 +49,17 @@
   </section>
   {% endif %}
   <section class="work-item" id="finance-documents" aria-labelledby="finance-documents-title">
-    <h2 id="finance-documents-title">{% if document_order_id %}Документы заказа{% else %}Документы{% endif %}</h2>
+    <div class="finance-section-heading">
+      <h2 id="finance-documents-title">{% if document_order_id %}Документы заказа{% else %}Документы{% endif %}</h2>
+      {% if documents %}<p class="finance-date">{% if document_start == document_end %}Показан документ {{ document_start }}{% else %}Показаны документы {{ document_start }}–{{ document_end }}{% endif %}</p>{% endif %}
+    </div>
     {% if document_order_id %}<p><a href="{% url 'partner_finance' %}?site={{ site_id }}#finance-documents">Все документы торговой точки</a></p>{% endif %}
     <nav class="partner-workspace-nav finance-filters" aria-label="Вид документа">
       {% for kind in kind_filters %}
       <a href="?{{ kind.url_query }}#finance-documents" {% if document_kind == kind.value %}aria-current="true"{% endif %}>{{ kind.label }}</a>
       {% endfor %}
     </nav>
-    <form method="get" action="{% url 'partner_finance' %}#finance-documents" class="filters">
+    <form method="get" action="{% url 'partner_finance' %}#finance-documents" class="filters finance-document-filters">
       <input type="hidden" name="site" value="{{ site_id }}">
       {% if document_order_id %}<input type="hidden" name="order_id" value="{{ document_order_id }}">{% endif %}
       {% if document_kind %}<input type="hidden" name="kind" value="{{ document_kind }}">{% endif %}
@@ -68,7 +77,7 @@
       {% if has_document_filters %}<a href="?{{ reset_query }}#finance-documents">Сбросить фильтры</a>{% endif %}
     </form>
     {% if documents %}
-    <ul class="finance-documents">
+    <ul class="finance-documents" role="list">
       {% for row in documents %}
       <li>
         <div>
@@ -83,9 +92,9 @@
     </ul>
     {% else %}<p>{% if has_document_filters %}По заданным условиям документов нет.{% elif document_kind %}Документов этого вида пока нет.{% elif document_order_id %}Документы по этому заказу ещё не получены.{% else %}Документы ещё не получены.{% endif %}</p>{% endif %}
     {% if prev_query or next_query %}
-    <nav class="partner-workspace-nav" aria-label="Страницы документов">
-      {% if prev_query %}<a href="?{{ prev_query }}#finance-documents">Предыдущая страница</a>{% endif %}
-      {% if next_query %}<a href="?{{ next_query }}#finance-documents">Следующая страница</a>{% endif %}
+    <nav class="partner-pagination" aria-label="Страницы документов">
+      {% if prev_query %}<a href="?{{ prev_query }}#finance-documents" rel="prev">Предыдущая страница</a>{% endif %}
+      {% if next_query %}<a href="?{{ next_query }}#finance-documents" rel="next">Следующая страница</a>{% endif %}
     </nav>
     {% endif %}
   </section>
