@@ -6,7 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from commerce.models import Audit, Cancellation, Claim, ClaimDecision, ClaimRepeatLink, Company, Delivery, DeliveryHandoff, DeliveryWindow, DeliveryZone, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
+from commerce.models import Audit, Cancellation, Claim, ClaimComment, ClaimDecision, ClaimRepeatLink, Company, Delivery, DeliveryHandoff, DeliveryWindow, DeliveryZone, Membership, Order, OrderLine, Picking, Product, PublicSettings, Site, SitePrice, StaffProfile
 
 
 API = "/api/v1"
@@ -504,6 +504,33 @@ class ExceptionFlowTests(TestCase):
             self.assertEqual(self.client.get(API + api).status_code, 404)
             self.assertEqual(self.post(api, data, **key).status_code, 404)
             self.assertEqual(self.client.get(thread).status_code, 404)
+
+    def test_b2b_claim_discussion_has_history_navigation_and_accessible_comment_errors(self):
+        order = self.direct_order(partner=True)
+        claim = self.seed_partner_claims(order, 1)
+        ClaimComment.objects.create(claim=claim, actor=self.partner, author="partner",
+                                    body="Первый комментарий <уточнение>", idempotency_key="first")
+        ClaimComment.objects.bulk_create([
+            ClaimComment(claim=claim, actor=self.partner, author="partner", body="Поздний комментарий",
+                         idempotency_key=f"comment-{index}") for index in range(30)
+        ])
+        self.client.force_login(self.partner)
+        path = reverse("claim_discussion", args=[claim.pk])
+        first = self.client.get(path)
+        back = reverse("partner_order", args=[order.pk], query={"claim": claim.pk}, fragment=f"claim-{claim.pk}")
+        self.assertContains(first, f'<a href="{back}">Вернуться к претензии</a>', html=True)
+        self.assertContains(first, "Всего комментариев: 31")
+        self.assertContains(first, 'href="?page=2#claim-comments" rel="next"')
+        self.assertNotContains(first, "Первый комментарий")
+        older = self.client.get(path, {"page": "2"})
+        self.assertContains(older, "Первый комментарий &lt;уточнение&gt;")
+        self.assertContains(older, 'href="?page=1#claim-comments" rel="prev"')
+        self.assertNotContains(older, "Поздний комментарий")
+        invalid = self.client.post(path, {"body": " ", "key": "blank-comment"})
+        self.assertContains(invalid, 'id="claim-comment-error"', status_code=400)
+        self.assertContains(invalid, 'aria-invalid="true"', status_code=400)
+        self.assertContains(invalid, 'aria-describedby="claim-comment-help claim-comment-error"', status_code=400)
+        self.assertEqual(claim.comments.count(), 31)
 
     def test_b2b_claim_comment_notices_are_private_and_shared_between_channels(self):
         order = self.direct_order(partner=True)
