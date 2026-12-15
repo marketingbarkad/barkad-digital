@@ -121,7 +121,8 @@ class ProductDetailsTests(TestCase):
         self.assertEqual(mobile.post("/api/v1/cart", change | {"version": 2},
                                      content_type="application/json", **auth).json()["code"], "out_of_stock")
         self.assertEqual(mobile.get("/api/v1/cart", **auth).json()["lines"],
-                         [{"sku": self.product.sku, "name": "Манты", "quantity": 2}])
+                         [{"sku": self.product.sku, "name": "Манты", "quantity": 2,
+                           "unit_price_minor": self.product.retail_price_minor}])
 
     def test_wholesale_card_uses_only_prices_and_related_products_of_selected_site(self):
         self.publish("source", package="450 г")

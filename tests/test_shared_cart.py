@@ -52,11 +52,29 @@ class SharedCartTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get("/api/v1/cart").status_code, 401)
 
+    def test_cart_uses_current_retail_prices_without_changing_cart_version(self):
+        self.update(0, action="replace", lines=[{"sku": "M", "quantity": 2}, {"sku": "P", "quantity": 1},
+                                                 {"sku": "missing", "quantity": 1}])
+        Product.objects.filter(sku="M").update(retail_price_minor=14550)
+        Product.objects.filter(sku="P").update(active=False)
+
+        snapshot = self.client.get("/api/v1/cart", **self.mobile).json()
+        self.assertEqual(snapshot["version"], 1)
+        self.assertEqual(snapshot["lines"], [
+            {"sku": "M", "name": "M", "quantity": 2, "unit_price_minor": 14550},
+            {"sku": "P", "name": "P", "quantity": 1},
+            {"sku": "missing", "name": "missing", "quantity": 1},
+        ])
+        updated = self.update(1, action="adjust", sku="M", delta=1)
+        self.assertEqual(updated["lines"][0]["unit_price_minor"], 14550)
+        self.assertEqual(updated["lines"][0]["quantity"], 3)
+
     def test_guest_merge_and_one_time_legacy_import_preserve_quantities(self):
         self.update(0, action="import", lines=[{"sku": "M", "quantity": 2}])
         merged = self.update(1, action="merge", lines=[{"sku": "M", "quantity": 1}, {"sku": "P", "quantity": 3}])
         self.assertEqual(merged["lines"], [
-            {"sku": "M", "name": "M", "quantity": 1}, {"sku": "P", "name": "P", "quantity": 3},
+            {"sku": "M", "name": "M", "quantity": 1, "unit_price_minor": 10000},
+            {"sku": "P", "name": "P", "quantity": 3, "unit_price_minor": 10000},
         ])
         self.update(2, action="replace", lines=[])
         self.assertEqual(self.update(3, action="import", lines=[{"sku": "M", "quantity": 9}]),
@@ -93,7 +111,7 @@ class SharedCartTests(TestCase):
         self.assertEqual(self.web.get("/api/v1/cart").json(), {"version": 3, "lines": []})
         self.update(3, action="adjust", sku="P", delta=2)
         self.assertEqual(checkout(estimate, "shared-cart").status_code, 200)
-        self.assertEqual(self.web.get("/api/v1/cart").json()["lines"], [{"sku": "P", "name": "P", "quantity": 2}])
+        self.assertEqual(self.web.get("/api/v1/cart").json()["lines"], [{"sku": "P", "name": "P", "quantity": 2, "unit_price_minor": 10000}])
 
 
     def test_stale_browser_tab_cannot_read_or_modify_another_accounts_cart(self):

@@ -8,6 +8,70 @@ import 'package:barkad_digital/main.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, item, respond, retail;
 
 void main() {
+  testWidgets('retail cart shows current line prices and a complete subtotal',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var quantity = 2;
+    var price = 14550;
+    var version = 1;
+    var unknownLine = true;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({...retail, 'account_id': 1, 'cart_sync': true});
+        case '/api/v1/content/home':
+          return respond({'blocks': [], 'categories': []});
+        case '/api/v1/catalog/products':
+          return respond({'items': [item]});
+        case '/api/v1/cart':
+          if (request.method == 'POST') {
+            final change = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(change['version'], version);
+            if (change['sku'] == 'MISSING') {
+              unknownLine = false;
+            } else {
+              quantity += change['delta'] as int;
+              price = 15000;
+            }
+            version++;
+          }
+          return respond({
+            'version': version,
+            'lines': [
+              {
+                'sku': 'TEST', 'name': 'Манты', 'quantity': quantity,
+                'unit_price_minor': price,
+              },
+              if (unknownLine)
+                {'sku': 'MISSING', 'name': 'Недоступный товар', 'quantity': 1},
+            ],
+          });
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('local')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Корзина'));
+    await tester.pumpAndSettle();
+    expect(find.text('Цена за единицу: 145,50 сом'), findsOneWidget);
+    expect(find.text('Сумма позиции: 291,00 сом'), findsOneWidget);
+    expect(find.text('Сумма уточнится при расчёте заказа.'), findsOneWidget);
+    expect(find.text('291,00 сом'), findsNothing);
+
+    await tester.tap(find.byTooltip('Убрать товар').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Предварительная сумма товаров'), findsOneWidget);
+    expect(find.text('291,00 сом'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Увеличить количество'));
+    await tester.pumpAndSettle();
+    expect(find.text('Цена за единицу: 150,00 сом'), findsOneWidget);
+    expect(find.text('Сумма позиции: 450,00 сом'), findsOneWidget);
+    expect(find.text('450,00 сом'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final (tooltip, delta) in const [
     ('Уменьшить количество', -1),
     ('Увеличить количество', 1),
