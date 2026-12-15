@@ -283,6 +283,15 @@ def cabinet(request):
         claims_feed = claims_feed.filter(status=claim_status)
     claims_page = Paginator(claims_feed, 30).get_page(history.get("claims_page"))
     params = {"site": site.pk, "q": query} | history
+    status_query = {key: value for key, value in ({"site": site.pk} | history).items()
+                    if key not in {"orders_page", "order_status"}}
+    selected_status = history.get("order_status", "")
+    order_status_links = [
+        {"label": "Все заказы" if not status else retail_ui.ORDER_STATES[status],
+         "query": urlencode(status_query | ({"order_status": status} if status else {})),
+         "current": status == selected_status}
+        for status in ("", "in_progress", "fulfilled", "cancelled")
+    ]
     claim_filter_fields = {key: value for key, value in ({"site": site.pk} | history).items()
                            if key not in {"claim_status", "claims_page"}}
     prev_order_query = (urlencode(params | {"orders_page": orders_page.previous_page_number()})
@@ -304,7 +313,7 @@ def cabinet(request):
         "repeat_order_id": repeat_order_id,
         "prev_claim_query": prev_claim_query, "next_claim_query": next_claim_query,
         "prev_order_query": prev_order_query, "next_order_query": next_order_query,
-        "order_filters": order_filters,
+        "order_filters": order_filters, "order_status_links": order_status_links,
         "order_context": urlencode(history | {"orders_page": orders_page.number}),
         "reset_order_query": urlencode({key: value for key, value in params.items()
                                         if key not in {"order_q", "orders_page", *order_filters.fields}}),

@@ -64,7 +64,7 @@
           {% empty %}<p class="work-item">{% if q or catalog_category or catalog_in_stock %}По запросу товары не найдены.{% else %}Для точки не найдено товаров с согласованными ценами.{% endif %}</p>{% endfor %}
         </div>
         {% if prev_catalog_query or next_catalog_query %}
-        <nav class="partner-catalog-pagination work-item" aria-label="Страницы оптового каталога">
+        <nav class="partner-pagination work-item" aria-label="Страницы оптового каталога">
           {% if prev_catalog_query %}<a href="?{{ prev_catalog_query }}#partner-catalog" rel="prev">Предыдущая страница</a>{% endif %}
           <span aria-current="page">Страница {{ catalog_page }}</span>
           {% if next_catalog_query %}<a href="?{{ next_catalog_query }}#partner-catalog" rel="next">Следующая страница</a>{% endif %}
@@ -120,8 +120,16 @@
     </aside>
   </div>
   <section class="work-item" id="partner-orders" aria-labelledby="partner-orders-title">
-    <h2 id="partner-orders-title">История заказов</h2>
-    <form method="get" action="{% url 'partner_cabinet' %}#partner-orders" class="filters">
+    <div class="partner-orders-heading">
+      <h2 id="partner-orders-title">История заказов</h2>
+      {% if not order_filters.errors %}<span>Найдено заказов — {{ orders.paginator.count }}</span>{% endif %}
+    </div>
+    <nav class="partner-order-status-links" aria-label="Быстрые фильтры истории заказов">
+      {% for status in order_status_links %}
+      <a href="?{{ status.query }}#partner-orders"{% if status.current %} aria-current="true"{% endif %}>{{ status.label }}</a>
+      {% endfor %}
+    </nav>
+    <form method="get" action="{% url 'partner_cabinet' %}#partner-orders" class="filters partner-orders-filters">
       <input type="hidden" name="site" value="{{ site.pk }}">
       {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
       {% if selected_claims_page %}<input type="hidden" name="claims_page" value="{{ selected_claims_page|unlocalize }}">{% endif %}
@@ -131,24 +139,26 @@
       <button type="submit">Применить</button>
       {% if order_q or order_filters.has_changed %}<a href="?{{ reset_order_query }}#partner-orders">Сбросить фильтры</a>{% endif %}
     </form>
-    <ul class="retail-history partner-orders-list">
+    <ul class="retail-history partner-orders-list" role="list">
       {% for row in orders %}
-      <li>
-        <div class="retail-order-overview">
-          <strong>{{ row.total_minor|som }}</strong>
-          {% with retail_ui=True language="ru" %}<span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>{% endwith %}
+      <li class="partner-order-row">
+        <div class="partner-order-reference">
+          <a href="{% url 'partner_order' row.pk %}?{{ order_context }}">№ {{ row.pk }}</a>
+          <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
         </div>
-        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
-        <a href="{% url 'partner_order' row.pk %}?{{ order_context }}">{{ row.pk }}</a>
+        <div class="partner-order-amount">
+          {% with retail_ui=True language="ru" %}<span class="retail-state" data-state="{{ row.status }}">{% retail_state row.status %}</span>{% endwith %}
+          <strong>{{ row.total_minor|som }}</strong>
+        </div>
         <button type="button" data-repeat="{{ row.pk }}" aria-haspopup="dialog">Повторить заказ</button>
       </li>
       {% empty %}<li>{% if order_filters.errors %}Исправьте условия поиска.{% elif order_q or order_filters.has_changed %}По заданным условиям заказов нет.{% else %}Заказов пока нет.{% endif %}</li>{% endfor %}
     </ul>
     {% if prev_order_query or next_order_query %}
-    <nav aria-label="Страницы истории заказов">
-      {% if prev_order_query %}<a href="?{{ prev_order_query }}#partner-orders">Назад</a>{% endif %}
-      <span>Страница {{ orders.number }} из {{ orders.paginator.num_pages }}</span>
-      {% if next_order_query %}<a href="?{{ next_order_query }}#partner-orders">Далее</a>{% endif %}
+    <nav class="partner-pagination" aria-label="Страницы истории заказов">
+      {% if prev_order_query %}<a href="?{{ prev_order_query }}#partner-orders" rel="prev">Предыдущая страница</a>{% endif %}
+      <span aria-current="page">Страница {{ orders.number }} из {{ orders.paginator.num_pages }}</span>
+      {% if next_order_query %}<a href="?{{ next_order_query }}#partner-orders" rel="next">Следующая страница</a>{% endif %}
     </nav>
     {% endif %}
   </section>
