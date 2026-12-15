@@ -1,10 +1,9 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
-
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:barkad_digital/inbox.dart';
 import 'package:barkad_digital/main.dart';
@@ -568,8 +567,11 @@ void main() {
     expect(find.text('Проверили поставку'), findsOneWidget);
     expect(find.text('Менеджер'), findsOneWidget);
     await tester.enterText(find.byType(TextField), sent['body']!);
+    await tester.pump();
     await tester.tap(find.text('Отправить'));
     await tester.pumpAndSettle();
+    expect(find.text('Проверьте подключение к сети.'), findsOneWidget);
+    expect(sentKey, isNotEmpty);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
         sent['body']);
     await tester.tap(find.text('Отправить'));

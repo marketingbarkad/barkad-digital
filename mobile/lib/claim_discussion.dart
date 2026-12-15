@@ -18,6 +18,7 @@ class ClaimDiscussionScreen extends StatefulWidget {
 
 class _ClaimDiscussionScreenState extends State<ClaimDiscussionScreen> {
   final draft = TextEditingController();
+  Json? claim;
   List<Json>? comments;
   int? nextOffset;
   bool busy = false;
@@ -55,6 +56,7 @@ class _ClaimDiscussionScreenState extends State<ClaimDiscussionScreen> {
           ...existing,
           ...incoming.where((comment) => knownIds.add(comment['id']))
         ];
+        claim = response['claim'] as Json?;
         nextOffset = response['next_offset'] as int?;
       });
     } catch (failure) {
@@ -125,6 +127,23 @@ class _ClaimDiscussionScreenState extends State<ClaimDiscussionScreen> {
           children: [
             if (error != null) Semantics(liveRegion: true, child: Text(error!)),
             if (busy) const LinearProgressIndicator(),
+            if (claim case final summary?)
+              Card(
+                margin: const EdgeInsets.only(bottom: 16),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Заказ № ${summary['order_id']}',
+                          style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 4),
+                      Text('${summary['name']} × ${summary['quantity']}'),
+                      Text(summary['reason'] as String),
+                    ],
+                  ),
+                ),
+              ),
             if (comments != null) ...[
               TextField(
                 controller: draft,

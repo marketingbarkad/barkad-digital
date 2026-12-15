@@ -9,6 +9,7 @@
     {% if back %}<a href="{{ back }}">{% if is_manager %}Вернуться к списку претензий{% else %}Вернуться к претензии{% endif %}</a>{% endif %}
     <h1>Обсуждение претензии</h1>
     {% if claim %}
+    <p>Заказ № {{ claim.line.order_id }}</p>
     <p class="partner-overview-company">{{ claim.line.name }} × {{ claim.quantity }} {{ claim.line.unit }}</p>
     <p>{{ claim.reason }}</p>
     <p class="retail-state">{% retail_state claim.status 'claim' %}</p>

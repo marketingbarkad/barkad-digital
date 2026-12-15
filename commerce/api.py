@@ -901,7 +901,8 @@ def claim_collection(request):
 @api("GET")
 def claim_comment_list(request, user, data, claim_id):
     claim = claim_discussion.claim_for(user, claim_id)
-    return listing(request, claim.comments.all(), claim_discussion.describe)
+    page = listing(request, claim.comments.all(), claim_discussion.describe)
+    return {"claim": claims.claim_view(claim), **page}
 
 
 @api("POST")

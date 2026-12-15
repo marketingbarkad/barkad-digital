@@ -511,8 +511,11 @@ class ExceptionFlowTests(TestCase):
     def test_b2b_claim_discussion_has_history_navigation_and_accessible_comment_errors(self):
         order = self.direct_order(partner=True)
         claim = self.seed_partner_claims(order, 1)
-        ClaimComment.objects.create(claim=claim, actor=self.partner, author="partner",
-                                    body="Первый комментарий <уточнение>", idempotency_key="first")
+        first_comment = ClaimComment.objects.create(
+            claim=claim, actor=self.partner, author="partner",
+            body="Первый комментарий <уточнение>", idempotency_key="first",
+        )
+        ClaimComment.objects.filter(pk=first_comment.pk).update(created_at=timezone.now() - timedelta(days=1))
         ClaimComment.objects.bulk_create([
             ClaimComment(claim=claim, actor=self.partner, author="partner", body="Поздний комментарий",
                          idempotency_key=f"comment-{index}") for index in range(30)
