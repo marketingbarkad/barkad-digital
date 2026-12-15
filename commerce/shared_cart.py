@@ -19,13 +19,19 @@ def current(user):
 
 
 def view(cart, language=None):
-    products = list(Product.objects.filter(sku__in=cart.quantities).values_list("pk", "sku", "name"))
-    texts = catalog_translations.published_products([pk for pk, _, _ in products], language)
-    names = {sku: texts.get(pk, {}).get("name", name) for pk, sku, name in products}
-    return {"version": cart.version, "lines": [
-        {"sku": sku, "name": names.get(sku, sku), "quantity": quantity}
-        for sku, quantity in cart.quantities.items()
-    ]}
+    products = list(Product.objects.filter(sku__in=cart.quantities).values_list(
+        "pk", "sku", "name", "active", "retail_price_minor",
+    ))
+    texts = catalog_translations.published_products([product[0] for product in products], language)
+    names = {sku: texts.get(pk, {}).get("name", name) for pk, sku, name, _, _ in products}
+    prices = {sku: price for _, sku, _, active, price in products if active}
+    lines = []
+    for sku, quantity in cart.quantities.items():
+        line = {"sku": sku, "name": names.get(sku, sku), "quantity": quantity}
+        if sku in prices:
+            line["unit_price_minor"] = prices[sku]
+        lines.append(line)
+    return {"version": cart.version, "lines": lines}
 
 
 def read(user, language=None):

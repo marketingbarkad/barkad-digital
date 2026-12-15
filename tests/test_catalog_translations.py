@@ -98,10 +98,11 @@ class CatalogTranslationTests(TestCase):
         changed = browser.post(route + "?language=ky", {"version": 0, "action": "adjust", "sku": self.product.sku, "delta": 2},
                                content_type="application/json")
         self.assertEqual(changed.status_code, 200, changed.content)
-        self.assertEqual(changed.json(), {"version": 1, "lines": [line | {"name": "Ашкабак мантысы"}]})
+        priced_line = line | {"unit_price_minor": 27100}
+        self.assertEqual(changed.json(), {"version": 1, "lines": [priced_line | {"name": "Ашкабак мантысы"}]})
         headers = {"HTTP_AUTHORIZATION": "Bearer " + new_session(self.buyer)["token"]}
         mobile = Client().get(route, {"language": "ru"}, **headers).json()
-        self.assertEqual(mobile, {"version": 1, "lines": [line | {"name": "Манты с тыквой"}]})
+        self.assertEqual(mobile, {"version": 1, "lines": [priced_line | {"name": "Манты с тыквой"}]})
         quote = browser.post(route + "/quote", {"cart_version": 1, "lines": [line]}, content_type="application/json")
         self.assertEqual(quote.status_code, 200, quote.content)
         self.assertEqual(quote.json()["total_minor"], 54200)

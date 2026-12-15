@@ -132,7 +132,12 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
       for (final line in (snapshot['lines'] as List).cast<Json>()) {
         final sku = line['sku'] as String;
         cart[sku] = line['quantity'] as int;
-        products[sku] = {'sku': sku, 'name': line['name'], 'multiple': 1};
+        products[sku] = {
+          'sku': sku,
+          'name': line['name'],
+          'multiple': 1,
+          'unit_price_minor': line['unit_price_minor'],
+        };
       }
     });
   }
@@ -860,7 +865,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
     );
   }
 
-  int? wholesaleSubtotal() {
+  int? cartSubtotal() {
     var subtotal = 0;
     for (final entry in cart.entries) {
       final price = products[entry.key]!['unit_price_minor'] as int?;
@@ -876,7 +881,8 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
         cart.entries.any((entry) =>
             wholesaleOrderableQuantity(products[entry.key]!, entry.value) !=
             entry.value);
-    final subtotal = partner && !invalidWholesale ? wholesaleSubtotal() : null;
+    final subtotal =
+        (partner || shared) && !invalidWholesale ? cartSubtotal() : null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -908,13 +914,25 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                 wholesaleOrderableQuantity(products[entry.key]!, entry.value) !=
                     entry.value)
               wholesaleCartIssue(products[entry.key]!, entry.value)
-            else if (products[entry.key]!['unit_price_minor'] is int)
+            else if (!shared && products[entry.key]!['unit_price_minor'] is int)
               productCard(products[entry.key]!, compact: true)
             else
               ListTile(
                 title: Text(products[entry.key]!['name'] as String),
-                subtitle: Text(context
-                    .tr('Количество: {0} · цена при расчёте', [entry.value])),
+                subtitle: switch (products[entry.key]!['unit_price_minor']) {
+                  final int price => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(context.tr('Количество: {0}', [entry.value])),
+                        Text(context
+                            .tr('Цена за единицу: {0}', [formatSom(price)])),
+                        Text(context.tr('Сумма позиции: {0}',
+                            [formatSom(price * entry.value)])),
+                      ],
+                    ),
+                  _ => Text(context
+                      .tr('Количество: {0} · цена при расчёте', [entry.value])),
+                },
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -945,7 +963,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-          if (partner) ...[
+          if (partner || shared) ...[
             const Divider(),
             if (invalidWholesale)
               const Padding(
@@ -956,9 +974,13 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
             else
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Сумма товаров'),
+                title: Text(shared
+                    ? context.tr('Предварительная сумма товаров')
+                    : 'Сумма товаров'),
                 subtitle: subtotal == null
-                    ? const Text('Сумма уточнится при расчёте заказа.')
+                    ? Text(shared
+                        ? context.tr('Сумма уточнится при расчёте заказа.')
+                        : 'Сумма уточнится при расчёте заказа.')
                     : null,
                 trailing: subtotal == null
                     ? null

@@ -513,7 +513,9 @@ class ReleaseTests(TestCase):
         checked(post(browser, "/cart", {"version": 0, "action": "adjust", "sku": line["sku"], "delta": 1}, **csrf))
         cart = checked(post(mobile, "/cart", {"version": 1, "action": "adjust", "sku": line["sku"], "delta": 1}, **bearer))
         self.assertEqual(checked(browser.get(API + "/cart")), cart)
-        self.assertEqual(cart["lines"], [line | {"name": self.product.name}])
+        self.assertEqual(cart["lines"], [line | {
+            "name": self.product.name, "unit_price_minor": self.product.retail_price_minor,
+        }])
         quote = checked(post(browser, "/cart/quote", {"lines": [line], "cart_version": cart["version"]}, **csrf))
         order = checked(post(browser, "/orders", {
             "quote": quote["quote"], "address": "Бишкек, учебный адрес", "contact": "+996555001001",

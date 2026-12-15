@@ -22,7 +22,9 @@ void main() {
         case '/api/v1/content/home':
           return respond({'blocks': [], 'categories': []});
         case '/api/v1/catalog/products':
-          return respond({'items': [item]});
+          return respond({
+            'items': [item]
+          });
         case '/api/v1/cart':
           if (request.method == 'POST') {
             final change = jsonDecode(request.body) as Map<String, dynamic>;
@@ -39,7 +41,9 @@ void main() {
             'version': version,
             'lines': [
               {
-                'sku': 'TEST', 'name': 'Манты', 'quantity': quantity,
+                'sku': 'TEST',
+                'name': 'Манты',
+                'quantity': quantity,
                 'unit_price_minor': price,
               },
               if (unknownLine)
