@@ -281,6 +281,22 @@ class ExceptionFlowTests(TestCase):
         ])
         return first
 
+    def test_partner_order_summary_shows_som_and_keeps_selected_outlet_actions(self):
+        order = self.direct_order(partner=True)
+        self.client.force_login(self.partner)
+        path = reverse("partner_order", args=[order.pk])
+        response = self.client.get(path, {"orders_page": "2", "order_status": "confirmed"})
+        self.assertContains(response, '<h2 id="partner-order-items-title">Состав заказа</h2>', html=True)
+        self.assertContains(response, '<h2 id="partner-order-summary-title">Сводка заказа</h2>', html=True)
+        self.assertContains(response, '<dt>Адрес доставки</dt><dd>Test address</dd>', html=True)
+        self.assertContains(response, '<dt>Итого по заказу</dt><dd><strong>560,00 сом</strong></dd>', html=True)
+        self.assertNotContains(response, "56000 тыйын")
+        cabinet = reverse("partner_cabinet")
+        self.assertContains(response, f'href="{cabinet}?site={self.site.pk}&amp;order_status=confirmed&amp;orders_page=2#partner-orders"')
+        self.assertContains(response, f'href="{cabinet}?site={self.site.pk}&amp;repeat={order.pk}#basket-title"')
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(path).status_code, 403)
+
     def test_partner_claim_pages_preserve_site_and_catalog_query(self):
         order = self.direct_order(partner=True)
         first = self.seed_partner_claims(order, 31)
