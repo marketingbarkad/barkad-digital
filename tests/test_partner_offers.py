@@ -44,7 +44,7 @@ class PartnerOfferTests(TestCase):
             "title": "Предложение для магазинов", "body": "Партия от 50 кг. <Условия>", "indexable": "on",
         } | fields)
         self.assertEqual(response.status_code, 302)
-        return ContentPage.objects.get(slug="wholesale-offer")
+        return ContentPage.objects.get(slug=fields.get("slug", "wholesale-offer"))
 
     def publish(self, offer, **fields):
         return self.client.post(OFFICE, {
@@ -70,6 +70,33 @@ class PartnerOfferTests(TestCase):
         self.assertContains(page, '<meta name="robots" content="noindex">')
         self.assertContains(page, f'/business/account/?site={self.site.pk}#partner-catalog')
         self.assertIn("no-store", page["Cache-Control"])
+
+    def test_web_offers_show_active_total_and_paginate_for_the_selected_site(self):
+        buyer = self.buyer_client()
+        query = {"site": self.site.pk}
+        empty = buyer.get(OFFERS, query)
+        self.assertContains(empty, "Активных акций пока нет.")
+        self.assertNotContains(empty, 'id="partner-active-offers-count"')
+
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with patch("commerce.content.timezone.now", return_value=now):
+            for i in range(14):
+                offer = self.draft(slug=f"offer-{i:02}", title=f"Оптовая акция {i:02}")
+                self.client.force_login(self.publisher)
+                fields = {"starts_at": (now + timedelta(days=1)).isoformat()} if i == 13 else {}
+                self.assertEqual(self.publish(offer, **fields).status_code, 302)
+            first = buyer.get(OFFERS, query)
+            second = buyer.get(OFFERS, query | {"page": 2})
+
+        for page in (first, second):
+            self.assertContains(page, '<p id="partner-active-offers-count">Всего активных акций: 13</p>', html=True)
+            self.assertContains(page, f'/business/account/?site={self.site.pk}#partner-catalog')
+            self.assertNotContains(page, "Оптовая акция 13")
+        self.assertContains(first, "Оптовая акция 00")
+        self.assertNotContains(first, "Оптовая акция 12")
+        self.assertContains(first, f'href="{OFFERS}?site={self.site.pk}&amp;page=2#partner-active-offers" rel="next"')
+        self.assertContains(second, "Оптовая акция 12")
+        self.assertContains(second, f'href="{OFFERS}?site={self.site.pk}&amp;page=1#partner-active-offers" rel="prev"')
 
     def test_partner_navigation_checks_role_and_selected_point(self):
         self.assertEqual(self.client.get(OFFERS).status_code, 302)
