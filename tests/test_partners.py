@@ -324,6 +324,28 @@ class PartnersTests(TestCase):
             expected = (params + "&orders_page=1").replace("&", "&amp;")
             self.assertContains(detail, f'href="{url}?{expected}#partner-orders"')
 
+    def test_order_history_quick_status_keeps_search_and_period_and_resets_page(self):
+        self.client.force_login(self.client_a)
+        cancelled = Order.objects.create(user=self.client_a, site=self.site_a, total_minor=18000,
+                                         status="cancelled", idempotency_key="history-cancelled")
+        OrderLine.objects.create(order=cancelled, product=self.product, sku=self.product.sku,
+                                 name=self.product.name, unit=self.product.unit, unit_price_minor=18000,
+                                 quantity=1, held=False)
+        url = "/business/account/"
+        today = timezone.localdate().isoformat()
+        base = {"site": self.site_a.pk, "order_q": self.product.sku, "order_from": today, "order_to": today}
+        page = self.client.get(url, base | {"order_status": "fulfilled", "orders_page": 2})
+        self.assertContains(page, 'aria-label="Быстрые фильтры истории заказов"')
+        self.assertContains(page, 'aria-current="true">Выполнен</a>')
+        cancelled_query = urlencode(base | {"order_status": "cancelled"}).replace("&", "&amp;")
+        self.assertContains(page, f'<a href="?{cancelled_query}#partner-orders">Отменён</a>', html=True)
+        self.assertContains(page, f'data-repeat="{self.order.pk}"')
+        self.assertNotContains(page, f'data-repeat="{cancelled.pk}"')
+        filtered = self.client.get(url, base | {"order_status": "cancelled"})
+        self.assertContains(filtered, f'data-repeat="{cancelled.pk}"')
+        self.assertNotContains(filtered, f'data-repeat="{self.order.pk}"')
+        self.assertContains(filtered, 'aria-current="true">Отменён</a>')
+
     def test_order_history_explains_invalid_status_and_date_filters(self):
         self.client.force_login(self.client_a)
         url = "/business/account/"
