@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -514,6 +516,7 @@ void main() {
       'body': 'Упаковка повреждена',
       'created_at': '2026-12-07T10:10:00Z',
     };
+    String? sentKey;
     final api = fakeApi((request) async {
       if (request.url.path == '/api/v1/orders/partner-order') {
         return respond({
@@ -545,7 +548,13 @@ void main() {
       }
       expect(request.headers['idempotency-key'], isNotEmpty);
       expect(jsonDecode(request.body), {'body': sent['body']});
-      return respond(sent, 201);
+      final key = request.headers['idempotency-key'];
+      if (sentKey == null) {
+        sentKey = key;
+        throw http.ClientException('Response lost after save');
+      }
+      expect(key, sentKey);
+      return respond(sent, 200);
     });
     addTearDown(api.close);
     await tester.pumpWidget(MaterialApp(
@@ -561,7 +570,13 @@ void main() {
     await tester.enterText(find.byType(TextField), sent['body']!);
     await tester.tap(find.text('Отправить'));
     await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        sent['body']);
+    await tester.tap(find.text('Отправить'));
+    await tester.pumpAndSettle();
     expect(find.text('Упаковка повреждена'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty);
   });
 
   testWidgets('claim comment notice opens the discussion and marks it read',
@@ -588,7 +603,16 @@ void main() {
         case '/api/v1/notifications/10/read':
           return respond({'id': 10, 'read': true});
         case '/api/v1/claims/claim-1/comments':
-          return respond({'items': []});
+          return respond({
+            'items': [],
+            'claim': {
+              'id': 'claim-1',
+              'order_id': 'partner-order',
+              'name': 'Манты',
+              'quantity': 1,
+              'reason': 'Повреждение упаковки',
+            },
+          });
         default:
           return respond({}, 404);
       }
@@ -598,6 +622,9 @@ void main() {
     await tester.tap(find.text('Новый комментарий к претензии'));
     await tester.pumpAndSettle();
     expect(find.text('Обсуждение претензии'), findsOneWidget);
+    expect(find.text('Заказ № partner-order'), findsOneWidget);
+    expect(find.text('Манты × 1'), findsOneWidget);
+    expect(find.text('Повреждение упаковки'), findsOneWidget);
     expect(requests, [
       'GET /api/v1/notifications',
       'POST /api/v1/notifications/10/read',

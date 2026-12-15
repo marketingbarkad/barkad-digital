@@ -494,11 +494,14 @@ class ExceptionFlowTests(TestCase):
         self.assertRedirects(self.client.post(thread, {"body": "Спасибо, проверим поставку", "key": "manager-reply"}), thread)
 
         self.client.force_login(self.partner)
-        items = self.client.get(API + api).json()["items"]
-        self.assertEqual([(row["author"], row["body"]) for row in items], [
+        discussion = self.client.get(API + api).json()
+        summary = discussion["claim"]
+        self.assertEqual((summary["id"], summary["order_id"], summary["name"], summary["reason"]),
+                         (str(claim.pk), str(order.pk), claim.line.name, claim.reason))
+        self.assertEqual([(row["author"], row["body"]) for row in discussion["items"]], [
             ("manager", "Спасибо, проверим поставку"), ("partner", data["body"]),
         ])
-        self.assertTrue(all(set(row) == {"id", "author", "body", "created_at"} for row in items))
+        self.assertTrue(all(set(row) == {"id", "author", "body", "created_at"} for row in discussion["items"]))
         for outsider in (colleague, self.customer, unrelated_manager):
             self.client.force_login(outsider)
             self.assertEqual(self.client.get(API + api).status_code, 404)
@@ -517,6 +520,7 @@ class ExceptionFlowTests(TestCase):
         self.client.force_login(self.partner)
         path = reverse("claim_discussion", args=[claim.pk])
         first = self.client.get(path)
+        self.assertContains(first, f"Заказ № {order.pk}")
         back = reverse("partner_order", args=[order.pk], query={"claim": claim.pk}, fragment=f"claim-{claim.pk}")
         self.assertContains(first, f'<a href="{back}">Вернуться к претензии</a>', html=True)
         self.assertContains(first, "Всего комментариев: 31")
