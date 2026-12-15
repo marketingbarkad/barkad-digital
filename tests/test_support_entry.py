@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from commerce.models import Company, Delivery, Membership, NotificationReceipt, Order, OrderLine, Product, Site
+from commerce.models import Audit, Company, Delivery, Membership, NotificationReceipt, Order, OrderLine, Product, Site
 from commerce.sales import audit
 
 
@@ -84,3 +84,36 @@ class PartnerSupportEntryTests(TestCase):
         self.assertNotContains(self.client.get(south_url), "Претензия отклонена")
         self.assertEqual(self.client.get(north_url).status_code, 404)
         self.assertEqual(self.client.post(south_url, form).status_code, 404)
+
+    def test_partner_unread_notifications_paginate_and_mark_read_for_the_selected_site(self):
+        partner = get_user_model().objects.create_user("partner-notices")
+        site = Site.objects.create(company=Company.objects.create(name="Оптовик"), name="Точка")
+        Membership.objects.create(user=partner, site=site)
+        order = Order.objects.create(user=partner, site=site, total_minor=10000,
+                                     contact="+996555010000", address=site.name, payment_method="cash_on_delivery",
+                                     idempotency_key="notifications-order", request_hash="hash")
+        oldest = audit(order, None, "claim_reject", "reviewing", "rejected")
+        Audit.objects.bulk_create([Audit(order=order, action="claim_accept", current="accepted") for _ in range(30)])
+        self.client.force_login(partner)
+        base = f"/business/account/?site={site.pk}"
+        unread = f"{base}&notification_status=unread"
+        older = f"{unread}&notifications_page=2"
+        escaped_older = older.replace("&", "&amp;")
+
+        first = self.client.get(unread)
+        self.assertContains(first, "Непрочитанных: 31")
+        self.assertNotContains(first, "Претензия отклонена")
+        self.assertContains(first, f'href="{escaped_older}#partner-notifications" rel="next"')
+        second = self.client.get(older)
+        self.assertContains(second, "Претензия отклонена")
+        self.assertContains(second, f'action="{escaped_older}#partner-notifications"')
+        marked = self.client.post(older, {"flow": "notification_read", "event_id": oldest.pk})
+        self.assertRedirects(marked, older + "#partner-notifications")
+        filtered = self.client.get(unread)
+        self.assertContains(filtered, "Непрочитанных: 30")
+        self.assertNotContains(filtered, "Претензия отклонена")
+        all_items = self.client.get(f"{base}&notifications_page=2")
+        self.assertContains(all_items, "Претензия отклонена")
+        self.assertContains(all_items, "Прочитано")
+        self.assertTrue(NotificationReceipt.objects.filter(event=oldest, user=partner).exists())
+
