@@ -162,28 +162,50 @@
     </nav>
     {% endif %}
   </section>
-  <section class="work-item" id="partner-notifications" aria-labelledby="partner-notifications-title">
-    <h2 id="partner-notifications-title">Уведомления</h2>
-    <ul class="notification-list">
+  <section class="work-item" id="partner-notifications" aria-labelledby="partner-notifications-title" tabindex="-1">
+    <div class="partner-notices-heading">
+      <h2 id="partner-notifications-title">Уведомления</h2>
+      <span>Непрочитанных: {{ unread_notice_count }}</span>
+    </div>
+    <nav class="partner-notice-filters" aria-label="Фильтр уведомлений">
+      <a href="?{{ all_notices_query }}#partner-notifications"{% if not unread_only %} aria-current="true"{% endif %}>Все уведомления</a>
+      <a href="?{{ unread_notices_query }}#partner-notifications"{% if unread_only %} aria-current="true"{% endif %}>Непрочитанные</a>
+    </nav>
+    {% if notifications %}
+    <ul class="partner-notices-list" role="list">
       {% for row in notifications %}
       <li>
-        {% if row.destination == 'claim_discussion' %}
-        <a href="{% url 'claim_discussion' row.claim_id %}">{{ row.label }}</a>
-        {% else %}
-        <a href="{% url 'partner_order' row.order_id %}{% if row.claim_id %}?claim={{ row.claim_id }}#claim-{{ row.claim_id }}{% endif %}">{{ row.label }}</a>
-        {% endif %}
-        <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }}</time>
-        <span>{% if row.read %}Прочитано{% else %}Новое{% endif %}</span>
-        {% if not row.read %}
-        <form method="post" action="{{ partner_nav.cabinet }}#partner-notifications">
-          {% csrf_token %}
-          <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
-          <button name="flow" value="notification_read">Отметить прочитанным</button>
-        </form>
-        {% endif %}
+        <div class="partner-notice-summary">
+          {% if row.destination == 'claim_discussion' %}
+          <a href="{% url 'claim_discussion' row.claim_id %}">{{ row.label }}</a>
+          {% else %}
+          <a href="{% url 'partner_order' row.order_id %}{% if row.claim_id %}?claim={{ row.claim_id }}#claim-{{ row.claim_id }}{% endif %}">{{ row.label }}</a>
+          {% endif %}
+          <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"d.m.Y H:i" }} (Бишкек)</time>
+        </div>
+        <div class="partner-notice-status">
+          <span class="retail-state" data-state="{% if row.read %}read{% else %}unread{% endif %}">{% if row.read %}Прочитано{% else %}Новое{% endif %}</span>
+          {% if not row.read %}
+          <form method="post" action="{{ mark_notice_url }}">
+            {% csrf_token %}
+            <input type="hidden" name="event_id" value="{{ row.id|unlocalize }}">
+            <button name="flow" value="notification_read" aria-label="Отметить прочитанным: {{ row.label }}">Отметить прочитанным</button>
+          </form>
+          {% endif %}
+        </div>
       </li>
-      {% empty %}<li>Уведомлений пока нет.</li>{% endfor %}
+      {% endfor %}
     </ul>
+    {% else %}
+    <p>{% if unread_only %}Непрочитанных уведомлений нет.{% else %}Уведомлений пока нет.{% endif %}</p>
+    {% endif %}
+    {% if prev_notice_url or next_notice_url %}
+    <nav class="partner-pagination" aria-label="Страницы уведомлений">
+      {% if prev_notice_url %}<a href="{{ prev_notice_url }}" rel="prev">Предыдущая страница</a>{% endif %}
+      <span aria-current="page">Страница {{ notices_page.number }} из {{ notices_page.paginator.num_pages }}</span>
+      {% if next_notice_url %}<a href="{{ next_notice_url }}" rel="next">Следующая страница</a>{% endif %}
+    </nav>
+    {% endif %}
   </section>
   <section class="work-item" id="partner-claims" tabindex="-1" aria-labelledby="partner-claims-title">
     <div class="partner-claims-heading">

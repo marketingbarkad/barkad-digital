@@ -285,14 +285,23 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-price-downloads a { display: inline-flex; align-items: center; min-block-size: 2.75rem; font-weight: 650; }
 .partner-sku, .partner-stock { font-size: .9rem; color: var(--muted); }
 .partner-price { font-size: 1.2rem; color: var(--red-strong); }
-:is(.partner-orders-heading, .partner-claims-heading) { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; }
-:is(.partner-orders-heading, .partner-claims-heading) h2 { margin: 0; }
-:is(.partner-orders-heading, .partner-claims-heading) span { color: var(--muted); }
-.partner-order-status-links { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .8rem; }
-.partner-order-status-links a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .3rem .75rem; border-radius: .6rem; background: var(--cream); font-weight: 650; }
-.partner-order-status-links [aria-current] { background: var(--rail); color: white; text-decoration: none; }
+:is(.partner-orders-heading, .partner-claims-heading, .partner-notices-heading) { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; }
+:is(.partner-orders-heading, .partner-claims-heading, .partner-notices-heading) h2 { margin: 0; }
+:is(.partner-orders-heading, .partner-claims-heading, .partner-notices-heading) span { color: var(--muted); }
+:is(.partner-order-status-links, .partner-notice-filters) { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .8rem; }
+:is(.partner-order-status-links, .partner-notice-filters) a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .3rem .75rem; border-radius: .6rem; background: var(--cream); font-weight: 650; }
+:is(.partner-order-status-links, .partner-notice-filters) [aria-current] { background: var(--rail); color: white; text-decoration: none; }
 :is(.partner-orders-filters, .partner-claims-filters) { padding: .75rem; background: var(--canvas); border-radius: .65rem; }
 .partner-orders-filters [type="search"] { display: block; }
+.partner-notices-list { list-style: none; margin: 0; padding: 0; }
+.partner-notices-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; border-bottom: 1px solid var(--line); padding: .65rem 0; }
+.partner-notice-summary { display: grid; gap: .15rem; max-width: 100%; overflow-wrap: anywhere; }
+.partner-notice-summary a { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; min-height: 2.75rem; font-weight: 650; }
+.partner-notice-summary time { color: var(--muted); font-size: .875rem; }
+.partner-notice-status { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.partner-notice-status [data-state="read"] { background: var(--canvas); color: var(--muted); }
+.partner-notice-status button { min-height: 2.75rem; background: var(--surface); color: var(--red-strong); border: 1px solid var(--line); }
+.partner-notice-status button:hover { background: var(--cream); }
 .partner-claims-list { list-style: none; margin: 0; padding: 0; }
 .partner-claims-list > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 12rem); gap: .55rem 1rem; align-items: center; padding-block: .65rem; border-bottom: 1px solid var(--line); }
 .partner-claim-description { display: grid; gap: .15rem; overflow-wrap: anywhere; }
