@@ -224,10 +224,20 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-overview-content .finance-metrics > div { border: 1px solid var(--line); }
 .partner-overview-content .finance-metrics dd { font-size: clamp(1.3rem, 2.3vw, 1.8rem); }
 .partner-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.partner-offers-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.partner-offers-section { display: grid; gap: 1rem; scroll-margin-block-start: 1rem; }
+.partner-offers-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; padding: clamp(.85rem, 3vw, 1.5rem); border-radius: var(--radius); background: var(--red-strong); color: white; }
+.partner-offers-header h2 { font-size: clamp(1.25rem, 3vw, 1.7rem); }
+.partner-offers-header p { margin: .4rem 0 0; }
+.partner-offers-header a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .45rem .85rem; border-radius: .65rem; background: white; color: var(--red-strong); font-weight: 650; }
+.partner-offers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); align-items: stretch; gap: 1rem; }
 .partner-offers-grid > .work-item { margin: 0; }
-.partner-offer { overflow-wrap: anywhere; }
-.partner-offer > img { width: 100%; max-height: 16rem; object-fit: contain; }
+.partner-offers-grid > p { grid-column: 1 / -1; }
+.partner-offers .partner-offer { display: flex; flex-direction: column; padding: 0; overflow-wrap: anywhere; }
+.partner-offer > img { width: 100%; aspect-ratio: 16 / 9; margin: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--cream); object-fit: contain; }
+.partner-offer-content { flex: 1; display: flex; flex-direction: column; gap: .65rem; padding: 1rem; }
+.partner-offer-content h3, .partner-offer-body > :first-child { margin-top: 0; }
+.partner-offer-content h3, .partner-offer-body > :last-child { margin-bottom: 0; }
+.partner-offer-expiry { margin: auto 0 0; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; }
 .partner-overview-links { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .9rem; }
 .partner-overview-links a + a { background: var(--cream); color: var(--red-strong); border: 1px solid var(--line); }
 .partner-overview-orders { list-style: none; padding: 0; margin: 0; }
