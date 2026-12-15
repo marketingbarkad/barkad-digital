@@ -267,6 +267,22 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .9rem; padding: .65rem 1rem; }
 .partner-pagination a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 650; }
 .partner-pagination [aria-current] { color: var(--muted); }
+
+.claim-discussion { max-width: 53rem; overflow-wrap: anywhere; }
+.claim-discussion-heading a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.claim-discussion-heading h1 { margin: .2rem 0; }
+.claim-discussion-form label { font-weight: 650; }
+.claim-discussion-form :is(textarea, button) { margin-top: .45rem; }
+.claim-discussion-form p { margin: .45rem 0 0; }
+#claim-comment-help, .claim-comments-heading p, .claim-comment-meta time { color: var(--muted); }
+#claim-comment-error { color: var(--red-strong); }
+#claim-comments { scroll-margin-block-start: 1rem; }
+.claim-comments-heading, .claim-comment-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; }
+.claim-comments-heading :is(h2, p) { margin: 0; }
+.claim-comments-list { list-style: none; padding: 0; margin: .85rem 0 0; }
+.claim-comments-list > li { padding-block: .85rem; border-top: 1px solid var(--line); }
+.claim-comments-list p { margin: .45rem 0 0; }
+.claim-comment-meta time { font-size: .875rem; }
 .partner-catalog-product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8.25rem, .9fr); gap: .8rem 1rem; align-items: center; padding: 1rem; }
 .partner-catalog-product-with-image { grid-template-columns: 4rem minmax(0, 1fr) minmax(8.25rem, .9fr); }
 .partner-catalog-product .product-image { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: .65rem; background: var(--cream); }

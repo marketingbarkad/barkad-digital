@@ -1,34 +1,56 @@
 {% extends "commerce/base.html" %}
+{% load retail_text %}
 {% block title %}Обсуждение претензии · Barkad Digital{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
+{% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office" id="main-content" tabindex="-1">
-  {% if back %}<p><a href="{{ back }}">Вернуться к претензиям</a></p>{% endif %}
-  <h1>Обсуждение претензии</h1>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<main class="bound office claim-discussion" id="main-content" tabindex="-1">
+  <header class="partner-overview-header claim-discussion-heading">
+    {% if back %}<a href="{{ back }}">{% if is_manager %}Вернуться к списку претензий{% else %}Вернуться к претензии{% endif %}</a>{% endif %}
+    <h1>Обсуждение претензии</h1>
+    {% if claim %}
+    <p class="partner-overview-company">{{ claim.line.name }} × {{ claim.quantity }} {{ claim.line.unit }}</p>
+    <p>{{ claim.reason }}</p>
+    <p class="retail-state">{% retail_state claim.status 'claim' %}</p>
+    {% endif %}
+  </header>
+  {% if error and not body_invalid %}<p role="alert">{{ error }}</p>{% endif %}
   {% if claim %}
-  <p>{{ claim.line.name }} · {{ claim.reason }}</p>
-  <form method="post" class="work-item">
+  <form method="post" class="work-item claim-discussion-form">
     {% csrf_token %}
     <input type="hidden" name="key" value="{{ key }}">
-    <label>Комментарий <textarea name="body" maxlength="1000" required>{{ body }}</textarea></label>
+    <label for="claim-comment">Комментарий</label>
+    <textarea id="claim-comment" name="body" rows="4" maxlength="1000" required aria-describedby="claim-comment-help{% if body_invalid %} claim-comment-error{% endif %}"{% if body_invalid %} aria-invalid="true"{% endif %}>{{ body }}</textarea>
+    <p id="claim-comment-help">До 1000 символов.</p>
+    {% if body_invalid %}<p id="claim-comment-error" role="alert">{{ error }}</p>{% endif %}
     <button type="submit">Отправить</button>
   </form>
-  <ol class="work-item">
-  {% for comment in comments %}
-    <li>
-      <strong>{{ comment.get_author_display }}</strong>
-      <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:'d.m.Y H:i' }}</time>
-      <p>{{ comment.body|linebreaksbr }}</p>
-    </li>
-  {% empty %}<li>Комментариев пока нет.</li>{% endfor %}
-  </ol>
-  {% if comments.has_other_pages %}
-  <nav class="work-item" aria-label="Страницы обсуждения">
-    {% if comments.has_previous %}<a href="?page={{ comments.previous_page_number }}">Более новые комментарии</a>{% endif %}
-    {% if comments.has_next %}<a href="?page={{ comments.next_page_number }}">Более ранние комментарии</a>{% endif %}
-  </nav>
-  {% endif %}
+  <section class="work-item" id="claim-comments" aria-labelledby="claim-comments-title" tabindex="-1">
+    <div class="claim-comments-heading">
+      <h2 id="claim-comments-title">История обсуждения</h2>
+      {% if comments %}<p>Всего комментариев: {{ comments.paginator.count }}</p>{% endif %}
+    </div>
+    {% if comments %}
+    <ol class="claim-comments-list" role="list">
+      {% for comment in comments %}
+      <li>
+        <div class="claim-comment-meta">
+          <strong>{{ comment.get_author_display }}</strong>
+          <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:'d.m.Y H:i' }} (Бишкек)</time>
+        </div>
+        <p>{{ comment.body|linebreaksbr }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<p>Комментариев пока нет.</p>{% endif %}
+    {% if comments.has_other_pages %}
+    <nav class="partner-pagination" aria-label="Страницы обсуждения">
+      {% if comments.has_previous %}<a href="?page={{ comments.previous_page_number }}#claim-comments" rel="prev">Более новые комментарии</a>{% endif %}
+      <span aria-current="page">Страница {{ comments.number }} из {{ comments.paginator.num_pages }}</span>
+      {% if comments.has_next %}<a href="?page={{ comments.next_page_number }}#claim-comments" rel="next">Более ранние комментарии</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
   {% endif %}
 </main>
 {% endblock %}
