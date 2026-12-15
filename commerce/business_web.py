@@ -250,11 +250,25 @@ def cabinet(request):
     if sort not in ("price_asc", "price_desc"):
         sort = ""
     in_stock = request.GET.get("in_stock") == "1"
-    catalog_options = {"query": query, "sort": sort, "in_stock": in_stock, "limit": 100}
-    product_feed = sales.catalog(request.user, site.pk, category=category, **catalog_options)
+    raw_page = request.GET.get("catalog_page", "")
+    page = max(1, int(raw_page)) if raw_page.isascii() and raw_page.isdecimal() and len(raw_page) <= 9 else 1
+    page_size = 24
+    catalog_options = {"query": query, "sort": sort, "in_stock": in_stock, "limit": page_size}
+    product_feed = sales.catalog(request.user, site.pk, category=category,
+                                 offset=(page - 1) * page_size, **catalog_options)
     if category and category not in product_feed["categories"]:
         category = ""
+        page = 1
         product_feed = sales.catalog(request.user, site.pk, **catalog_options)
+    elif page > 1 and not product_feed["items"]:
+        page = 1
+        product_feed = sales.catalog(request.user, site.pk, category=category, **catalog_options)
+    catalog_params = {key: value for key, value in (
+        {"site": site.pk} | history | {"category": category, "sort": sort, "in_stock": "1" if in_stock else ""}
+    ).items() if value}
+    prev_catalog_query = urlencode(catalog_params | {"catalog_page": page - 1}) if page > 1 else ""
+    next_catalog_query = (urlencode(catalog_params | {"catalog_page": page + 1})
+                          if product_feed["next_offset"] is not None else "")
     rows = sales.visible_orders(request.user).filter(site=site).order_by("-created_at", "pk")
     repeat_order_id = None
     if requested_repeat := request.GET.get("repeat"):
@@ -283,7 +297,8 @@ def cabinet(request):
         "site": site, "memberships": memberships, "products": product_feed["items"],
         "catalog_categories": product_feed["categories"], "catalog_category": category,
         "catalog_sorts": {key: catalog_browse.SORTS[key] for key in ("", "price_asc", "price_desc")},
-        "catalog_sort": sort, "catalog_in_stock": in_stock,
+        "catalog_sort": sort, "catalog_in_stock": in_stock, "catalog_page": page,
+        "prev_catalog_query": prev_catalog_query, "next_catalog_query": next_catalog_query,
         "partner_nav": partner_navigation(request.user, site.pk),
         "orders": orders_page, "claims": claims_page, "q": query, "order_q": order_query,
         "repeat_order_id": repeat_order_id,

@@ -63,6 +63,13 @@
           </article>
           {% empty %}<p class="work-item">{% if q or catalog_category or catalog_in_stock %}По запросу товары не найдены.{% else %}Для точки не найдено товаров с согласованными ценами.{% endif %}</p>{% endfor %}
         </div>
+        {% if prev_catalog_query or next_catalog_query %}
+        <nav class="partner-catalog-pagination work-item" aria-label="Страницы оптового каталога">
+          {% if prev_catalog_query %}<a href="?{{ prev_catalog_query }}#partner-catalog" rel="prev">Предыдущая страница</a>{% endif %}
+          <span aria-current="page">Страница {{ catalog_page }}</span>
+          {% if next_catalog_query %}<a href="?{{ next_catalog_query }}#partner-catalog" rel="next">Следующая страница</a>{% endif %}
+        </nav>
+        {% endif %}
       </section>
     </section>
     <aside class="checkout" id="partner-cart" aria-labelledby="basket-title" data-site="{{ site.pk }}" data-cart-account="{{ request.user.pk|unlocalize }}">

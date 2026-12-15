@@ -246,6 +246,9 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-catalog-tools .partner-stock-filter { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; }
 .partner-stock-filter input { width: auto; accent-color: var(--red); }
 .partner-catalog-products { display: grid; gap: .75rem; }
+.partner-catalog-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .9rem; padding: .65rem 1rem; }
+.partner-catalog-pagination a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 650; }
+.partner-catalog-pagination [aria-current] { color: var(--muted); }
 .partner-catalog-product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8.25rem, .9fr); gap: .8rem 1rem; align-items: center; padding: 1rem; }
 .partner-catalog-product-with-image { grid-template-columns: 4rem minmax(0, 1fr) minmax(8.25rem, .9fr); }
 .partner-catalog-product .product-image { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: .65rem; background: var(--cream); }
