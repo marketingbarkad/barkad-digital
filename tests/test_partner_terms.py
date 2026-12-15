@@ -62,6 +62,30 @@ class PartnerTermsTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get(TERMS).status_code, 302)
 
+    def test_terms_section_links_and_actions_follow_the_selected_company(self):
+        self.client.force_login(self.manager)
+        self.assertEqual(self.save_terms().status_code, 302)
+        second_company = self.foreign_site.company
+        second_company.return_terms = "Возврат через менеджера второй компании."
+        second_company.save(update_fields=["return_terms"])
+        Membership.objects.create(user=self.buyer, site=self.foreign_site)
+
+        self.client.force_login(self.buyer)
+        first = self.client.get(TERMS, {"site": self.south.pk})
+        second = self.client.get(TERMS, {"site": self.foreign_site.pk})
+        for page, site in ((first, self.south), (second, self.foreign_site)):
+            self.assertContains(page, 'aria-label="Разделы условий сотрудничества"')
+            self.assertContains(page, '<a href="#partner-cooperation">Закупки и поставки</a>', html=True)
+            self.assertContains(page, '<a href="#partner-returns">Возвраты</a>', html=True)
+            self.assertContains(page, 'id="partner-cooperation" aria-labelledby="partner-cooperation-title"')
+            self.assertContains(page, 'id="partner-returns" aria-labelledby="partner-returns-title"')
+            for section in ("partner-catalog", "partner-orders", "partner-claims"):
+                self.assertContains(page, f'href="/business/account/?site={site.pk}#{section}"')
+        self.assertContains(first, "Возврат согласуется по заказу.")
+        self.assertNotContains(first, second_company.return_terms)
+        self.assertContains(second, second_company.return_terms)
+        self.assertNotContains(second, "Возврат согласуется по заказу.")
+
     def test_only_scoped_manager_can_publish_and_stale_form_cannot_overwrite_terms(self):
         self.client.force_login(self.other_manager)
         self.assertEqual(self.save_terms().status_code, 404)
