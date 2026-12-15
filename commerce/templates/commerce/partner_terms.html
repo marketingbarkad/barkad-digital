@@ -3,12 +3,11 @@
 {% block metadata %}<meta name="robots" content="noindex">{% endblock %}
 {% block skip_link %}{% include "commerce/skip_link.html" with target="main-content" %}{% endblock %}
 {% block content %}
-<main class="bound office partner-workspace" id="main-content" tabindex="-1">
-  <header class="partner-account-bar partner-welcome">
+<main class="bound office partner-workspace partner-terms" id="main-content" tabindex="-1">
+  <header class="partner-account-bar partner-overview-header">
     <div>
-      {% if site %}<p>{{ site.company.name }}</p>{% endif %}
       <h1>Условия сотрудничества</h1>
-      {% if site %}<p>{{ site.name }}</p>{% endif %}
+      {% if site %}<p class="partner-overview-company">{{ site.company.name }} · {{ site.name }}</p>{% endif %}
     </div>
     <form method="post" action="{% url 'partner_logout' %}">{% csrf_token %}<button>Выйти</button></form>
   </header>
@@ -20,16 +19,27 @@
     {% include "commerce/partner_navigation.html" %}
     <div class="partner-portal-content partner-overview-content">
       {% include "commerce/partner_site_selector.html" %}
-      <section class="work-item" aria-labelledby="partner-cooperation-title">
-        <h2 id="partner-cooperation-title">Закупки и поставки</h2>
-        <p class="partner-terms-text">{{ site.company.cooperation_terms|default:"Условия сотрудничества пока не опубликованы." }}</p>
-        <a href="{{ partner_nav.cabinet }}#partner-catalog">Открыть оптовый каталог</a>
-      </section>
-      <section class="work-item" aria-labelledby="partner-returns-title">
-        <h2 id="partner-returns-title">Возвраты</h2>
-        <p class="partner-terms-text">{{ site.company.return_terms|default:"Условия возврата пока не опубликованы." }}</p>
-        <a href="{{ partner_nav.cabinet }}#partner-orders">Открыть заказы торговой точки</a>
-      </section>
+      <nav class="partner-workspace-nav partner-terms-sections" aria-label="Разделы условий сотрудничества">
+        <a href="#partner-cooperation">Закупки и поставки</a>
+        <a href="#partner-returns">Возвраты</a>
+      </nav>
+      <div class="partner-terms-layout">
+        <section class="work-item" id="partner-cooperation" aria-labelledby="partner-cooperation-title" tabindex="-1">
+          <h2 id="partner-cooperation-title">Закупки и поставки</h2>
+          <p class="partner-terms-text">{{ site.company.cooperation_terms|default:"Условия сотрудничества пока не опубликованы." }}</p>
+          <div class="partner-overview-links">
+            <a class="button" href="{{ partner_nav.cabinet }}#partner-catalog">Открыть оптовый каталог</a>
+          </div>
+        </section>
+        <section class="work-item" id="partner-returns" aria-labelledby="partner-returns-title" tabindex="-1">
+          <h2 id="partner-returns-title">Возвраты</h2>
+          <p class="partner-terms-text">{{ site.company.return_terms|default:"Условия возврата пока не опубликованы." }}</p>
+          <div class="partner-overview-links">
+            <a class="button" href="{{ partner_nav.cabinet }}#partner-orders">Открыть заказы торговой точки</a>
+            <a class="button" href="{{ partner_nav.cabinet }}#partner-claims">Открыть претензии</a>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
   {% endif %}

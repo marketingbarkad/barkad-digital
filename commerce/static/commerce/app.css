@@ -224,6 +224,14 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .partner-overview-content .finance-metrics > div { border: 1px solid var(--line); }
 .partner-overview-content .finance-metrics dd { font-size: clamp(1.3rem, 2.3vw, 1.8rem); }
 .partner-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.partner-terms .partner-terms-sections { display: flex; flex-wrap: wrap; }
+.partner-terms-layout { display: grid; align-items: start; gap: 1rem; }
+.partner-terms-layout > section { margin: 0; padding: clamp(1rem, 2.5vw, 1.5rem); scroll-margin-block-start: 1rem; }
+.partner-terms-layout > section:target { border-color: var(--red-strong); }
+.partner-terms-layout .partner-terms-text { max-width: 66ch; line-height: 1.65; }
+@media (min-width: 68rem) {
+  .partner-terms-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
 .partner-offers-section { display: grid; gap: 1rem; scroll-margin-block-start: 1rem; }
 .partner-offers-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; padding: clamp(.85rem, 3vw, 1.5rem); border-radius: var(--radius); background: var(--red-strong); color: white; }
 .partner-offers-header h2 { font-size: clamp(1.25rem, 3vw, 1.7rem); }
