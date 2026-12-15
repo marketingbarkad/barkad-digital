@@ -199,6 +199,29 @@ class PartnerFinanceTests(TestCase):
         self.assertContains(web, 'issued_from=2026-11-18&amp;issued_to=2026-11-20&amp;kind=waybill#finance-documents')
         self.assertNotContains(web, 'INV-OLD')
 
+    def test_finance_web_shows_document_range_and_wayfinding_for_the_selected_site(self):
+        self.grant()
+        for number in range(1, 4):
+            created = self.upload(1, external_id=f"inv-{number}", number=f"УЧЕБНЫЙ-{number}")
+            self.assertEqual(created.status_code, 200)
+        self.client.force_login(self.finance)
+        url = "/business/account/finance/"
+        query = {"site": self.site.pk, "kind": "invoice", "q": "УЧЕБНЫЙ", "limit": 2}
+        page = self.client.get(url, query)
+        self.assertContains(page, 'aria-label="Разделы финансов и документов"')
+        self.assertContains(page, '<a href="#finance-balance">Взаиморасчёты</a>', html=True)
+        self.assertContains(page, "Показаны документы 1–2")
+        self.assertContains(page, 'rel="next"')
+        second = self.client.get(url, query | {"offset": 2})
+        self.assertContains(second, "Показан документ 3")
+        self.assertContains(second, 'rel="prev"')
+        self.assertNotContains(second, 'rel="next"')
+        order = self.client.get(url, query | {"order_id": self.order.pk})
+        self.assertNotContains(order, 'href="#finance-balance"')
+        self.assertContains(order, "Показаны документы 1–2")
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(url, query).status_code, 404)
+
     def test_web_shows_som_freshness_and_separate_pdf_status(self):
         self.grant()
         self.importer(self.snapshot, self.report | {"as_of": "2026-11-19T04:00:00Z", "credit_limit_minor": None})
