@@ -328,6 +328,12 @@ class ExceptionFlowTests(TestCase):
 
         open_page = self.client.get(cabinet, filters | {"claim_status": "open"})
         self.assertContains(open_page, "Недавняя претензия", count=30)
+        self.assertContains(open_page, "Показано 1–30 из 31")
+        later = self.client.get(cabinet, filters | {"claim_status": "open", "claims_page": 2})
+        self.assertContains(later, "Показано 31–31 из 31")
+        self.assertContains(later, "Недавняя претензия", count=1)
+        self.assertContains(page, '<span class="retail-state" data-state="rejected">Отклонена</span>', html=True)
+        self.assertContains(page, f'datetime="{timezone.localtime(Claim.objects.get(pk=first.pk).created_at).isoformat()}"')
         self.assertContains(open_page,
                             f'?site={self.site.pk}&amp;q=S-10&amp;order_q=S-10&amp;claim_status=open&amp;claims_page=2#partner-claims')
         empty = self.client.get(cabinet, filters | {"claim_status": "accepted"})
