@@ -16,15 +16,26 @@ async function run() {
     assert.equal(response.status(), 200);
     const add = page.getByRole('button', { name: 'В корзину' }).first();
     const name = await add.getAttribute('data-name');
+    const sku = await add.getAttribute('data-sku');
+    const catalog = await (await page.request.get(base + '/api/v1/catalog/products', { params: { sku } })).json();
+    const price = catalog.items.find(item => item.sku === sku).unit_price_minor;
+    const money = minor => (minor / 100).toLocaleString('ru', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }) + ' сом';
+    const subtotal = page.locator('#basket-subtotal');
     await add.click();
+    await page.locator('#basket .basket-unit-price').getByText(money(price), { exact: true }).waitFor();
     const increase = page.getByRole('button', { name: 'Увеличить количество: ' + name });
     await increase.waitFor({ timeout: 4000 });
     await increase.press('Enter');
     assert.equal(await increase.evaluate((button) => button === document.activeElement), true);
     const twoItems = page.locator('#basket li').filter({ hasText: name + ' × 2' });
     await twoItems.waitFor();
+    await twoItems.locator('.basket-line-total').getByText(money(price * 2), { exact: true }).waitFor();
+    await subtotal.getByText(money(price * 2), { exact: true }).waitFor();
     await page.reload();
     await twoItems.waitFor({ timeout: 4000 });
+    await subtotal.getByText(money(price * 2), { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Уменьшить количество: ' + name }).click();
     await page.reload();
     const savedItem = page.locator('#basket li').filter({ hasText: name + ' × 1' });
@@ -64,23 +75,32 @@ async function run() {
     await savedItem.waitFor({ timeout: 4000 });
     const endpoint = base + '/api/v1/cart?language=ru';
     const saved = await (await page.request.get(endpoint)).json();
-    assert.deepEqual(saved.lines, [{ sku: await add.getAttribute('data-sku'), name, quantity: 1 }]);
-    const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'csrftoken').value;
+    assert.deepEqual(saved.lines, [{ sku, name, quantity: 1, unit_price_minor: price }]);
+    await subtotal.getByText(money(price), { exact: true }).waitFor();
+    const challenge = await (await page.request.post(base + '/api/v1/auth/challenges', {
+      data: { phone: correctedNumber },
+    })).json();
+    const session = await (await page.request.post(base + '/api/v1/auth/verify', {
+      data: { id: challenge.id, code: challenge.demo_code },
+    })).json();
+    assert.ok(session.token);
     const remote = await page.request.post(endpoint, {
       data: { version: saved.version, action: 'adjust', sku: saved.lines[0].sku, delta: 1 },
-      headers: { 'X-CSRFToken': csrf },
+      headers: { Authorization: 'Bearer ' + session.token },
     });
     assert.equal(remote.status(), 200);
     await page.evaluate(() => dispatchEvent(new Event('focus')));
     await twoItems.waitFor({ timeout: 4000 });
+    await subtotal.getByText(money(price * 2), { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Уменьшить количество: ' + name }).click();
     await savedItem.waitFor({ timeout: 4000 });
+    await subtotal.getByText(money(price), { exact: true }).waitFor();
     const updated = await (await page.request.get(endpoint)).json();
     assert.equal(updated.lines[0].quantity, 1);
     await page.getByLabel('Адрес доставки').fill('Бишкек, учебный адрес');
     await page.getByRole('button', { name: 'Рассчитать' }).click();
     const summary = page.getByRole('region', { name: 'Ваш заказ' });
-    await summary.getByText('Товары', { exact: true }).waitFor();
+    await summary.getByText('Товары', { exact: true }).locator('xpath=following-sibling::dd[1]').filter({ hasText: money(price) }).waitFor();
     await summary.getByText('К оплате', { exact: true }).waitFor();
     await page.getByLabel('Промокод').fill('EDIT');
     await summary.waitFor({ state: 'hidden' });

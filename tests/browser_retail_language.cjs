@@ -29,7 +29,18 @@ async function run() {
     }).first();
     await card.locator('h3 a').click();
     await page.getByRole('link', { name: 'Каталогдон көрүү' }).click();
+    await page.evaluate(() => localStorage.setItem('barkad.cart.v1:guest', JSON.stringify([
+      { sku: 'qa-missing-price', name: 'QA missing price', quantity: 1, step: 1 },
+    ])));
+    await page.reload();
+    await page.locator('#basket').getByText('Баа эсептөөдө такталат.').waitFor();
+    const subtotal = page.locator('#basket-subtotal');
+    await subtotal.getByText('Сумма буйрутманы эсептөөдө такталат.').waitFor();
+    await page.getByRole('button', { name: /QA missing price/ }).first().click();
+    await subtotal.waitFor({ state: 'hidden' });
     await add.click();
+    await subtotal.getByText('Товарлардын болжолдуу суммасы', { exact: true }).waitFor();
+    await page.locator('#basket .basket-unit-price').getByText('Бир даанасынын баасы').waitFor();
     await signIn(page, phone, {
       phone: 'Телефон', request: 'Код суроо', demo: 'Сыноо коду:',
       code: 'Ырастоо коду', login: 'Кирүү',
