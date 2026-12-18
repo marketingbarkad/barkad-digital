@@ -8,6 +8,81 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show MemorySession, fakeApi, item, respond, retail;
 
 void main() {
+  testWidgets('product details retry keeps the partner site and language',
+      (tester) async {
+    var attempts = 0;
+    final api = fakeApi((request) async {
+      expect(request.url.path, '/api/v1/catalog/products/product-1');
+      expect(request.url.queryParameters, {'language': 'ky', 'site_id': 'site-1'});
+      if (++attempts == 1) return respond({'message': 'Temporary error'}, 503);
+      return respond({...item, 'name': 'QA product'});
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: ProductDetailsScreen(
+        api: api,
+        productId: 'product-1',
+        language: 'ky',
+        siteId: 'site-1',
+        cartQuantity: () => 0,
+        add: (product, quantity) async => true,
+        openRelated: (_) {},
+        openCart: () {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Temporary error'), findsOneWidget);
+    await tester.tap(find.text('Повторить'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('QA product'), findsOneWidget);
+  });
+
+  testWidgets('catalog retry keeps the query and selected filters',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final queries = <Map<String, String>>[];
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond(retail);
+        case '/api/v1/content/home':
+          return respond({'categories': [], 'blocks': []});
+        case '/api/v1/catalog/products':
+          final query = request.url.queryParameters;
+          if (query['q'] == 'qa') {
+            queries.add(query);
+            if (queries.length == 1) {
+              return respond({'message': 'Temporary error'}, 503);
+            }
+          }
+          return respond({
+            'items': [{...item, 'name': 'QA product'}]
+          });
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(BarkadApp(api: api, store: MemorySession('buyer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Каталог'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'В наличии'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'qa');
+    await tester.tap(find.byTooltip('Найти'));
+    await tester.pumpAndSettle();
+    expect(find.text('Temporary error'), findsOneWidget);
+    await tester.tap(find.text('Повторить'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(queries, hasLength(2));
+    expect(queries.first, containsPair('in_stock', '1'));
+    expect(queries.last, queries.first);
+    expect(find.text('QA product'), findsOneWidget);
+  });
+
   testWidgets(
       'catalog keeps search, collection, availability and sort after product routes',
       (tester) async {

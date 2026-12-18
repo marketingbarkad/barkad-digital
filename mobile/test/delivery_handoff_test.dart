@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:barkad_digital/courier_report.dart';
 import 'package:barkad_digital/delivery_workspace.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -8,6 +9,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'journeys_test.dart' show fakeApi, respond;
 
 void main() {
+  testWidgets('courier report retries a failed request for the chosen day',
+      (tester) async {
+    final requestedDays = <String?>[];
+    final api = fakeApi((request) async {
+      expect(request.url.path, '/api/v1/my/courier-report');
+      final day = request.url.queryParameters['day'];
+      requestedDays.add(day);
+      if (requestedDays.length == 2) {
+        return respond({'message': 'Temporary error'}, 503);
+      }
+      return respond({
+        'day': day ?? '2026-12-18',
+        'totals': {
+          'deliveries': 2,
+          'online_deliveries': 1,
+          'expected_cash_minor': 10000,
+          'documented_cash_minor': 8000,
+          'cash_needs_confirmation_minor': 2000,
+        },
+        'routes': [],
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(home: CourierReport(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2026-12-18 · Бишкек'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('19'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Temporary error'), findsOneWidget);
+    await tester.tap(find.text('Повторить'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(requestedDays, [null, '2026-12-19', '2026-12-19']);
+    expect(find.text('2026-12-19 · Бишкек'), findsOneWidget);
+    expect(find.text('Доставлено 2'), findsOneWidget);
+  });
+
   for (final courier in [true, false]) {
     testWidgets('warehouse retry status refreshes for courier=$courier',
         (tester) async {
