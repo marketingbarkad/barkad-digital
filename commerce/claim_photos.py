@@ -26,7 +26,7 @@ def photo_claim(user, claim_id, *, owner_only=False, order_id=None):
     role = staff_role(user)
     claims = Claim.objects.filter(pk=claim_id)
     if role == "manager" and not owner_only:
-        return claims
+        return claims.filter(line__order__in=visible_orders(user))
     if role or user.is_staff:
         raise missing()
     claims = claims.filter(user=user, line__order__in=visible_orders(user))
