@@ -235,7 +235,7 @@ class PartnerFinanceTests(TestCase):
         self.assertContains(page, '<time datetime="2026-11-19T10:00:00+06:00">19.11.2026 10:00</time>', html=True)
         self.assertNotContains(page, "Кредитный лимит")
         self.assertContains(page, "Копия доступна")
-        self.assertContains(page, f'href="{ready["download_path"]}"')
+        self.assertContains(page, f'href="{ready["download_path"]}?version={ready["version"]}"')
         self.assertNotContains(page, "НК-14")
         failed = self.client.get(url, {"site": self.site.pk, "kind": "waybill"})
         self.assertContains(failed, "Ошибка формирования")

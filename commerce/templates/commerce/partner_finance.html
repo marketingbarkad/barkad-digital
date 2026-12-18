@@ -86,7 +86,7 @@
           {% if row.order_path %}<a href="{{ row.order_path }}" aria-label="Открыть заказ по документу {{ row.number }}">Открыть заказ</a>{% endif %}
         </div>
         <span class="finance-state" data-state="{{ row.status }}">{{ row.status_label }}</span>
-        {% if row.download_path %}<a class="finance-download" href="{{ row.download_path }}" aria-label="Скачать PDF: {{ row.kind_label }} {{ row.number }}">Скачать PDF</a>{% endif %}
+        {% if row.download_path %}<a class="finance-download" href="{{ row.download_path }}?version={{ row.version }}" aria-label="Скачать PDF: {{ row.kind_label }} {{ row.number }}">Скачать PDF</a>{% endif %}
       </li>
       {% endfor %}
     </ul>
