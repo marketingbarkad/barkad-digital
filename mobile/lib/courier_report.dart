@@ -15,7 +15,7 @@ class CourierReport extends StatefulWidget {
 
 class _CourierReportState extends State<CourierReport> {
   String? day;
-  late Future<Json> report = load();
+  Future<Json>? report;
 
   Future<Json> load() => widget.api
       .get('/my/courier-report', query: day == null ? null : {'day': day!});
@@ -30,7 +30,7 @@ class _CourierReportState extends State<CourierReport> {
     if (selected == null || !mounted) return;
     setState(() {
       day = selected.toIso8601String().split('T').first;
-      report = load();
+      report = null;
     });
   }
 
@@ -38,7 +38,7 @@ class _CourierReportState extends State<CourierReport> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Отчёт курьера')),
         body: FutureBuilder<Json>(
-          future: report,
+          future: report ??= load(),
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
@@ -50,7 +50,7 @@ class _CourierReportState extends State<CourierReport> {
                   children: [
                     Text(errorMessage(snapshot.error!)),
                     TextButton(
-                        onPressed: () => setState(() => report = load()),
+                        onPressed: () => setState(() => report = null),
                         child: const Text('Повторить')),
                   ],
                 ),

@@ -45,7 +45,7 @@ class ProductDetailsScreen extends StatefulWidget {
 }
 
 class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
-  late Future<Json> details = load();
+  Future<Json>? details;
   bool adding = false;
   int? quantity;
 
@@ -68,8 +68,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('Карточка товара'))),
         body: FutureBuilder<Json>(
-          future: details,
+          future: details ??= load(),
           builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
             if (snapshot.hasError) {
               return Center(
                 child: Column(
@@ -77,7 +80,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   children: [
                     Text(context.retailError(snapshot.error!)),
                     TextButton(
-                      onPressed: () => setState(() => details = load()),
+                      onPressed: () => setState(() => details = null),
                       child: Text(context.tr('Повторить')),
                     ),
                   ],

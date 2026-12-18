@@ -1122,7 +1122,7 @@ class _MarketState extends State<Market> with WidgetsBindingObserver {
               }
               if (snapshot.hasError)
                 return _LoadError(
-                    snapshot.error!, () => setState(() => feed = load()));
+                    snapshot.error!, () => setState(() => feed = null));
               final data = snapshot.data!;
               final items = jsonItems(data);
               final next = data['next_offset'] as int?;
