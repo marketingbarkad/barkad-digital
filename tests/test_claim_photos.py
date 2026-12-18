@@ -87,6 +87,25 @@ class ClaimPhotoTests(TestCase):
         self.assertEqual(mobile.get(url).status_code, 401)
         self.assertEqual(manager.post(self.photos_url, {"file": photo()}).status_code, 404)
 
+    def test_b2b_photo_is_only_visible_to_manager_with_company_access(self):
+        company = Company.objects.create(name="Claim partner", manager=self.manager)
+        site = Site.objects.create(company=company, name="Claim site")
+        Order.objects.filter(pk=self.order.pk).update(site=site)
+        Membership.objects.create(user=self.owner, site=site)
+        other_manager = get_user_model().objects.create_user("other-claims-manager", is_staff=True)
+        StaffProfile.objects.create(user=other_manager, role="manager")
+        Company.objects.create(name="Another partner", manager=other_manager)
+
+        uploaded = Client().post(self.photos_url, {"file": photo()}, **self.token)
+        self.assertEqual(uploaded.status_code, 201, uploaded.content)
+        file_url = uploaded.json()["url"]
+        for actor, status in ((self.manager, 200), (other_manager, 404)):
+            with self.subTest(actor=actor):
+                client = Client()
+                client.force_login(actor)
+                self.assertEqual(client.get(file_url).status_code, status)
+                self.assertEqual(client.get(self.photos_url).status_code, status)
+
     def test_mobile_upload_validates_normalizes_limits_and_replays(self):
         mobile = Client()
         fake = SimpleUploadedFile("fake.png", b"not an image", content_type="image/png")
