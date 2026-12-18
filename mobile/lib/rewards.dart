@@ -17,8 +17,16 @@ class RewardsScreen extends StatefulWidget {
 }
 
 class _RewardsScreenState extends State<RewardsScreen> {
-  late Future<Json> word = widget.api.get('/me/word-campaign');
-  late Future<Json> referrals = widget.api.get('/me/referrals');
+  String? selectedRound;
+  Future<Json>? word;
+  Future<Json>? referrals;
+
+  Future<Json> loadWord() => widget.api.get(
+        '/me/word-campaign',
+        query: selectedRound == null
+            ? null
+            : {'campaign': selectedRound!},
+      );
 
   Future<void> copy(String value) async {
     await Clipboard.setData(ClipboardData(text: value));
@@ -47,15 +55,19 @@ class _RewardsScreenState extends State<RewardsScreen> {
         ),
         body: TabBarView(
           children: [
-            rewardPage(
-              word,
-              wordContents,
-              () => setState(() => word = widget.api.get('/me/word-campaign')),
+            Builder(
+              builder: (_) => rewardPage(
+                word ??= loadWord(),
+                wordContents,
+                () => setState(() => word = null),
+              ),
             ),
-            rewardPage(
-              referrals,
-              referralContents,
-              () => setState(() => referrals = widget.api.get('/me/referrals')),
+            Builder(
+              builder: (_) => rewardPage(
+                referrals ??= widget.api.get('/me/referrals'),
+                referralContents,
+                () => setState(() => referrals = null),
+              ),
             ),
           ],
         ),
@@ -143,10 +155,10 @@ class _RewardsScreenState extends State<RewardsScreen> {
             : 'Вы собрали слово. Свяжитесь с BARKAD для получения приза.')),
       for (final round in (data['past_rounds'] as List).cast<Json>())
         TextButton(
-          onPressed: () => setState(() => word = widget.api.get(
-                '/me/word-campaign',
-                query: {'campaign': round['id'] as String},
-              )),
+          onPressed: () => setState(() {
+            selectedRound = round['id'] as String;
+            word = null;
+          }),
           child: Text(round['title'] as String),
         ),
     ];

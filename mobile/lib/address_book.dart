@@ -16,7 +16,7 @@ class AddressBook extends StatefulWidget {
 }
 
 class _AddressBookState extends State<AddressBook> {
-  late Future<Json> feed = widget.api.get('/me/addresses');
+  Future<Json>? feed;
   bool busy = false;
 
   Future<void> change(Future<Object?> Function() action) async {
@@ -24,7 +24,7 @@ class _AddressBookState extends State<AddressBook> {
     setState(() => busy = true);
     try {
       await action();
-      if (mounted) setState(() => feed = widget.api.get('/me/addresses'));
+      if (mounted) setState(() => feed = null);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -72,15 +72,14 @@ class _AddressBookState extends State<AddressBook> {
                 ? context.tr('Выбрать адрес')
                 : context.tr('Мои адреса'))),
         body: FutureBuilder<Json>(
-          future: feed,
+          future: feed ??= widget.api.get('/me/addresses'),
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done)
               return const Center(child: CircularProgressIndicator());
             if (snapshot.hasError)
               return Center(
                   child: TextButton(
-                onPressed: () =>
-                    setState(() => feed = widget.api.get('/me/addresses')),
+                onPressed: () => setState(() => feed = null),
                 child: Text(context.retailError(snapshot.error!)),
               ));
             final rows = jsonItems(snapshot.data!);

@@ -270,9 +270,9 @@ class FavoritesScreen extends StatefulWidget {
 }
 
 class _FavoritesScreenState extends State<FavoritesScreen> {
-  late Future<Json> feed = widget.api.get('/me/favorites');
+  Future<Json>? feed;
 
-  void reload() => setState(() => feed = widget.api.get('/me/favorites'));
+  void reload() => setState(() => feed = null);
 
   Future<void> remove(String sku) async {
     try {
@@ -289,7 +289,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('Избранное'))),
         body: FutureBuilder<Json>(
-          future: feed,
+          future: feed ??= widget.api.get('/me/favorites'),
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done)
               return const Center(child: CircularProgressIndicator());
