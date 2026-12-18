@@ -85,6 +85,12 @@ flutter test
 flutter run --dart-define=BARKAD_API=http://10.0.2.2:8000/api/v1
 ```
 
+Если на Pixel 7 в Android-эмуляторе исчезают подписи полей входа или появляются графические артефакты, запустите отладочную сборку без Impeller. Эта команда предназначена для локальной проверки.
+
+```powershell
+flutter run --no-enable-impeller --dart-define=BARKAD_API=http://10.0.2.2:8000/api/v1
+```
+
 ## Автоматические проверки
 
 ```powershell
