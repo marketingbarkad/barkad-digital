@@ -54,6 +54,12 @@ class _ClaimPhotosScreenState extends State<ClaimPhotosScreen> {
   Future<List<Json>> loadPhotos() async =>
       jsonItems(await widget.api.get('/claims/${widget.claimId}/photos'));
 
+  void refreshPhotos() {
+    setState(() {
+      photos = loadPhotos();
+    });
+  }
+
   Future<void> addPhoto() async {
     setState(() {
       uploading = true;
@@ -71,7 +77,7 @@ class _ClaimPhotosScreenState extends State<ClaimPhotosScreen> {
         await file.readAsBytes(),
         file.name,
       );
-      if (mounted) setState(() => photos = loadPhotos());
+      if (mounted) refreshPhotos();
     } catch (error) {
       if (mounted) setState(() => uploadError = context.retailError(error));
     } finally {
@@ -121,7 +127,7 @@ class _ClaimPhotosScreenState extends State<ClaimPhotosScreen> {
                     children: [
                       Text(context.retailError(snapshot.error!)),
                       TextButton(
-                        onPressed: () => setState(() => photos = loadPhotos()),
+                        onPressed: refreshPhotos,
                         child: Text(context.tr('Повторить загрузку фото')),
                       ),
                     ],
