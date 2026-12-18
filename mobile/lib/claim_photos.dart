@@ -40,23 +40,17 @@ class ClaimPhotosScreen extends StatefulWidget {
 }
 
 class _ClaimPhotosScreenState extends State<ClaimPhotosScreen> {
-  late Future<List<Json>> photos;
+  Future<List<Json>>? photos;
   final images = <String, Future<Uint8List>>{};
   bool uploading = false;
   String? uploadError;
-
-  @override
-  void initState() {
-    super.initState();
-    photos = loadPhotos();
-  }
 
   Future<List<Json>> loadPhotos() async =>
       jsonItems(await widget.api.get('/claims/${widget.claimId}/photos'));
 
   void refreshPhotos() {
     setState(() {
-      photos = loadPhotos();
+      photos = null;
     });
   }
 
@@ -91,13 +85,17 @@ class _ClaimPhotosScreenState extends State<ClaimPhotosScreen> {
       future: images.putIfAbsent(
           id, () => widget.api.claimPhotoBytes(widget.claimId, id)),
       builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const LinearProgressIndicator();
+        }
         if (snapshot.hasError) {
           return TextButton(
-            onPressed: () => setState(() => images.remove(id)),
+            onPressed: () => setState(() {
+              images.remove(id);
+            }),
             child: Text(context.tr('Повторить загрузку фото')),
           );
         }
-        if (!snapshot.hasData) return const LinearProgressIndicator();
         return Image.memory(
           snapshot.data!,
           height: 220,
@@ -115,7 +113,7 @@ class _ClaimPhotosScreenState extends State<ClaimPhotosScreen> {
         appBar: AppBar(title: Text(context.tr('Фото претензии'))),
         body: SafeArea(
           child: FutureBuilder<List<Json>>(
-            future: photos,
+            future: photos ??= loadPhotos(),
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
