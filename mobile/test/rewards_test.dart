@@ -15,6 +15,8 @@ const code = '2af18b8794f042c3870e131f29afba12';
 void main() {
   testWidgets('customer opens word progress and referral balance',
       (tester) async {
+    final rounds = <String?>[];
+    var referralReads = 0;
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/content/home':
@@ -24,9 +26,14 @@ void main() {
             'items': [item]
           });
         case '/api/v1/me/word-campaign':
+          final round = request.url.queryParameters['campaign'];
+          rounds.add(round);
+          if (rounds.length == 2) {
+            return respond({'message': 'Round unavailable'}, 503);
+          }
           return respond({
             'campaign': {
-              'title': 'Собери БАРКАД',
+              'title': round == null ? 'Собери БАРКАД' : 'Раунд за ноябрь',
               'minimum_minor': 150000,
               'accepting_orders': true,
               'rare_letter': 'К',
@@ -39,14 +46,17 @@ void main() {
               {'letter': 'А', 'collected': true},
               {'letter': 'А', 'collected': false}
             ],
-            'past_rounds': [],
+            'past_rounds': [
+              if (round == null) {'id': 'november', 'title': 'Ноябрь'}
+            ],
             'awards': [],
             'prize': null
           });
         case '/api/v1/me/referrals':
+          referralReads++;
           return respond({
             'enabled': true,
-            'balance_minor': 5000,
+            'balance_minor': referralReads == 1 ? 5000 : 6000,
             'reward_minor': 5000,
             'minimum_minor': 0,
             'invite_url': 'https://test.example/invite/$code/',
@@ -67,10 +77,27 @@ void main() {
     expect(find.text('Корзина БАРКАД'), findsOneWidget);
     expect(find.text('А'), findsNWidgets(2));
     expect(find.text('Собрано букв: 1 / 2'), findsOneWidget);
+    final november = find.text('Ноябрь');
+    await tester.ensureVisible(november);
+    await tester.tap(november);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('Round unavailable'), findsOneWidget);
+    await tester.tap(find.text('Обновить'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(rounds, [null, 'november', 'november']);
+    expect(find.text('Раунд за ноябрь'), findsOneWidget);
     await tester.tap(find.text('Реферальные бонусы'));
     await tester.pumpAndSettle();
     expect(find.text('Баланс: 50,00 сом'), findsOneWidget);
     expect(find.text('https://test.example/invite/$code/'), findsOneWidget);
+    final refresh = find.text('Обновить');
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('Баланс: 60,00 сом'), findsOneWidget);
   });
 
   testWidgets('buyer can paste a referral link before phone registration',

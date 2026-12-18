@@ -737,6 +737,7 @@ void main() {
 
   testWidgets('customer can save and remove a favorite', (tester) async {
     var favorite = false;
+    var favoriteReads = 0;
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
@@ -759,6 +760,8 @@ void main() {
             final fields = jsonDecode(request.body);
             expect(fields['sku'], 'TEST');
             favorite = fields['selected'] as bool;
+          } else if (++favoriteReads == 1) {
+            return respond({'message': 'Favorites unavailable'}, 503);
           }
           return respond({
             'items': favorite ? [item] : []
@@ -779,8 +782,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Избранное'));
     await tester.pumpAndSettle();
+    expect(find.text('Favorites unavailable'), findsOneWidget);
+    await tester.tap(find.text('Favorites unavailable'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Убрать из избранного'));
     await tester.pumpAndSettle();
     expect(favorite, isFalse);
+    expect(find.text('Избранных товаров пока нет.'), findsOneWidget);
+    expect(find.text('Проверьте подключение к сети.'), findsNothing);
   });
 }

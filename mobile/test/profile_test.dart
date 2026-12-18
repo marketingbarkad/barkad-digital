@@ -12,6 +12,7 @@ void main() {
       (tester) async {
     var updated = false;
     var savedAddress = false;
+    var addressReads = 0;
     final api = fakeApi((request) async {
       switch (request.url.path) {
         case '/api/v1/me/contexts':
@@ -42,6 +43,8 @@ void main() {
             final data = jsonDecode(request.body);
             expect(data['address'], 'Учебная улица');
             savedAddress = true;
+          } else if (++addressReads == 1) {
+            return respond({'message': 'Address list unavailable'}, 503);
           }
           return request.method == 'POST'
               ? respond({'id': 'a'}, 201)
@@ -77,6 +80,10 @@ void main() {
     expect(updated, isTrue);
     await tester.tap(find.text('Мои адреса'));
     await tester.pumpAndSettle();
+    expect(find.text('Address list unavailable'), findsOneWidget);
+    await tester.tap(find.text('Address list unavailable'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Добавить адрес'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -87,6 +94,8 @@ void main() {
     await tester.tap(find.text('Сохранить адрес'));
     await tester.pumpAndSettle();
     expect(savedAddress, isTrue);
+    expect(addressReads, 3);
+    expect(find.text('Проверьте подключение к сети.'), findsNothing);
     expect(find.text('Дом'), findsOneWidget);
   });
 
