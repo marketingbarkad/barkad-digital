@@ -130,6 +130,7 @@ void main() {
     await tester.tap(find.text('Добавить фото'));
     await tester.pumpAndSettle();
     expect(uploaded, isTrue);
+    expect(find.text('Проверьте подключение к сети.'), findsNothing);
     expect(find.byType(Image), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
