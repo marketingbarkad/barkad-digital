@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:barkad_digital/api.dart';
+import 'package:barkad_digital/claim_photos.dart';
 import 'package:barkad_digital/main.dart';
 import 'package:barkad_digital/order_support.dart';
 import 'package:file_selector/file_selector.dart';
@@ -46,6 +47,57 @@ const item = {
 };
 
 void main() {
+  testWidgets('claim photo retry keeps the other photo and only retries the failed file',
+      (tester) async {
+    final requests = <String>[];
+    const collection = '/api/v1/claims/claim-one/photos';
+    const failedFile = '$collection/photo-one/file';
+    const availableFile = '$collection/photo-two/file';
+    final api = fakeApi((request) async {
+      expect(request.headers['Authorization'], 'Bearer buyer-session');
+      expect(request.method, 'GET');
+      requests.add(request.url.path);
+      switch (request.url.path) {
+        case collection:
+          return respond({
+            'items': [
+              {'id': 'photo-one'},
+              {'id': 'photo-two'},
+            ]
+          });
+        case failedFile:
+          if (requests.where((path) => path == failedFile).length <= 2) {
+            return respond({'message': 'Photo unavailable'}, 503);
+          }
+          return MockClient.pngResponse();
+        case availableFile:
+          return MockClient.pngResponse();
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    })..token = 'buyer-session';
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: ClaimPhotosScreen(api: api, claimId: 'claim-one'),
+    ));
+    await tester.pumpAndSettle();
+    final retry = find.text('Повторить загрузку фото');
+    expect(find.byType(Image), findsOneWidget);
+    expect(retry, findsOneWidget);
+    await tester.tap(retry);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(retry, findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(retry, findsNothing);
+    expect(find.byType(Image), findsNWidgets(2));
+    expect(requests.where((path) => path == collection), hasLength(1));
+    expect(requests.where((path) => path == availableFile), hasLength(1));
+    expect(requests.where((path) => path == failedFile), hasLength(3));
+  });
+
   testWidgets('claim photos use the current account for listing and viewing',
       (tester) async {
     final paths = <String>[];
@@ -83,6 +135,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('claim photo list recovers after a refresh fails following upload',
+      (tester) async {
+    var uploads = 0;
+    var listReads = 0;
+    final bytes = MockClient.pngResponse().bodyBytes;
+    final api = fakeApi((request) async {
+      if (request.url.path.endsWith('/file')) {
+        return MockClient.pngResponse();
+      }
+      expect(request.url.path, '/api/v1/claims/claim-one/photos');
+      if (request.method == 'POST') {
+        uploads++;
+        return respond({'id': 'photo-one'}, 201);
+      }
+      if (++listReads == 2) {
+        return respond({'message': 'Photo list unavailable'}, 503);
+      }
+      return respond({
+        'items': [
+          if (uploads > 0) {'id': 'photo-one'}
+        ]
+      });
+    });
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(
+      home: ClaimPhotosScreen(
+        api: api,
+        claimId: 'claim-one',
+        selectPhoto: () async =>
+            XFile.fromData(bytes, name: 'proof.png', path: 'proof.png'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Добавить фото'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Photo list unavailable'), findsOneWidget);
+    await tester.tap(find.text('Повторить загрузку фото'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Image), findsOneWidget);
+    expect(uploads, 1);
+    expect(listReads, 3);
+  });
   testWidgets('claim photo picker uploads multipart and refreshes the list',
       (tester) async {
     var uploaded = false;
