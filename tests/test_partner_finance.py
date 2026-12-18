@@ -243,6 +243,24 @@ class PartnerFinanceTests(TestCase):
         self.assertContains(self.client.get(url, {"site": self.site.pk, "kind": "act"}),
                             "Документов этого вида пока нет.")
 
+    def test_web_download_uses_the_version_shown_in_the_registry(self):
+        self.grant()
+        self.client.force_login(self.finance)
+        registry = "/business/account/finance/"
+        first = self.upload(1, number="ДЕМО-01").json()
+        first_link = first["download_path"] + "?version=1"
+        page = self.client.get(registry, {"site": self.site.pk})
+        self.assertContains(page, f'href="{first_link}"')
+        self.assertEqual(self.client.get(first_link).status_code, 200)
+
+        self.assertEqual(self.upload(2, number="ДЕМО-02").status_code, 200)
+        self.assertEqual(self.client.get(first_link).status_code, 404)
+        second_link = first["download_path"] + "?version=2"
+        self.assertContains(self.client.get(registry, {"site": self.site.pk}), f'href="{second_link}"')
+        self.assertEqual(self.client.get(second_link).status_code, 200)
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(second_link).status_code, 404)
+
     def test_document_links_to_order_only_with_ordering_access(self):
         self.grant()
         self.assertEqual(self.upload(1).status_code, 200)
