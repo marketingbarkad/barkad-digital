@@ -46,6 +46,10 @@
       <h2 id="basket-title" tabindex="-1">{% retail 'Корзина' %}</h2>
       <p id="basket-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
       <ul id="basket"></ul>
+      <p id="basket-subtotal" class="basket-subtotal" hidden>
+        <span>{% retail 'Предварительная сумма товаров' %}</span>
+        <strong id="basket-subtotal-value" aria-live="polite"></strong>
+      </p>
       <section class="store-checkout-form" aria-labelledby="checkout-title">
         <h3 id="checkout-title">{% retail 'Оформление заказа' %}</h3>
         <section id="buyer-sign-in" class="buyer-sign-in" aria-labelledby="buyer-sign-in-title" tabindex="-1"{% if buyer_phone %} hidden{% endif %}>

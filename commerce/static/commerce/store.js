@@ -35,6 +35,8 @@ const paymentMethod = document.querySelector('#payment-method');
 const retryWindows = document.querySelector('#retry-windows');
 const windowsStatus = document.querySelector('#windows-status');
 const basketSummary = document.querySelector('#basket-summary');
+const basketSubtotal = document.querySelector('#basket-subtotal');
+const basketSubtotalValue = document.querySelector('#basket-subtotal-value');
 const basketTitle = document.querySelector('#basket-title');
 const shortcut = document.querySelector('#cart-shortcut');
 const cartCount = document.querySelector('#cart-count');
@@ -54,6 +56,8 @@ const sharedOwner = storefront ? cartAccount : null;
 let sharedVersion = null;
 let sharedReady = false;
 let basketNearby = false;
+let guestPrices = new Map();
+let guestPriceRequest = 0;
 const quantities = (rows) => Array.from(rows, ([sku, { quantity }]) => ({ sku, quantity }));
 const validPhone = (value) => /^\+996[0-9]{9}$/.test(value.replace(/[ ()-]/g, ''));
 const fields = {
@@ -74,7 +78,7 @@ function showError(message, field) {
 
 function applyShared(snapshot) {
   if (sharedVersion === snapshot.version) {
-    updateBasketNames(snapshot.lines);
+    updateSharedBasketDetails(snapshot.lines);
     return;
   }
   const needsQuote = Boolean(quote);
@@ -83,28 +87,46 @@ function applyShared(snapshot) {
   if (needsQuote) status.textContent = t('Корзина обновилась. Рассчитайте заказ снова.');
 }
 
-function updateBasketNames(lines) {
+function updateSharedBasketDetails(lines) {
   let changed = false;
-  for (const { sku, name } of lines) {
+  for (const { sku, name, unit_price_minor: price } of lines) {
     const item = items.get(sku);
-    if (item && item.name !== name) {
+    if (item && (item.name !== name || item.unit_price_minor !== price)) {
       item.name = name;
+      item.unit_price_minor = price;
       changed = true;
     }
   }
   if (changed) renderBasket();
 }
 
-async function translateGuestCart() {
-  if (!storefront || sharedOwner || !items.size) return;
-  const params = new URLSearchParams({ language, limit: String(maxCartLines) });
-  for (const sku of items.keys()) params.append('sku', sku);
-  try {
-    const { items: catalog } = await request('/catalog/products?' + params);
-    updateBasketNames(catalog);
-  } catch {
-    // The saved label stays visible if the catalog is temporarily unavailable.
+async function refreshGuestPrices() {
+  if (!storefront || sharedOwner) return;
+  const revision = ++guestPriceRequest;
+  if (!items.size) {
+    guestPrices.clear();
+    return;
   }
+  const params = new URLSearchParams({ limit: String(maxCartLines) });
+  for (const sku of items.keys()) params.append('sku', sku);
+  let catalog = [];
+  try {
+    ({ items: catalog } = await request('/catalog/products?' + params));
+  } catch {
+    // Keep saved names and quantities when current prices cannot be retrieved.
+  }
+  if (revision !== guestPriceRequest) return;
+  guestPrices = new Map(catalog.map(({ sku, unit_price_minor }) => [sku, unit_price_minor]));
+  let renamed = false;
+  for (const { sku, name } of catalog) {
+    const item = items.get(sku);
+    if (item && item.name !== name) {
+      item.name = name;
+      renamed = true;
+    }
+  }
+  if (renamed) renderBasket();
+  else renderRetailPrices();
 }
 
 async function changeShared(change) {
@@ -154,6 +176,7 @@ function replaceBasket(draft) {
   cartRevision++;
   clearQuote();
   renderBasket();
+  refreshGuestPrices();
 }
 
 function saveBasket() {
@@ -268,6 +291,11 @@ function renderBasket() {
       total.textContent = som(price.unit_price_minor * price.quantity);
       details.append(som(price.unit_price_minor) + ' / ' + price.unit, total);
       row.append(details);
+    } else if (storefront) {
+      const details = document.createElement('div');
+      details.dataset.priceSku = sku;
+      details.className = 'basket-line-prices';
+      row.append(details);
     }
     basket.append(row);
   }
@@ -276,6 +304,7 @@ function renderBasket() {
     row.textContent = t('Корзина пуста.');
     basket.append(row);
   }
+  renderRetailPrices();
   if (focused >= 0) {
     const buttons = [...basket.querySelectorAll('button')];
     const next = buttons.find((button) => button.dataset.quantitySku === previousControl.quantitySku &&
@@ -283,6 +312,38 @@ function renderBasket() {
       buttons[Math.min(focused, buttons.length - 1)] || basketTitle;
     next.focus({ preventScroll: true });
   }
+}
+
+function renderRetailPrices() {
+  if (!basketSubtotal) return;
+  let subtotal = 0;
+  let completeSubtotal = true;
+  for (const details of basket.querySelectorAll('[data-price-sku]')) {
+    const sku = details.dataset.priceSku;
+    const { quantity, unit_price_minor } = items.get(sku);
+    const price = sharedOwner ? unit_price_minor : guestPrices.get(sku);
+    if (!Number.isInteger(price)) {
+      completeSubtotal = false;
+      details.textContent = t('Цена уточнится при расчёте.');
+      continue;
+    }
+    const unit = document.createElement('span');
+    unit.className = 'basket-unit-price';
+    const priceValue = document.createElement('span');
+    priceValue.textContent = som(price);
+    unit.append(t('Цена за единицу:'), ' ', priceValue);
+    const total = document.createElement('span');
+    total.className = 'basket-line-total';
+    const totalValue = document.createElement('strong');
+    totalValue.textContent = som(price * quantity);
+    total.append(t('Сумма позиции:'), ' ', totalValue);
+    details.replaceChildren(unit, total);
+    subtotal += price * quantity;
+  }
+  basketSubtotal.hidden = !items.size;
+  const value = !items.size ? '' : completeSubtotal
+    ? som(subtotal) : t('Сумма уточнится при расчёте заказа.');
+  if (basketSubtotalValue.textContent !== value) basketSubtotalValue.textContent = value;
 }
 
 function updateShortcut(quantity) {
@@ -350,7 +411,7 @@ for (const button of document.querySelectorAll('[data-sku]')) {
 }
 if (sharedOwner) items = new Map();
 renderBasket();
-translateGuestCart();
+refreshGuestPrices();
 if (shortcut && 'IntersectionObserver' in window) {
   new IntersectionObserver(([entry]) => {
     basketNearby = entry.isIntersecting;
@@ -362,8 +423,8 @@ for (const form of [phoneForm, codeForm, orderForm].filter(Boolean)) {
 }
 window.addEventListener('storage', (event) => {
   if (!sharedOwner && (event.key === cartKey || event.key === null) && !submission) {
+    guestPrices.clear();
     replaceBasket(readCart(cartKey));
-    translateGuestCart();
   }
 });
 if (storefront) {

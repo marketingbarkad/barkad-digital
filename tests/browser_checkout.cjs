@@ -77,16 +77,10 @@ async function run() {
     const saved = await (await page.request.get(endpoint)).json();
     assert.deepEqual(saved.lines, [{ sku, name, quantity: 1, unit_price_minor: price }]);
     await subtotal.getByText(money(price), { exact: true }).waitFor();
-    const challenge = await (await page.request.post(base + '/api/v1/auth/challenges', {
-      data: { phone: correctedNumber },
-    })).json();
-    const session = await (await page.request.post(base + '/api/v1/auth/verify', {
-      data: { id: challenge.id, code: challenge.demo_code },
-    })).json();
-    assert.ok(session.token);
+    const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'csrftoken').value;
     const remote = await page.request.post(endpoint, {
       data: { version: saved.version, action: 'adjust', sku: saved.lines[0].sku, delta: 1 },
-      headers: { Authorization: 'Bearer ' + session.token },
+      headers: { 'X-CSRFToken': csrf },
     });
     assert.equal(remote.status(), 200);
     await page.evaluate(() => dispatchEvent(new Event('focus')));

@@ -612,6 +612,9 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .store-checkout { padding: clamp(1rem, 2.5vw, 1.5rem); }
 .store-checkout #basket { margin-block: .8rem 1.2rem; }
 .store-checkout #basket li { justify-content: space-between; gap: .5rem; }
+.basket-line-prices { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; width: 100%; font-size: .9rem; }
+.basket-subtotal:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; padding-block: .75rem; border-top: 1px solid var(--line); }
+.basket-line-total strong, .basket-subtotal strong { color: var(--red-strong); }
 .partner-checkout #basket li { padding: .65rem; justify-content: space-between; border-radius: .65rem; background: var(--canvas); }
 .partner-checkout .basket-line-name { flex: 1 1 6rem; overflow-wrap: anywhere; font-weight: 650; }
 .partner-basket-price { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .5rem; width: 100%; font-size: .9rem; }
