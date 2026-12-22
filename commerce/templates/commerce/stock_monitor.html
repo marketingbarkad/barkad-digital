@@ -9,10 +9,10 @@
     <h2 id="warehouse-tasks">Задания на комплектацию</h2>
     <dl class="office-metrics operations-metrics">
       {% for entry in picking_cards %}
-      <div><dt>{% if role == 'warehouse' %}<a href="{% url 'picking_office' %}?status={{ entry.code }}">{{ entry.label }}</a>{% else %}{{ entry.label }}{% endif %}</dt><dd>{{ entry.count }}</dd></div>
+      <div><dt><a href="{% url 'picking_office' %}?status={{ entry.code }}">{{ entry.label }}</a></dt><dd>{{ entry.count }}</dd></div>
       {% endfor %}
     </dl>
-    {% if role == 'warehouse' %}<p><a href="{% url 'shipping_office' %}">Готовые к отгрузке</a> · <a href="{% url 'return_office' %}">Возвраты на склад</a></p>{% endif %}
+    <p><a href="{% url 'shipping_office' %}">Готовые к отгрузке</a> · <a href="{% url 'return_office' %}">Возвраты на склад</a></p>
   </section>
   <h2>Остатки по товарам</h2>
   <p>Последнее принятое обновление из 1С · {% if last_applied_at %}<time datetime="{{ last_applied_at|date:'c' }}">{{ last_applied_at|date:"d.m.Y H:i" }}</time>{% else %}нет записей{% endif %}</p>
