@@ -87,8 +87,22 @@ class PickingQualityTests(TestCase):
             "id": self.order.pk, "version": 1, "action": "submit", "sku": "Q", "quantity": 2,
             "label_readable": "yes", "packaging_intact": "yes",
         }
-        invalid = self.client.post(self.office, payload | {"lot_details": "LOT:A: 1 | 2027-02-29\nLOT-B: 1"})
+        self.task.warehouse = "Холодильная зона"
+        self.task.save(update_fields=["warehouse"])
+        url = f"{self.office}?task={self.order.pk}&zone=Холодильная+зона&status=working"
+        values = payload | {"lot_details": "LOT:A: 1 | 2027-02-29\nLOT-B: 1", "reason": "Сверено на складе"}
+        invalid = self.client.post(url, values)
         self.assertContains(invalid, "срок годности", status_code=400)
+        self.assertContains(invalid, 'id="picking-detail"', status_code=400)
+        self.assertContains(invalid, 'name="quantity" min="0" max="2" value="2"', status_code=400)
+        self.assertContains(invalid, "LOT:A: 1 | 2027-02-29\nLOT-B: 1", status_code=400)
+        self.assertContains(invalid, '<option value="yes" selected>Да</option>', count=2, html=True, status_code=400)
+        self.assertContains(invalid, 'value="Сверено на складе"', status_code=400)
+        self.assertContains(invalid, '<option value="Холодильная зона" selected>Холодильная зона</option>',
+                            status_code=400, html=True)
+        stale = self.client.post(url, values | {"version": 99, "lot_details": "LOT:A: 2"})
+        self.assertEqual(stale.status_code, 409)
+        self.assertNotContains(stale, "Сверено на складе", status_code=409)
         self.assertFalse(self.task.checks.exists())
         result = self.client.post(self.office, payload | {"lot_details": "LOT:A: 1 | 2028-02-29\nLOT-B: 1"})
         self.assertEqual(result.status_code, 302, result.content)
@@ -114,6 +128,24 @@ class PickingQualityTests(TestCase):
         shipping = self.client.get("/office/shipping/", {"state": "handed_off"})
         self.assertContains(shipping, "LOT-B")
         self.assertContains(shipping, "годен до 2028-02-29")
+
+    def test_quality_form_keeps_inspection_after_invalid_temperature(self):
+        self.assertEqual(self.submit(1, packaging=self.preparation).status_code, 200)
+        self.client.force_login(self.controller)
+        values = {"id": self.order.pk, "version": 2, "action": "inspect", "decision": "reject",
+                  "temperature_c": "-18.123", "reason": "Проверить упаковку", "items_match": "on"}
+        response = self.client.post(self.office, values)
+        self.assertContains(response, 'id="picking-detail"', status_code=400)
+        self.assertContains(response, '<option value="reject" selected>Вернуть на пересборку</option>',
+                            status_code=400, html=True)
+        self.assertContains(response, 'name="items_match" checked', status_code=400)
+        self.assertContains(response, 'value="-18.123"', status_code=400)
+        self.assertContains(response, 'value="Проверить упаковку"', status_code=400)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "quality_pending")
+        self.assertEqual(self.client.post(self.office, values | {"temperature_c": "-18"}).status_code, 302)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "discrepancy")
 
     def test_lot_validation_and_reassembly_replace_quantities_without_reusing_lots(self):
         def submit_lots(version, lots, quantity=2, **extra):
