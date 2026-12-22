@@ -1,12 +1,13 @@
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from commerce.models import CustomerProfile, DemoRefundReceipt, Delivery, GoPayPayment, Order, OrderLine, Product, StaffProfile, WarehouseReturn
+from commerce.models import CustomerProfile, DemoRefundReceipt, Delivery, GoPayPayment, Order, OrderLine, Product, StaffProfile, UnidentifiedReturn, WarehouseReturn
 from commerce.sales import audit
 
 
@@ -333,6 +334,25 @@ class OperationsTests(TestCase):
                          [self.warehouse.pk, self.quality.pk, self.quality.pk])
         self.product.refresh_from_db()
         self.assertEqual((self.product.available, self.product.stock_version), (15, 4))
+
+    def test_unidentified_return_replay_does_not_register_a_duplicate(self):
+        url = reverse("return_office")
+        reference = str(uuid4())
+        data = {"flow": "register_unidentified", "registration_id": reference,
+                "reported_product": "Пакет без накладной", "quantity": "1",
+                "condition": "intact", "notes": "Маркировка М-42"}
+        self.client.force_login(self.warehouse)
+        self.assertRedirects(self.client.post(url, data), url)
+        self.assertRedirects(self.client.post(url, data), url)
+        self.assertEqual(UnidentifiedReturn.objects.count(), 1)
+        self.assertEqual(self.client.post(url, data | {"quantity": "2"}).status_code, 409)
+        self.assertEqual(UnidentifiedReturn.objects.get().quantity, 1)
+        page = self.client.get(url)
+        next_reference = page.context["registration_id"]
+        self.assertContains(page, f'name="registration_id" value="{next_reference}"')
+        self.assertNotEqual(str(next_reference), reference)
+        self.assertRedirects(self.client.post(url, data | {"registration_id": next_reference}), url)
+        self.assertEqual(UnidentifiedReturn.objects.count(), 2)
 
     def test_unidentified_return_stays_in_queue_until_warehouse_links_real_delivery(self):
         url = "/office/returns/"
