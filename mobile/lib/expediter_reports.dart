@@ -17,7 +17,7 @@ class ExpediterReports extends StatefulWidget {
 class _ExpediterReportsState extends State<ExpediterReports> {
   static const pageSize = 25;
   int offset = 0;
-  late Future<Json> reports = fetch();
+  Future<Json>? reports;
 
   Future<Json> fetch() => widget.api.get('/delivery-plans', query: {
         'limit': '$pageSize',
@@ -26,14 +26,14 @@ class _ExpediterReportsState extends State<ExpediterReports> {
 
   void loadPage(int start) => setState(() {
         offset = start;
-        reports = fetch();
+        reports = null;
       });
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Отчёты по рейсам')),
         body: FutureBuilder<Json>(
-          future: reports,
+          future: reports ??= fetch(),
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
@@ -85,11 +85,11 @@ class _ExpediterReport extends StatefulWidget {
 
 class _ExpediterReportState extends State<_ExpediterReport> {
   String get routePath => '/delivery-plans/${widget.route['id']}';
-  late Future<Json> report = widget.api.get('$routePath/expediter-report');
+  Future<Json>? report;
   bool closing = false;
 
   void refresh() => setState(() {
-        report = widget.api.get('$routePath/expediter-report');
+        report = null;
       });
 
   Future<void> close(int version) async {
@@ -154,7 +154,7 @@ class _ExpediterReportState extends State<_ExpediterReport> {
           ],
         ),
         body: FutureBuilder<Json>(
-          future: report,
+          future: report ??= widget.api.get('$routePath/expediter-report'),
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
