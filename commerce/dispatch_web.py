@@ -178,6 +178,10 @@ def picking(request):
         if status and status not in statuses:
             raise bad_input("status")
 
+        zone = text_field(request.GET, "zone", Picking._meta.get_field("warehouse").max_length, required=False)
+        zones = rows.exclude(warehouse="").order_by("warehouse").values_list("warehouse", flat=True).distinct()
+        if zone:
+            rows = rows.filter(warehouse=zone)
         rows = fulfillment.filter_picking_priority(rows, request.GET.get("priority"))
         metrics = status_metrics(request.GET, rows, statuses)
         if status:
@@ -207,7 +211,7 @@ def picking(request):
             employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
         return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
                 "employees": employees, "dispatcher": dispatcher, "can_work": role == "warehouse",
-                "priorities": Picking.Priority.choices,
+                "priorities": Picking.Priority.choices, "zones": zones, "selected_zone": zone,
                 "packaging_checks": fulfillment.PACKAGING_CHECKS, "quality_checks": fulfillment.QUALITY_CHECKS}
 
     return register_page(request, template, load_rows, transient=("task",))

@@ -26,6 +26,10 @@
       <option value="">Все</option>
       {% for code, label in priorities %}<option value="{{ code }}" {% if request.GET.priority == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
+    <label>Склад или зона <select name="zone">
+      <option value="">Все</option>
+      {% for zone in zones %}<option value="{{ zone }}"{% if selected_zone == zone %} selected{% endif %}>{{ zone }}</option>{% endfor %}
+    </select></label>
     <button>Показать</button><a href="{% url 'picking_office' %}">Сбросить</a>
   </form>
   <div class="operations-layout">
