@@ -86,6 +86,110 @@ void main() {
     });
   }
 
+  testWidgets('expediter retries a failed reports page at the same offset',
+      (tester) async {
+    final offsets = <String?>[];
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({'role': 'expediter', 'sites': []});
+        case '/api/v1/my/deliveries':
+          return respond({'items': []});
+        case '/api/v1/delivery-plans':
+          final offset = request.url.queryParameters['offset'];
+          offsets.add(offset);
+          if (offset == '25' && offsets.length == 2) {
+            return respond({'message': 'Реестр временно недоступен'}, 503);
+          }
+          return respond({
+            'items': [
+              {'name': 'Рейс $offset', 'day': '2026-12-22'},
+            ],
+            'next_offset': offset == '0' ? 25 : null,
+          });
+        default:
+          fail('Unexpected request ${request.url}');
+      }
+    });
+    addTearDown(api.close);
+    await tester
+        .pumpWidget(BarkadApp(api: api, store: MemorySession('staff-session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Маршрут'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отчёты по рейсам'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Дальше'));
+    await tester.pumpAndSettle();
+    expect(find.text('Реестр временно недоступен'), findsOneWidget);
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Рейс 25'), findsOneWidget);
+    expect(offsets, ['0', '25', '25']);
+  });
+
+  testWidgets('closed expediter report retries and shows warehouse receipt',
+      (tester) async {
+    var reads = 0;
+    final api = fakeApi((request) async {
+      switch (request.url.path) {
+        case '/api/v1/me/contexts':
+          return respond({'role': 'expediter', 'sites': []});
+        case '/api/v1/my/deliveries':
+          return respond({'items': []});
+        case '/api/v1/delivery-plans':
+          return respond({
+            'items': [
+              {'id': 'route-a', 'name': 'Учебный рейс', 'day': '2026-12-22'},
+            ],
+          });
+        case '/api/v1/delivery-plans/route-a/expediter-report':
+          reads++;
+          if (reads == 2) {
+            return respond({'message': 'Отчёт временно недоступен'}, 503);
+          }
+          return respond({
+            'closed_at': '2026-12-22T10:00:00+06:00',
+            'can_close': false,
+            'counts': {'active': 0, 'delivered': 0, 'partial': 1, 'failed': 0},
+            'stops': [
+              {
+                'position': 1,
+                'site_name': 'Южная точка',
+                'status': 'partial',
+                'order_id': 'order-a',
+                'outstanding_return': {'M': reads == 1 ? 2 : 1},
+                'payment_unconfirmed': true,
+              },
+            ],
+          });
+        default:
+          fail('Unexpected request ${request.url}');
+      }
+    });
+    addTearDown(api.close);
+    await tester
+        .pumpWidget(BarkadApp(api: api, store: MemorySession('staff-session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Маршрут'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отчёты по рейсам'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Учебный рейс'));
+    await tester.pumpAndSettle();
+    expect(find.text('M × 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Отчёт временно недоступен'), findsOneWidget);
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Рейс закрыт'), findsOneWidget);
+    expect(find.text('M × 1'), findsOneWidget);
+    expect(find.text('M × 2'), findsNothing);
+    expect(find.text('Оплата заказа не подтверждена'), findsOneWidget);
+    expect(reads, 3);
+  });
+
   for (final scenario in [
     'success',
     'lost after commit',
