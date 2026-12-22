@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from urllib.parse import parse_qs
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -99,3 +100,40 @@ class PickingPlanningTests(TestCase):
         self.client.force_login(self.lead)
         sooner.refresh_from_db()
         self.assertEqual(self.assign(sooner, priority="low").status_code, 409)
+
+    def test_office_warehouse_filter_scopes_choices_and_preserves_queue_navigation(self):
+        first, second, another_zone, hidden = [self.task(key) for key in
+                                               ("zone-first", "zone-second", "zone-other", "zone-hidden")]
+        zone = "Холодильная зона А & Б"
+        for task, assignee, warehouse in (
+            (first, self.picker, zone), (second, self.picker, zone),
+            (another_zone, self.picker, "Упаковка"), (hidden, self.other, "Закрытая зона"),
+        ):
+            task.assignee = assignee
+            task.warehouse = warehouse
+            task.priority = Picking.Priority.HIGH
+            task.save(update_fields=("assignee", "warehouse", "priority"))
+
+        params = {"zone": zone, "priority": "high", "limit": 1}
+        self.client.force_login(self.picker)
+        page = self.client.get(self.office, params)
+        self.assertContains(page, 'name="zone"')
+        self.assertContains(page, '<option value="Холодильная зона А &amp; Б" selected>'
+                                  'Холодильная зона А &amp; Б</option>', html=True)
+        self.assertContains(page, "Упаковка")
+        self.assertNotContains(page, "Закрытая зона")
+        pending = next(card for card in page.context["metrics"] if card["code"] == "pending")
+        self.assertEqual(pending["count"], 2)
+        self.assertEqual(parse_qs(pending["query"])["zone"], [zone])
+        first_page, = page.context["items"]
+        self.assertEqual(parse_qs(first_page.query)["zone"], [zone])
+        next_query = parse_qs(page.context["next_query"])
+        self.assertEqual(next_query["zone"], [zone])
+        next_page, = self.client.get(self.office + "?" + page.context["next_query"]).context["items"]
+        self.assertEqual({first_page.pk, next_page.pk}, {first.pk, second.pk})
+        self.assertEqual(self.client.get(self.office, {**params, "task": another_zone.order_id}).status_code, 404)
+        self.assertEqual(self.client.get(self.office, {"zone": "x" * 81}).status_code, 400)
+
+        self.client.force_login(self.lead)
+        page = self.client.get(self.office, {"zone": "Закрытая зона"})
+        self.assertEqual([task.pk for task in page.context["items"]], [hidden.pk])
