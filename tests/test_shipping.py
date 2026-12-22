@@ -66,6 +66,42 @@ class ShippingTests(TestCase):
             "action": action, "version": delivery.version, **fields,
         }, content_type="application/json", **headers)
 
+    def test_schedule_and_confirm_keep_filtered_shipment_in_view(self):
+        delivery = self.order("b2c")
+        unrelated = self.order("b2b")
+        delivery.plan = DeliveryPlan.objects.create(
+            name="Утренний маршрут", day=timezone.localdate(), shift="Утро", vehicle="Фургон",
+            channel="b2c", capacity=1, assignee=delivery.assignee,
+        )
+        delivery.save(update_fields=["plan"])
+        selected = f"order={delivery.order_id}&channel=b2c&plan={delivery.plan_id}"
+        ready = f"{self.office}?{selected}&state=ready"
+        logist = self.login("logist")
+        scheduled = logist.post(ready, {
+            "id": delivery.pk, "version": delivery.version, "decision": "schedule",
+            "scheduled_at": "2027-01-21T09:00", "transport_notes": "Термоконтейнер",
+        })
+        self.assertRedirects(scheduled, ready, fetch_redirect_response=False)
+        self.assertContains(logist.get(scheduled.url), "Термоконтейнер")
+        delivery.refresh_from_db()
+        received = self.post(self.login("courier"), delivery, places=1, temperature_c="-18.25",
+                             actual_lines=[{"sku": "BOX", "quantity": 2}])
+        self.assertEqual(received.status_code, 200)
+        delivery.refresh_from_db()
+        warehouse = self.login("warehouse")
+        confirmed = warehouse.post(ready, {
+            "id": delivery.pk, "version": delivery.version, "decision": "confirm", "temperature_c": "-18.75",
+        })
+        history = f"{self.office}?{selected}&state=handed_off"
+        self.assertRedirects(confirmed, history, fetch_redirect_response=False)
+        page = warehouse.get(confirmed.url)
+        self.assertContains(page, delivery.order_id)
+        self.assertContains(page, "Температура склада -18,75 °C")
+        self.assertNotContains(page, unrelated.order_id)
+        self.assertNotContains(page, 'value="confirm"')
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, "collected")
+
     def test_shipping_permission_is_managed_separately_from_picking_dispatch(self):
         retail = self.order('b2c')
         partner = self.order('b2b')
