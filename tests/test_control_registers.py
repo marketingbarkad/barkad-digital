@@ -115,5 +115,22 @@ class StockMonitorTests(TestCase):
         self.assertEqual(page.context["picking_counts"], {"pending": 1, "working": 0, "quality_pending": 1,
                                                           "discrepancy": 1, "ready": 1})
         self.assertContains(page, "Расхождение")
+        self.assertContains(page, 'href="/office/picking/?status=discrepancy"')
+        queue = self.client.get("/office/picking/", {"status": "discrepancy"})
+        self.assertEqual([row.assignee for row in queue.context["items"]], [worker])
+
         self.client.force_login(director)
-        self.assertEqual(self.client.get("/office/stock/").context["picking_counts"]["discrepancy"], 2)
+        page = self.client.get("/office/stock/")
+        self.assertEqual(page.context["picking_counts"]["discrepancy"], 2)
+        self.assertContains(page, 'href="/office/picking/?status=discrepancy"')
+        self.assertContains(page, '<a href="/office/shipping/">Готовые к отгрузке</a>', html=True)
+        self.assertContains(page, '<a href="/office/returns/">Возвраты на склад</a>', html=True)
+        queue = self.client.get("/office/picking/", {"status": "discrepancy"})
+        self.assertEqual({row.assignee for row in queue.context["items"]}, {worker, coworker})
+        self.assertFalse(queue.context["can_work"])
+        task = queue.context["items"][0]
+        self.assertEqual(self.client.post("/office/picking/", {
+            "id": task.order_id, "version": task.version, "action": "start",
+        }).status_code, 403)
+        self.assertEqual(self.client.get("/office/shipping/").status_code, 200)
+        self.assertEqual(self.client.get("/office/returns/").status_code, 200)
