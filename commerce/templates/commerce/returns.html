@@ -14,6 +14,7 @@
       <summary>Зарегистрировать возврат без установленной поставки</summary>
       <form method="post">
         {% csrf_token %}<input type="hidden" name="flow" value="register_unidentified">
+        <input type="hidden" name="registration_id" value="{{ registration_id }}">
         <label>Что фактически получено <input name="reported_product" maxlength="120"></label>
         <label>Количество <input name="quantity" type="number" min="1" required></label>
         <label>Состояние <select name="condition">{% for value, label in conditions.items %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>

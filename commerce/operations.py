@@ -65,11 +65,20 @@ def return_condition(data):
 
 def register_unidentified_return(user, data):
     require_role(user, "warehouse")
-    return UnidentifiedReturn.objects.create(
-        reported_product=text_field(data, "reported_product", 120, required=False),
-        quantity=natural(data, "quantity"), condition=return_condition(data),
-        notes=text_field(data, "notes", 400), registered_by=user,
-    )
+    fields = {
+        "reported_product": text_field(data, "reported_product", 120, required=False),
+        "quantity": natural(data, "quantity"),
+        "condition": return_condition(data),
+        "notes": text_field(data, "notes", 400),
+        "registered_by_id": user.pk,
+    }
+    registration_id = data.get("registration_id")
+    if not registration_id:
+        return UnidentifiedReturn.objects.create(**fields)
+    entry, created = UnidentifiedReturn.objects.get_or_create(pk=identity(registration_id), defaults=fields)
+    if not created and any(getattr(entry, name) != value for name, value in fields.items()):
+        raise Problem("idempotency_conflict", "Ключ уже использован для другого запроса.", 409)
+    return entry
 
 
 @transaction.atomic

@@ -1,6 +1,6 @@
 from collections import defaultdict
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -167,6 +167,7 @@ def returns(request):
                            operations.RETURN_DECISIONS.get(event.current, event.current))
     return render(request, "commerce/returns.html", {
         "error": error, "tasks": tasks, "role": role, "unidentified": unidentified, "can_view_finance": can_view_finance,
+        "registration_id": uuid4() if role == "warehouse" else None,
         "conditions": operations.RETURN_CONDITIONS, "return_statuses": RETURN_STATUSES,
         "return_q": return_query, "return_status": return_status, "unknown_page": pages.get("queue"),
         "prev_return_query": prev_return, "next_return_query": next_return,
