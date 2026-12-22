@@ -102,6 +102,22 @@ def submitted_lots(raw):
     return lots
 
 
+def restored_picking_form(values, task, role):
+    form = {"reason": values.get("reason", "")}
+    if role == "quality":
+        return {**form, "decision": values.get("decision"), "temperature": values.get("temperature_c", ""),
+                "checked_quality": {field for field in fulfillment.QUALITY_CHECKS if values.get(field) == "on"}}
+
+    skus = values.getlist("sku")
+    quantities = dict(zip(skus, values.getlist("quantity")))
+    lots = dict(zip(skus, values.getlist("lot_details")))
+    for item in task.items:
+        item.submitted_quantity = quantities.get(item.sku, "")
+        item.submitted_lots = lots.get(item.sku, "")
+    return {**form, "packaging_yes": {field for field in fulfillment.PACKAGING_CHECKS if values.get(field) == "yes"},
+            "packaging_no": {field for field in fulfillment.PACKAGING_CHECKS if values.get(field) == "no"}}
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -111,7 +127,65 @@ def picking(request):
     dispatcher = role == "warehouse" and actor.has_perm("commerce.dispatch_picking")
     template = "commerce/dispatch_picking.html"
 
+    def load_rows(order_id=None):
+        fulfillment.require_role(actor, "warehouse", "quality", "director")
+        statuses = fulfillment.PICKING_LABELS
+        if role == "quality":
+            statuses = {"quality_pending": statuses["quality_pending"]}
+            rows = Picking.objects.filter(status="quality_pending")
+        elif role == "director":
+            rows = Picking.objects.all()
+        elif dispatcher:
+            rows = Picking.objects.exclude(status="cancelled")
+        else:
+            rows = fulfillment.visible_picking(actor)
+
+        channel, status = (request.GET.get(key, "") for key in ("channel", "status"))
+        if channel:
+            if channel not in ("b2c", "b2b"):
+                raise bad_input("channel")
+            rows = rows.filter(order__site_id__isnull=channel == "b2c")
+        if status and status not in statuses:
+            raise bad_input("status")
+
+        zone = text_field(request.GET, "zone", Picking._meta.get_field("warehouse").max_length, required=False)
+        zones = rows.exclude(warehouse="").order_by("warehouse").values_list("warehouse", flat=True).distinct()
+        if zone:
+            rows = rows.filter(warehouse=zone)
+        rows = fulfillment.filter_picking_priority(rows, request.GET.get("priority"))
+        metrics = status_metrics(request.GET, rows, statuses)
+        if status:
+            rows = rows.filter(status=status)
+        rows = fulfillment.order_picking_queue(rows.select_related("order__site", "assignee"))
+        page = listing(request, rows, lambda row: row)
+        if selected_id := order_id or request.GET.get("task"):
+            selected = rows.filter(order_id=identity(selected_id)).first()
+            if selected is None:
+                raise missing()
+        else:
+            selected = next(iter(page["items"]), None)
+        if selected:
+            selected.items = selected.order.lines.order_by("sku")
+            selected.label = statuses[selected.status]
+            selected.check_history = list(selected.checks.select_related("audit__actor").order_by("-pk")[:10])
+            for entry in selected.check_history:
+                entry.check_items = [(fulfillment.QUALITY_CHECKS[field], passed) for field, passed in entry.checks.items()]
+        filters = request.GET.copy()
+        filters.pop("task", None)
+        for task in page["items"]:
+            filters["task"] = str(task.order_id)
+            task.query = filters.urlencode()
+            task.label = statuses[task.status]
+        employees = []
+        if dispatcher:
+            employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
+        return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
+                "employees": employees, "dispatcher": dispatcher, "can_work": role == "warehouse",
+                "priorities": Picking.Priority.choices, "zones": zones, "selected_zone": zone,
+                "packaging_checks": fulfillment.PACKAGING_CHECKS, "quality_checks": fulfillment.QUALITY_CHECKS}
+
     if request.method == "POST":
+        order_id, data = None, {}
         try:
             fulfillment.require_role(actor, "warehouse", "quality")
             order_id, data = submission(request)
@@ -150,68 +224,24 @@ def picking(request):
                     data["packaging"] = {field: choices.get(data.get(field)) for field in fulfillment.PACKAGING_CHECKS}
                 fulfillment.picking_action(actor, order_id, data)
         except Problem as problem:
-            return render(request, template, {"error": str(problem), "role": role}, status=problem.status)
+            context = {"error": str(problem), "role": role}
+            action = data.get("action")
+            editable = (role, action) in {("warehouse", "submit"), ("quality", "inspect")}
+            if problem.status == 400 and order_id and editable:
+                try:
+                    rows = load_rows(order_id)
+                except Problem:
+                    pass
+                else:
+                    selected = rows["selected"]
+                    if selected.version == data["version"]:
+                        context.update(rows)
+                        context.update(restored_picking_form(request.POST, selected, role))
+            return render(request, template, context, status=problem.status)
         filters = request.GET.copy()
         for key in ("task", "offset"):
             filters.pop(key, None)
         query = filters.urlencode()
         return redirect(reverse("picking_office") + ("?" + query if query else ""))
-
-    def load_rows():
-        fulfillment.require_role(actor, "warehouse", "quality", "director")
-        statuses = fulfillment.PICKING_LABELS
-        if role == "quality":
-            statuses = {"quality_pending": statuses["quality_pending"]}
-            rows = Picking.objects.filter(status="quality_pending")
-        elif role == "director":
-            rows = Picking.objects.all()
-        elif dispatcher:
-            rows = Picking.objects.exclude(status="cancelled")
-        else:
-            rows = fulfillment.visible_picking(actor)
-
-        channel, status = (request.GET.get(key, "") for key in ("channel", "status"))
-        if channel:
-            if channel not in ("b2c", "b2b"):
-                raise bad_input("channel")
-            rows = rows.filter(order__site_id__isnull=channel == "b2c")
-        if status and status not in statuses:
-            raise bad_input("status")
-
-        zone = text_field(request.GET, "zone", Picking._meta.get_field("warehouse").max_length, required=False)
-        zones = rows.exclude(warehouse="").order_by("warehouse").values_list("warehouse", flat=True).distinct()
-        if zone:
-            rows = rows.filter(warehouse=zone)
-        rows = fulfillment.filter_picking_priority(rows, request.GET.get("priority"))
-        metrics = status_metrics(request.GET, rows, statuses)
-        if status:
-            rows = rows.filter(status=status)
-        rows = fulfillment.order_picking_queue(rows.select_related("order__site", "assignee"))
-        page = listing(request, rows, lambda row: row)
-        if selected_id := request.GET.get("task"):
-            selected = rows.filter(order_id=identity(selected_id)).first()
-            if selected is None:
-                raise missing()
-        else:
-            selected = next(iter(page["items"]), None)
-        if selected:
-            selected.items = selected.order.lines.order_by("sku")
-            selected.label = statuses[selected.status]
-            selected.check_history = list(selected.checks.select_related("audit__actor").order_by("-pk")[:10])
-            for entry in selected.check_history:
-                entry.check_items = [(fulfillment.QUALITY_CHECKS[field], passed) for field, passed in entry.checks.items()]
-        filters = request.GET.copy()
-        filters.pop("task", None)
-        for task in page["items"]:
-            filters["task"] = str(task.order_id)
-            task.query = filters.urlencode()
-            task.label = statuses[task.status]
-        employees = []
-        if dispatcher:
-            employees = get_user_model().objects.filter(is_active=True, staff_profile__role="warehouse").order_by("username")
-        return {**page, "selected": selected, "statuses": statuses, "metrics": metrics, "role": role,
-                "employees": employees, "dispatcher": dispatcher, "can_work": role == "warehouse",
-                "priorities": Picking.Priority.choices, "zones": zones, "selected_zone": zone,
-                "packaging_checks": fulfillment.PACKAGING_CHECKS, "quality_checks": fulfillment.QUALITY_CHECKS}
 
     return register_page(request, template, load_rows, transient=("task",))

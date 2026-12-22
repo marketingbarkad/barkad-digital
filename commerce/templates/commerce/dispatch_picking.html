@@ -9,8 +9,8 @@
       {% else %}<a href="{% url 'stock_office' %}">Склад и остатки</a><a href="{% url 'return_office' %}">Возвраты на склад</a>{% endif %}
     </div>{% endif %}
   </header>
-  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'picking_office' %}">Вернуться к заданиям</a></p>
-  {% else %}
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if statuses %}
   {% include "commerce/operations_metrics.html" %}
   <form method="get" class="filters" aria-label="Фильтры комплектации">
     <label>Канал <select name="channel">
@@ -90,13 +90,13 @@
       <form method="post">
         {% csrf_token %}<input type="hidden" name="id" value="{{ row.order_id }}"><input type="hidden" name="version" value="{{ row.version }}">
         <fieldset><legend>Проверка перед отгрузкой</legend>
-          {% for field, label in quality_checks.items %}<label class="check"><input type="checkbox" name="{{ field }}"> {{ label }}</label>{% endfor %}
+          {% for field, label in quality_checks.items %}<label class="check"><input type="checkbox" name="{{ field }}"{% if field in checked_quality %} checked{% endif %}> {{ label }}</label>{% endfor %}
         </fieldset>
-        <label>Решение <select name="decision"><option value="accept">Принять сборку</option><option value="reject">Вернуть на пересборку</option></select></label>
+        <label>Решение <select name="decision"><option value="accept">Принять сборку</option><option value="reject"{% if decision == "reject" %} selected{% endif %}>Вернуть на пересборку</option></select></label>
         <label>Фактическая температура, °C (необязательно)
-          <input name="temperature_c" inputmode="decimal" maxlength="7">
+          <input name="temperature_c" inputmode="decimal" maxlength="7" value="{{ temperature }}">
         </label>
-        <label>Заключение <input name="reason" maxlength="400" required></label>
+        <label>Заключение <input name="reason" maxlength="400" value="{{ reason }}" required></label>
         <button name="action" value="inspect">Сохранить</button>
       </form>
       {% elif can_work %}
@@ -124,19 +124,19 @@
           {% for item in row.items %}
             <input type="hidden" name="sku" value="{{ item.sku }}">
             <label>{{ item.name }} · заказано {{ item.quantity }} {{ item.unit }}
-              <input type="number" name="quantity" min="0" max="{{ item.quantity }}" required></label>
+              <input type="number" name="quantity" min="0" max="{{ item.quantity }}" value="{{ item.submitted_quantity }}" required></label>
             <label>Партии товара · {{ item.name }}
-              <textarea name="lot_details" rows="2" maxlength="8192" aria-describedby="picking-lot-format"></textarea>
+              <textarea name="lot_details" rows="2" maxlength="8192" aria-describedby="picking-lot-format">{{ item.submitted_lots }}</textarea>
             </label>
           {% endfor %}
           <fieldset><legend>Упаковка и маркировка</legend>
             {% for field, label in packaging_checks.items %}
             <label>{{ label }} <select name="{{ field }}" required>
-              <option value="">Выберите результат</option><option value="yes">Да</option><option value="no">Нет</option>
+              <option value="">Выберите результат</option><option value="yes"{% if field in packaging_yes %} selected{% endif %}>Да</option><option value="no"{% if field in packaging_no %} selected{% endif %}>Нет</option>
             </select></label>
             {% endfor %}
           </fieldset>
-          <label>Причина недостачи или повреждения <input name="reason" maxlength="400"></label>
+          <label>Причина недостачи или повреждения <input name="reason" maxlength="400" value="{{ reason }}"></label>
           <button name="action" value="submit">Сохранить результат сборки</button>
         {% elif row.status == 'discrepancy' and row.assignee_id == request.user.pk or row.status == 'discrepancy' and not row.assignee_id %}
           <label>Основание для повторной сборки <input name="reason" maxlength="400" required></label>
@@ -148,6 +148,6 @@
     </section>
     {% endwith %}{% endif %}
   </div>
-  {% endif %}
+  {% elif error %}<p><a href="{% url 'picking_office' %}">Вернуться к заданиям</a></p>{% endif %}
 </main>
 {% endblock %}
