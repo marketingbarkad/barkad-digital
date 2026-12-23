@@ -73,6 +73,7 @@ def attempt_window(pricing, delivery):
         return None
     return {
         "name": "Повторная доставка",
+        "name_ky": "Кайра жеткирүү",
         "starts_at": delivery.retry_starts_at,
         "ends_at": delivery.retry_ends_at,
     }

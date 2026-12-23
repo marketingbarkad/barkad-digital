@@ -359,6 +359,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final window = tracking['delivery_window'] as Json?;
+    final originalWindowName = window?['name'];
+    final kyrgyzWindowName = window?['name_ky'];
+    final windowName = context.retailLocale == 'ky'
+        ? kyrgyzWindowName ?? originalWindowName
+        : originalWindowName;
     final events = (tracking['events'] as List).cast<Json>();
     final (icon, background, foreground) = switch (tracking['stage']) {
       'delivered' => (
@@ -412,7 +417,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   style: theme.textTheme.titleSmall),
               Text(window == null
                   ? context.tr('Интервал не указан')
-                  : '${window['name']} · ${localInterval(window)}'),
+                  : '$windowName · ${localInterval(window)}'),
             ],
           ),
         ),

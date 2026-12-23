@@ -13,7 +13,7 @@
     {% endif %}
     <dt>{% retail 'Интервал доставки' %}</dt>
     <dd>{% if tracking.delivery_window %}
-      {{ tracking.delivery_window.name }} ·
+      {% if language == "ky" and tracking.delivery_window.name_ky %}{{ tracking.delivery_window.name_ky }}{% else %}{{ tracking.delivery_window.name }}{% endif %} ·
       <time datetime="{{ tracking.delivery_window.starts_at|date:'c' }}">{{ tracking.delivery_window.starts_at|date:"d.m.Y H:i" }}</time>
       –
       <time datetime="{{ tracking.delivery_window.ends_at|date:'c' }}">{{ tracking.delivery_window.ends_at|date:"d.m.Y H:i" }}</time>
