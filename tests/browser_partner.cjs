@@ -104,7 +104,8 @@ async function run() {
     await preview.waitFor({ state: 'hidden' });
     assert.equal(cartWrites.length, 0);
     await existingItem.waitFor();
-    assert.equal(await page.locator('#confirm-order-repeat').evaluate((button) => button === document.activeElement), true);
+    await page.waitForFunction(() => document.activeElement === document.getElementById('confirm-order-repeat'),
+      undefined, { timeout: 3000 });
 
     await page.unroute(repeatEndpoint);
     await page.route(repeatEndpoint, async (route) => {
