@@ -501,9 +501,12 @@ if (repeatDraft) {
     history.replaceState(history.state, '', current);
   });
 } else if (storefront?.hasAttribute('data-just-signed-in')) {
-  address.focus();
   act(async () => {
     await refreshShared();
+    const fragmentTarget = document.getElementById(location.hash.slice(1));
+    if (document.activeElement === document.body || document.activeElement === fragmentTarget) {
+      address.focus();
+    }
     status.textContent = t('Телефон подтверждён.');
   });
 } else {
@@ -516,6 +519,7 @@ if (repeatPreview) {
   const noRepeatItems = repeatPreview.querySelector('[data-repeat-empty]');
   const replace = repeatPreview.querySelector('[value="replace"]');
   let draft;
+  let opener;
 
   for (const button of document.querySelectorAll('[data-repeat]')) {
     button.addEventListener('click', () => act(async () => {
@@ -535,6 +539,7 @@ if (repeatPreview) {
       replace.disabled = !draft.items.some(canRepeat);
       noRepeatItems.hidden = !replace.disabled;
       repeatPreview.returnValue = '';
+      opener = button;
       repeatPreview.showModal();
     }));
   }
@@ -543,6 +548,8 @@ if (repeatPreview) {
     const confirmed = repeatPreview.returnValue === 'replace';
     const selection = draft;
     draft = null;
+    opener?.focus();
+    opener = null;
     if (confirmed && selection) act(() => useRepeat(selection));
   });
 }
