@@ -24,6 +24,7 @@ from .registry_web import register_page, status_metrics
 def plans(request):
     rows, selected, employees, candidates, history = [], None, [], [], None
     replacements = []
+    draft = {}
     error, status = "", 200
     read_only = staff_role(request.user) == "director"
     try:
@@ -53,15 +54,33 @@ def plans(request):
             if action == "create":
                 result, _ = dispatch.create(request.user, data)
             elif action in {"reorder", "reassign"}:
-                result = dispatch.change(request.user, identity(data.get("plan_id")), data,
-                                         reassign=action == "reassign")
+                target_id = identity(data.get("plan_id"))
+                try:
+                    result = dispatch.change(request.user, target_id, data, reassign=action == "reassign")
+                except Problem as problem:
+                    if problem.status != 400:
+                        raise
+                    plan_id = str(target_id)
+                    status = problem.status
+                    fields = problem.details.get("field_errors", {})
+                    error = str(problem)
+                    if "reason" in fields:
+                        error = "Укажите причину изменения маршрута (до 400 символов)."
+                    elif "order_ids" in fields:
+                        error = "Укажите все остановки маршрута по одному разу."
+                    draft = {"action": action, "reason": data.get("reason", ""),
+                             "sequence": data.get("sequence", ""), "assignee_id": data.get("assignee_id")}
             else:
                 raise bad_input("action")
-            return redirect(reverse("delivery_plan_office") + "?plan=" + result["id"])
+            if not draft:
+                return redirect(reverse("delivery_plan_office") + "?plan=" + result["id"])
         rows = dispatch.visible_plans(request.user).select_related("assignee")[:60]
         if plan_id:
             plan_id = identity(plan_id)
             selected = dispatch.plan_detail(request.user, plan_id)
+            if draft and selected["version"] != data.get("version"):
+                draft = {}
+                error, status = "Маршрут изменился. Проверьте актуальные остановки и повторите действие.", 409
             replacements = (fulfillment.delivery_assignees(wholesale=selected["channel"] == "b2b")
                             .exclude(pk=selected["assignee_id"]).select_related("staff_profile").order_by("username"))
             if selected["channel"] == "b2b":
@@ -77,7 +96,7 @@ def plans(request):
     return render(request, "commerce/dispatch_plans.html", {
         "rows": rows, "selected": selected, "employees": employees, "candidates": candidates, "error": error,
         "can_view": status != 403, "today": timezone.localdate().isoformat(), "history": history,
-        "replacements": replacements, "read_only": read_only,
+        "replacements": replacements, "read_only": read_only, "draft": draft,
     }, status=status)
 
 

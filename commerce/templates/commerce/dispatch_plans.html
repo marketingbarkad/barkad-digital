@@ -44,17 +44,17 @@
     {% if not read_only and not selected.closed_at %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
-      <label>Номера заказов в нужной последовательности <textarea name="sequence" rows="4" required>{{ selected.sequence }}</textarea></label>
-      <label>Причина <input name="reason" maxlength="400" required></label>
+      <label>Номера заказов в нужной последовательности <textarea name="sequence" rows="4" required>{% if draft.action == 'reorder' %}{{ draft.sequence }}{% else %}{{ selected.sequence }}{% endif %}</textarea></label>
+      <label>Причина <input name="reason" maxlength="400" required{% if draft.action == 'reorder' %} value="{{ draft.reason }}"{% endif %}></label>
       <button name="action" value="reorder">Изменить порядок</button>
     </form>
     {% if replacements %}
     <form method="post">
       {% csrf_token %}<input type="hidden" name="plan_id" value="{{ selected.id }}"><input type="hidden" name="version" value="{{ selected.version }}">
       <label>Новый исполнитель <select name="assignee_id" required>
-        {% for employee in replacements %}<option value="{{ employee.pk }}">{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
+        {% for employee in replacements %}<option value="{{ employee.pk }}"{% if draft.action == 'reassign' and draft.assignee_id == employee.pk %} selected{% endif %}>{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
       </select></label>
-      <label>Причина <input name="reason" maxlength="400" required></label>
+      <label>Причина <input name="reason" maxlength="400" required{% if draft.action == 'reassign' %} value="{{ draft.reason }}"{% endif %}></label>
       <button name="action" value="reassign">Переназначить маршрут</button>
     </form>
     {% else %}
