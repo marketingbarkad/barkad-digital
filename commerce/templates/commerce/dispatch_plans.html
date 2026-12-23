@@ -69,16 +69,16 @@
     <form method="post" class="work-item operations-panel">
       {% csrf_token %}
       <h2>Новый маршрут</h2>
-      <label>Название <input name="name" maxlength="160" required></label>
-      <label>Дата <input type="date" name="day" min="{{ today }}" value="{{ today }}" required></label>
-      <label>Смена <input name="shift" maxlength="80" required></label>
-      <label>Транспорт <input name="vehicle" maxlength="80" required></label>
-      <label>Направление <select name="channel"><option value="b2c">Розница</option><option value="b2b">Опт</option></select></label>
-      <label>Допустимое число остановок <input type="number" name="capacity" min="1" max="100" required></label>
+      <label>Название <input name="name" maxlength="160" required value="{{ create_draft.name }}"></label>
+      <label>Дата <input type="date" name="day" min="{{ today }}" value="{% if create_draft %}{{ create_draft.day }}{% else %}{{ today }}{% endif %}" required></label>
+      <label>Смена <input name="shift" maxlength="80" required value="{{ create_draft.shift }}"></label>
+      <label>Транспорт <input name="vehicle" maxlength="80" required value="{{ create_draft.vehicle }}"></label>
+      <label>Направление <select name="channel"><option value="b2c"{% if create_draft.channel == 'b2c' %} selected{% endif %}>Розница</option><option value="b2b"{% if create_draft.channel == 'b2b' %} selected{% endif %}>Опт</option></select></label>
+      <label>Допустимое число остановок <input type="number" name="capacity" min="1" max="100" value="{{ create_draft.capacity }}" required></label>
       <label>Исполнитель <select name="assignee_id" required>
-        {% for employee in employees %}<option value="{{ employee.pk }}">{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
+        {% for employee in employees %}<option value="{{ employee.pk }}"{% if create_draft.assignee_id == employee.pk|stringformat:"s" %} selected{% endif %}>{{ employee.username }} · {{ employee.staff_profile.get_role_display }}</option>{% endfor %}
       </select></label>
-      <label>Номера подтверждённых заказов, по одному на строку <textarea name="sequence" rows="5" required></textarea></label>
+      <label>Номера подтверждённых заказов, по одному на строку <textarea name="sequence" rows="5" required>{{ create_draft.sequence }}</textarea></label>
       <button name="action" value="create">Назначить маршрут</button>
     </form>
     <aside class="work-item operations-panel">

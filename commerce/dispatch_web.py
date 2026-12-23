@@ -24,7 +24,7 @@ from .registry_web import register_page, status_metrics
 def plans(request):
     rows, selected, employees, candidates, history = [], None, [], [], None
     replacements = []
-    draft = {}
+    draft, create_draft = {}, {}
     error, status = "", 200
     read_only = staff_role(request.user) == "director"
     try:
@@ -45,34 +45,39 @@ def plans(request):
             data = request.POST.dict()
             action = data.get("action")
             data["order_ids"] = [value for value in re.split(r"[,\s]+", data.get("sequence", "").strip()) if value]
+            target_id = None
             try:
-                for field in ("version", "assignee_id", "capacity"):
-                    if data.get(field):
-                        data[field] = int(data[field])
-            except ValueError:
-                raise bad_input(field) from None
-            if action == "create":
-                result, _ = dispatch.create(request.user, data)
-            elif action in {"reorder", "reassign"}:
-                target_id = identity(data.get("plan_id"))
                 try:
+                    for field in ("version", "assignee_id", "capacity"):
+                        if data.get(field):
+                            data[field] = int(data[field])
+                except ValueError:
+                    raise bad_input(field) from None
+                if action == "create":
+                    result, _ = dispatch.create(request.user, data)
+                elif action in {"reorder", "reassign"}:
+                    target_id = identity(data.get("plan_id"))
                     result = dispatch.change(request.user, target_id, data, reassign=action == "reassign")
-                except Problem as problem:
-                    if problem.status != 400:
-                        raise
+                else:
+                    raise bad_input("action")
+            except Problem as problem:
+                error, status = str(problem), problem.status
+                fields = problem.details.get("field_errors", {})
+                if action == "create" and status in (400, 409):
+                    create_draft = request.POST.dict()
+                    if "capacity" in fields:
+                        error = "Укажите допустимое число остановок от 1 до 100."
+                elif target_id is not None and status == 400:
                     plan_id = str(target_id)
-                    status = problem.status
-                    fields = problem.details.get("field_errors", {})
-                    error = str(problem)
                     if "reason" in fields:
                         error = "Укажите причину изменения маршрута (до 400 символов)."
                     elif "order_ids" in fields:
                         error = "Укажите все остановки маршрута по одному разу."
                     draft = {"action": action, "reason": data.get("reason", ""),
                              "sequence": data.get("sequence", ""), "assignee_id": data.get("assignee_id")}
-            else:
-                raise bad_input("action")
-            if not draft:
+                else:
+                    raise
+            if not draft and not create_draft:
                 return redirect(reverse("delivery_plan_office") + "?plan=" + result["id"])
         rows = dispatch.visible_plans(request.user).select_related("assignee")[:60]
         if plan_id:
@@ -96,7 +101,7 @@ def plans(request):
     return render(request, "commerce/dispatch_plans.html", {
         "rows": rows, "selected": selected, "employees": employees, "candidates": candidates, "error": error,
         "can_view": status != 403, "today": timezone.localdate().isoformat(), "history": history,
-        "replacements": replacements, "read_only": read_only, "draft": draft,
+        "replacements": replacements, "read_only": read_only, "draft": draft, "create_draft": create_draft,
     }, status=status)
 
 
