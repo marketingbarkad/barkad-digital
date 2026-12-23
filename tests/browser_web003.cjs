@@ -42,7 +42,9 @@ async function storefront(page, options) {
   assert.equal(await page.locator(':focus').getAttribute('id'), 'storefront');
 
   const menu = page.getByRole('button', { name: 'Меню', exact: true });
-  const business = page.getByRole('link', { name: 'Для бизнеса', exact: true });
+  const business = page.locator('#site-menu').getByRole('link', {
+    name: 'Для бизнеса', exact: true, includeHidden: true,
+  });
   if (mobile) {
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     assert.equal(await business.isVisible(), false);
@@ -144,7 +146,7 @@ async function storefront(page, options) {
 async function businessEntry(page, options) {
   await page.goto(base);
   if (options.isMobile) await page.getByRole('button', { name: 'Меню', exact: true }).click();
-  await page.getByRole('link', { name: 'Для бизнеса', exact: true }).click();
+  await page.locator('#site-menu').getByRole('link', { name: 'Для бизнеса', exact: true }).click();
   await page.getByRole('link', { name: 'Войти в кабинет партнёра' }).click();
   await fits(page);
   const username = page.getByLabel('Логин');

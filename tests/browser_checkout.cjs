@@ -8,7 +8,7 @@ async function run() {
     headless: true,
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 384, height: 770 } });
+    const page = await browser.newPage({ viewport: { width: 320, height: 770 }, isMobile: true, hasTouch: true });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';

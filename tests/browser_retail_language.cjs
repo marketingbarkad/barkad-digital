@@ -17,7 +17,7 @@ async function run() {
   try {
     const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
     const phone = '+996555' + String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    const page = await browser.newPage({ viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true });
     page.setDefaultTimeout(4000);
     await page.goto(base);
     await page.getByRole('link', { name: 'Кыргызча' }).click();
@@ -56,6 +56,7 @@ async function run() {
 
     await page.goto(base);
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
+    await page.locator('#basket').getByText('Себет бош.').waitFor();
     await page.getByRole('button', { name: 'Русский' }).click();
     await page.getByRole('button', { name: 'Кыргызча' }).click();
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
