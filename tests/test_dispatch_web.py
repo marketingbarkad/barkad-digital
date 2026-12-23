@@ -129,6 +129,45 @@ class PlanHistoryTests(TestCase):
         self.client.force_login(self.replacement)
         self.assertNotContains(self.client.get(url), "История изменений маршрута", status_code=403)
 
+    def test_invalid_route_sequence_preserves_selection_and_draft(self):
+        self.client.force_login(self.logist)
+        url, plan = self.create_plan("Учебный маршрут", self.first, self.second)
+        reason = "Вторая точка открывается раньше"
+        data = {"action": "reorder", "plan_id": plan.pk, "version": plan.version,
+                "sequence": str(self.second.pk), "reason": reason}
+
+        invalid = self.client.post(url, data)
+        self.assertContains(invalid, "Укажите все остановки маршрута по одному разу.", status_code=400)
+        self.assertContains(invalid, 'id="route-history"', status_code=400)
+        self.assertContains(invalid, f'>{self.second.pk}</textarea>', status_code=400)
+        self.assertContains(invalid, f'value="{reason}"', status_code=400)
+        plan.refresh_from_db()
+        self.assertEqual(plan.version, data["version"])
+        self.assertEqual(list(plan.stops.order_by("position").values_list("order_id", flat=True)),
+                         [self.first.pk, self.second.pk])
+
+        corrected = self.client.post(url, data | {"sequence": f"{self.second.pk}\n{self.first.pk}"})
+        self.assertRedirects(corrected, url)
+        self.assertContains(self.client.get(url), reason, count=2)
+        self.assertEqual(list(plan.stops.order_by("position").values_list("order_id", flat=True)),
+                         [self.second.pk, self.first.pk])
+
+    def test_invalid_route_reassignment_keeps_replacement_and_reason(self):
+        self.client.force_login(self.logist)
+        url, plan = self.create_plan("Учебный маршрут", self.first)
+        reason = "Замена курьера на смене. " * 20
+        data = {"action": "reassign", "plan_id": plan.pk, "version": plan.version,
+                "assignee_id": self.replacement.pk, "reason": reason}
+        invalid = self.client.post(url, data)
+        self.assertContains(invalid, "Укажите причину изменения маршрута (до 400 символов).", status_code=400)
+        self.assertContains(invalid, f'<option value="{self.replacement.pk}" selected>', status_code=400)
+        self.assertContains(invalid, f'value="{reason}"', status_code=400)
+        plan.refresh_from_db()
+        self.assertEqual(plan.assignee_id, self.courier.pk)
+        self.assertEqual(plan.version, data["version"])
+        self.assertRedirects(self.client.post(url, data | {"reason": "Замена курьера на смене"}), url)
+        self.assertEqual(plan.stops.get().assignee_id, self.replacement.pk)
+
     def test_timeline_paginates_without_leaving_selected_route(self):
         self.client.force_login(self.logist)
         url, plan = self.create_plan("Длинная история", self.first)
