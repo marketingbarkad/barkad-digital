@@ -419,6 +419,7 @@ def confirm_handoff(actor, delivery_id, data):
     audit(order, actor, "picking_handoff", "ready", task.status, delivery=delivery)
     audit(order, receipt.collector, "delivery_collect", "assigned", delivery.status, delivery=delivery)
     audit(order, actor, "order_collect", "confirmed", order.status)
+    return order.pk
 
 
 @transaction.atomic

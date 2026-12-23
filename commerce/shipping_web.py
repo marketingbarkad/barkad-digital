@@ -4,6 +4,7 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -24,6 +25,7 @@ def shipping(request):
     role = staff_role(actor)
     template = "commerce/shipping.html"
     if request.method == "POST":
+        transferred_order = None
         try:
             decision = request.POST.get("decision")
             if decision == "read_notice":
@@ -47,10 +49,16 @@ def shipping(request):
             else:
                 fulfillment.require_role(actor, "warehouse")
                 delivery_id, data = submission(request)
-                fulfillment.confirm_handoff(actor, delivery_id, data)
+                transferred_order = fulfillment.confirm_handoff(actor, delivery_id, data)
         except Problem as problem:
             return render(request, template, {"error": str(problem)}, status=problem.status)
-        return redirect("shipping_office")
+        filters = request.GET.copy()
+        filters.pop("offset", None)
+        if transferred_order and filters.get("order"):
+            filters["state"] = "handed_off"
+            filters["order"] = str(transferred_order)
+        query = filters.urlencode()
+        return redirect(reverse("shipping_office") + ("?" + query if query else ""))
 
     def load_rows():
         fulfillment.require_role(actor, "warehouse", "logist", "director")

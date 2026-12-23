@@ -96,7 +96,7 @@ class ShippingTests(TestCase):
         self.assertRedirects(confirmed, history, fetch_redirect_response=False)
         page = warehouse.get(confirmed.url)
         self.assertContains(page, delivery.order_id)
-        self.assertContains(page, "Температура склада -18,75 °C")
+        self.assertContains(page, "Температура на складе -18,75 °C")
         self.assertNotContains(page, unrelated.order_id)
         self.assertNotContains(page, 'value="confirm"')
         delivery.refresh_from_db()
