@@ -133,7 +133,7 @@ class RetailHeaderTests(TestCase):
                 self.assertIn('action="/#catalog"', header)
                 self.assertIn(f'name="language" value="{code}"', header)
                 self.assertIn('class="store-languages"', header)
-                self.assertIn(f'href="/#buyer-sign-in">{account}</a>', header)
+                self.assertIn(f'aria-label="{account}" href="/#buyer-sign-in"', header)
                 self.assertIn('href="/#basket-title"', header)
                 self.assertIn('id="header-cart-count"', header)
                 self.assertNotIn('href="/office/"', response.content.decode())
@@ -142,7 +142,7 @@ class RetailHeaderTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user("customer:+996700000014"))
         response = self.client.get("/")
         header = response.content.decode().split("</header>", 1)[0]
-        self.assertIn('href="/account/">Кабинет покупателя</a>', header)
+        self.assertIn('aria-label="Кабинет покупателя" href="/account/"', header)
         self.assertIn('name="flow" value="language"', header)
 
     def test_back_office_does_not_render_the_retail_header(self):

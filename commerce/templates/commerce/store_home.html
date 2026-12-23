@@ -1,21 +1,30 @@
 {% load retail_text static %}
 {% if not browse %}
 <section class="store-hero">
+  {% url 'partner_apply' as business_url %}
   <div class="store-hero-copy">
     <p class="store-eyebrow">{% if language == 'ky' %}Бишкек боюнча жеткирүү{% else %}Продукты BARKAD с доставкой по Бишкеку{% endif %}</p>
     {% if featured_banner %}
       <h1>{{ featured_banner.title }}</h1>
       <p>{{ featured_banner.body }}</p>
-      <a class="button store-hero-button" href="{{ featured_banner.href }}">{{ featured_banner.button_label }}</a>
     {% elif language == 'ky' %}
       <h1>Үйдөгү даам</h1>
       <p>Үй-бүлөлүк дасторконго манты, пельмень, вареник жана камыр.</p>
-      <a class="button store-hero-button" href="#catalog">Каталогду көрүү</a>
     {% else %}
       <h1>Домашний вкус с доставкой</h1>
       <p>Манты, пельмени, вареники и тесто для тех дней, когда хочется домашнего и сытного.</p>
-      <a class="button store-hero-button" href="#catalog">Смотреть каталог</a>
     {% endif %}
+    <div class="store-hero-actions">
+      {% if featured_banner %}
+        <a class="button store-hero-button" href="{{ featured_banner.href }}">{{ featured_banner.button_label }}</a>
+      {% endif %}
+      {% if not featured_banner or featured_banner.href != '#catalog' %}
+        <a class="button {% if featured_banner %}store-hero-secondary{% else %}store-hero-button{% endif %}" href="#catalog">{% if language == 'ky' %}Каталогду көрүү{% else %}Смотреть каталог{% endif %}</a>
+      {% endif %}
+      {% if featured_banner.href != business_url %}
+        <a class="button store-hero-secondary" href="{{ business_url }}">{% retail 'Для бизнеса' %}</a>
+      {% endif %}
+    </div>
   </div>
   <div class="store-hero-photo">
     {% if featured_banner.image %}

@@ -2,6 +2,13 @@
 {% url 'storefront' as home_url %}
 {% retail_buyer as signed_in %}
 <header class="masthead retail-header">
+  <div class="retail-utility">
+    <div class="bound retail-utility-inner">
+      <span>Бишкек</span>
+      {% if site_options.support_phone %}<a href="tel:{{ site_options.support_phone }}">{{ site_options.support_phone }}</a>{% endif %}
+      {% if store_languages %}{% include "commerce/store_languages.html" %}{% endif %}
+    </div>
+  </div>
   <div class="bound retail-header-inner">
     <a class="wordmark" href="{{ home_url }}"><img src="{% static 'commerce/brand-logo.webp' %}" alt="BARKAD" width="500" height="375"></a>
     <form class="retail-header-search" role="search" method="get" action="{{ home_url }}#catalog" aria-label="{% retail 'Поиск товаров' %}">
@@ -11,8 +18,7 @@
       <button>{% retail 'Найти' %}</button>
     </form>
     <div class="retail-header-actions">
-      {% if store_languages %}{% include "commerce/store_languages.html" %}{% endif %}
-      <a class="retail-account-link" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#buyer-sign-in{% endif %}">{% retail 'Кабинет покупателя' %}</a>
+      <a class="retail-account-link" aria-label="{% retail 'Кабинет покупателя' %}" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#buyer-sign-in{% endif %}"><span class="retail-account-label">{% retail 'Кабинет покупателя' %}</span><span class="retail-account-compact" aria-hidden="true">Кабинет</span></a>
       <a class="retail-cart-link" href="{{ home_url }}#basket-title">{% retail 'Корзина' %}<span id="header-cart-count" hidden></span></a>
       <button type="button" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu" hidden>{% retail 'Меню' %}</button>
     </div>

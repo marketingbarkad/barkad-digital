@@ -1,0 +1,21 @@
+{% load retail_text static %}
+<footer class="website-footer">
+  <div class="bound website-footer-inner">
+    <div class="website-footer-brand">
+      <a class="wordmark" href="{% url 'storefront' %}"><img src="{% static 'commerce/brand-logo.webp' %}" alt="BARKAD" width="500" height="375"></a>
+      <span>{{ site_options.display_name|default:"Barkad Digital" }} · Бишкек</span>
+      {% if site_options.support_email %}<a href="mailto:{{ site_options.support_email }}">{{ site_options.support_email }}</a>{% endif %}
+      {% if site_options.support_phone %}<a href="tel:{{ site_options.support_phone }}">{{ site_options.support_phone }}</a>{% endif %}
+    </div>
+    <nav aria-label="{% retail 'Каталог' %}">
+      <a href="{% url 'storefront' %}#catalog">{% retail 'Каталог' %}</a>
+      <a href="{% url 'recipe_index' %}?language={{ language|default:'ru' }}">{% retail 'Рецепты' %}</a>
+    </nav>
+    <nav aria-label="{% retail 'Для бизнеса' %}">
+      <a href="{% url 'partner_apply' %}">{% retail 'Для бизнеса' %}</a>
+      <a href="{% url 'partner_login' %}">{% if language == 'ky' %}Өнөктөш катары кирүү{% else %}Вход для партнёров{% endif %}</a>
+    </nav>
+    {% retail 'Ссылки в подвале' as footer_label %}
+    {% include "commerce/navigation_links.html" with items=website_menu.footer label=footer_label %}
+  </div>
+</footer>
