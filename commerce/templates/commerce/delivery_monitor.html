@@ -11,6 +11,7 @@
   {% include "commerce/operations_metrics.html" %}
   <form method="get" class="filters" aria-label="Фильтры доставок">
     {% if plan_id %}<input type="hidden" name="plan_id" value="{{ plan_id }}">{% endif %}
+    <label>ID заказа <input type="search" name="order_id" maxlength="36" value="{{ request.GET.order_id }}"></label>
     <label>ID попытки доставки <input type="search" name="delivery_id" maxlength="36" value="{{ request.GET.delivery_id }}"></label>
     <label>Дата доставки <input type="date" name="day" value="{{ request.GET.day }}"></label>
     <label><input type="checkbox" name="current" value="1"{% if request.GET.current == '1' %} checked{% endif %}> Только текущие попытки</label>
@@ -39,6 +40,7 @@
     <thead><tr><th scope="col">Заказ</th><th scope="col">Исполнитель</th><th scope="col">Статус</th><th scope="col">Интервал заказа</th><th scope="col">В работе</th><th scope="col">Завершено</th><th scope="col">Срок</th></tr></thead>
     <tbody>{% for row in items %}<tr>
       <th scope="row"><span class="operations-id">{{ row.order_id }}</span><small>{{ row.channel|upper }} · Попытка {{ row.attempt }}</small>
+        {% if request.GET.order_id != row.order_id %}<a href="{% url 'delivery_control' %}?order_id={{ row.order_id }}">Все попытки заказа</a>{% endif %}
         <a href="{% url 'order_cold_chain' row.order_id %}?delivery_id={{ row.id }}" aria-label="Холодовая цепь заказа {{ row.order_id }}, попытка {{ row.attempt }}">Холодовая цепь</a>
       </th>
       <td>{{ row.assignee }}{% if row.plan %}<small>{{ row.plan }}</small>{% endif %}</td>

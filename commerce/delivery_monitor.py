@@ -40,12 +40,13 @@ def delivery_rows(user, params):
         if channel not in ("b2c", "b2b"):
             raise bad_input("channel")
         rows = rows.filter(order__site_id__isnull=channel == "b2c")
-    if delivery_id := params.get("delivery_id", "").strip():
-        try:
-            delivery_id = UUID(delivery_id)
-        except ValueError:
-            raise bad_input("delivery_id") from None
-        rows = rows.filter(pk=delivery_id)
+    for field, lookup in (("delivery_id", "pk"), ("order_id", "order_id")):
+        if value := params.get(field, "").strip():
+            try:
+                identifier = UUID(value)
+            except ValueError:
+                raise bad_input(field) from None
+            rows = rows.filter(**{lookup: identifier})
     if plan_id := params.get("plan_id"):
         rows = rows.filter(plan_id=identity(plan_id))
     if assignee:

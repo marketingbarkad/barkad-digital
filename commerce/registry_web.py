@@ -279,11 +279,10 @@ def delivery_control(request):
                     data[field] = int(data.get(field, ""))
                 except ValueError:
                     raise bad_input(field) from None
-            redelivery.retry(request.user, identity(data.get("delivery_id")), data, local=True)
+            delivery, _ = redelivery.retry(request.user, identity(data.get("delivery_id")), data, local=True)
         except Problem as problem:
             return render(request, "commerce/delivery_monitor.html", {"error": str(problem)}, status=problem.status)
-        query = request.GET.urlencode()
-        return redirect(reverse("delivery_control") + ("?" + query if query else ""))
+        return redirect(reverse("delivery_control", query={"delivery_id": delivery["id"]}))
 
     def load_rows():
         now = timezone.now()
