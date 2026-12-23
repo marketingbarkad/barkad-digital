@@ -102,6 +102,39 @@ class RedeliveryTests(TestCase):
                          ["confirmed", "unpaid", 600])
 
     @override_settings(BARKAD_DEMO=True)
+    def test_office_retry_preserves_selected_attempt_and_form_after_invalid_interval(self):
+        self.assertEqual(self.receive(2).status_code, 200)
+        self.client.force_login(self.users["logist"])
+        url = f"{reverse('delivery_control')}?delivery_id={self.first.pk}&status=failed&current=1"
+        now = timezone.localtime()
+        start, end = ((now + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M") for hours in (2, 3))
+        reason = "Новое время согласовано с покупателем"
+        fields = self.retry | {"delivery_id": self.first.pk, "starts_at": start, "ends_at": start, "reason": reason}
+
+        invalid = self.client.post(url, fields)
+        self.assertContains(invalid, "Начало интервала должно быть в будущем, окончание — позже начала.", status_code=400)
+        self.assertContains(invalid, "Интервал по Бишкеку", status_code=400)
+        self.assertContains(invalid, f'type="search" name="delivery_id" maxlength="36" value="{self.first.pk}"',
+                            status_code=400)
+        self.assertContains(invalid, '<details open>', status_code=400)
+        self.assertContains(invalid, f'<option value="{self.users["next"].pk}" selected>next</option>',
+                            status_code=400, html=True)
+        for field in ("starts_at", "ends_at"):
+            self.assertContains(invalid, f'name="{field}" type="datetime-local" value="{start}"', status_code=400)
+        self.assertContains(invalid, f'value="{reason}"', status_code=400)
+        self.first.refresh_from_db()
+        self.assertTrue(self.first.is_current)
+        self.assertFalse(self.order.delivery_attempts.filter(attempt=2).exists())
+        self.assertFalse(Audit.objects.filter(order=self.order, action="delivery_retry").exists())
+
+        corrected = self.client.post(url, fields | {"ends_at": end})
+        second = self.order.delivery_attempts.get(attempt=2)
+        self.assertRedirects(corrected, reverse("delivery_control", query={"delivery_id": second.pk}))
+        self.assertEqual(second.assignee_id, self.users["next"].pk)
+        self.assertEqual(timezone.localtime(second.retry_starts_at).strftime("%Y-%m-%dT%H:%M"), start)
+        self.assertEqual(timezone.localtime(second.retry_ends_at).strftime("%Y-%m-%dT%H:%M"), end)
+
+    @override_settings(BARKAD_DEMO=True)
     def test_office_retry_opens_new_attempt_with_link_to_its_order_history(self):
         self.assertEqual(self.receive(2).status_code, 200)
         other_order = Order.objects.create(user=self.buyer, idempotency_key="unrelated", request_hash="hash",
