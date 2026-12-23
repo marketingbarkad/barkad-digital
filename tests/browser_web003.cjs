@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomInt } = require('node:crypto');
-const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
+const { launchBrowser, newPage } = require('./browser_options.cjs');
 
 const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
 const password = process.env.BARKAD_DEMO_PASSWORD;
@@ -37,7 +37,13 @@ async function storefront(page, options) {
   await page.goto(base);
   await fits(page);
   await page.keyboard.press('Tab');
-  assert.equal(await page.locator(':focus').innerText(), 'Перейти к содержанию');
+  const skipLink = page.getByRole('link', { name: 'Перейти к содержанию' });
+  assert.equal(await skipLink.evaluate((link) => link === document.activeElement), true,
+    'The first Tab must focus the skip link');
+  assert.equal(await skipLink.evaluate((link) => {
+    const bounds = link.getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= innerHeight;
+  }), true, 'The focused skip link must be visible in the viewport');
   await page.keyboard.press('Enter');
   assert.equal(await page.locator(':focus').getAttribute('id'), 'storefront');
 
@@ -178,12 +184,12 @@ async function businessEntry(page, options) {
 
 async function run() {
   if (!password) throw new Error('Set BARKAD_DEMO_PASSWORD to the seeded local demo password.');
-  const browser = await chromium.launch({ executablePath: process.env.BARKAD_BROWSER_PATH });
+  const browser = await launchBrowser();
   const failures = [];
   try {
     for (const [name, options] of profiles) {
       for (const [journey, test] of [['checkout', storefront], ['B2B sign-in', businessEntry]]) {
-        const page = await browser.newPage(options);
+        const page = await newPage(browser, options);
         page.setDefaultTimeout(5000);
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));

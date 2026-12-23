@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
-const { chromium } = require(process.env.BARKAD_PLAYWRIGHT);
+const { launchBrowser, newPage } = require('./browser_options.cjs');
 
 const base = process.argv[2];
 const { password, sites } = JSON.parse(readFileSync(0, 'utf8'));
@@ -81,11 +81,11 @@ async function archiveFinance(page) {
 }
 
 async function run() {
-  const browser = await chromium.launch({ executablePath: process.env.BARKAD_BROWSER_PATH });
+  const browser = await launchBrowser();
   try {
     for (const width of [320, 1440]) {
       for (const check of [purchaser, financialEmployee, archiveFinance]) {
-        const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width === 320 });
+        const page = await newPage(browser, { viewport: { width, height: 900 }, isMobile: width === 320 });
         page.setDefaultTimeout(5000);
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));

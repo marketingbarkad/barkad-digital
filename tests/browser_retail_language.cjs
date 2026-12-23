@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomInt } = require('node:crypto');
-const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
+const { launchBrowser, newPage } = require('./browser_options.cjs');
 
 async function signIn(page, phone, labels) {
   await page.getByLabel(labels.phone, { exact: true }).fill(phone);
@@ -13,11 +13,11 @@ async function signIn(page, phone, labels) {
 }
 
 async function run() {
-  const browser = await chromium.launch({ executablePath: process.env.BARKAD_BROWSER_PATH });
+  const browser = await launchBrowser();
   try {
     const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
     const phone = '+996555' + String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const page = await browser.newPage({ viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true });
+    const page = await newPage(browser, { viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true });
     page.setDefaultTimeout(4000);
     await page.goto(base);
     await page.getByRole('link', { name: 'Кыргызча' }).click();
@@ -58,8 +58,9 @@ async function run() {
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
     await page.locator('#basket').getByText('Себет бош.').waitFor();
     await page.getByRole('button', { name: 'Русский' }).click();
+    await page.locator('html[lang=ru]').waitFor({ state: 'attached' });
     await page.getByRole('button', { name: 'Кыргызча' }).click();
-    assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
+    await page.locator('html[lang=ky]').waitFor({ state: 'attached' });
     await page.getByRole('link', { name: 'Сатып алуучунун кабинети' }).click();
     await page.getByRole('heading', { name: 'Буйрутмаларым' }).waitFor();
     const accountNav = page.getByRole('navigation', { name: 'Кабинеттин бөлүмдөрү' });

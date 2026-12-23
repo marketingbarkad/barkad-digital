@@ -1,14 +1,11 @@
 const assert = require('node:assert/strict');
 const { randomInt } = require('node:crypto');
-const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
+const { launchBrowser, newPage } = require('./browser_options.cjs');
 
 async function run() {
-  const browser = await chromium.launch({
-    executablePath: process.env.BARKAD_BROWSER_PATH,
-    headless: true,
-  });
+  const browser = await launchBrowser();
   try {
-    const page = await browser.newPage({ viewport: { width: 320, height: 770 }, isMobile: true, hasTouch: true });
+    const page = await newPage(browser, { viewport: { width: 320, height: 770 }, isMobile: true, hasTouch: true });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';

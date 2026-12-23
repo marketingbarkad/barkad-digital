@@ -1,13 +1,13 @@
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.BARKAD_PLAYWRIGHT || 'playwright');
+const { launchBrowser, newPage } = require('./browser_options.cjs');
 
 async function run() {
   const password = process.env.BARKAD_DEMO_PASSWORD;
   if (!password) throw new Error('Set BARKAD_DEMO_PASSWORD to the seeded local demo password.');
-  const browser = await chromium.launch({ executablePath: process.env.BARKAD_BROWSER_PATH, headless: true });
+  const browser = await launchBrowser();
   try {
     const base = process.env.BARKAD_TEST_URL || 'http://127.0.0.1:8000';
-    const page = await browser.newPage({ viewport: { width: 412, height: 820 } });
+    const page = await newPage(browser, { viewport: { width: 412, height: 820 } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(base + '/business/sign-in/');
