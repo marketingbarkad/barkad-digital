@@ -66,6 +66,18 @@ def delivery_window(pricing):
     return {"name": name, "starts_at": start, "ends_at": end}
 
 
+def attempt_window(pricing, delivery):
+    if delivery is None or delivery.attempt == 1:
+        return delivery_window(pricing)
+    if not delivery.retry_starts_at or not delivery.retry_ends_at:
+        return None
+    return {
+        "name": "Повторная доставка",
+        "starts_at": delivery.retry_starts_at,
+        "ends_at": delivery.retry_ends_at,
+    }
+
+
 def current_stage(status, delivery_status, last_event_stage):
     if status == "cancelled":
         return "cancelled"
@@ -78,7 +90,7 @@ def current_stage(status, delivery_status, last_event_stage):
     return status if status in STAGE_LABELS else "accepted"
 
 
-def view(order, delivery_status, history):
+def view(order, delivery, history):
     labels = STAGE_LABELS if order.site_id is None else STAGE_LABELS | {"collected": "Заказ передан экспедитору"}
     events = []
     last_stage = None
@@ -90,12 +102,12 @@ def view(order, delivery_status, history):
             continue
         events.append({"event": row["action"], "label": labels[stage], "created_at": row["happened_at"]})
         last_stage = stage
-    stage = current_stage(order.status, delivery_status, last_stage)
+    stage = current_stage(order.status, delivery.status if delivery else None, last_stage)
     return {
         "stage": stage,
         "label": labels[stage],
         "payment_label": PAYMENT_LABELS.get(order.payment_method),
         "payment_status_label": PAYMENT_STATUS_LABELS.get(order.payment_status) if order.site_id else None,
-        "delivery_window": delivery_window(order.pricing),
+        "delivery_window": attempt_window(order.pricing, delivery),
         "events": events,
     }

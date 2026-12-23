@@ -145,7 +145,11 @@ class RedeliveryTests(TestCase):
         self.client.force_login(self.buyer)
         self.assertContains(self.client.get(page_url), original["name"])
         self.assertEqual(self.receive(2).status_code, 200)
-        created = self.post("logist", self.path, self.retry)
+        schedule = self.retry | {
+            "starts_at": (now + timedelta(hours=2)).replace(second=0, microsecond=0).isoformat(),
+            "ends_at": (now + timedelta(hours=3)).replace(second=0, microsecond=0).isoformat(),
+        }
+        created = self.post("logist", self.path, schedule)
         self.assertEqual(created.status_code, 201, created.content)
 
         self.client.force_login(self.buyer)
@@ -161,7 +165,7 @@ class RedeliveryTests(TestCase):
         self.assertContains(page, "Повторная доставка ·")
         self.assertNotContains(page, original["name"])
         for field in ("starts_at", "ends_at"):
-            expected = datetime.fromisoformat(self.retry[field])
+            expected = datetime.fromisoformat(schedule[field])
             self.assertEqual(datetime.fromisoformat(window[field]), expected)
             self.assertContains(page, timezone.localtime(expected).strftime("%d.%m.%Y %H:%M"))
 
