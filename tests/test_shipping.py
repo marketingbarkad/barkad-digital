@@ -351,6 +351,35 @@ class ShippingTests(TestCase):
         }), url)
         return self.login("other")
 
+    def test_logist_and_director_can_open_route_retry_queue_and_return_to_route(self):
+        delivery = self.order("b2c")
+        plan = DeliveryPlan.objects.create(name="Утренний маршрут", day=timezone.localdate(), shift="Утро",
+                                           vehicle="Фургон", channel="b2c", capacity=1, assignee=delivery.assignee)
+        delivery.plan = plan
+        delivery.position = 1
+        delivery.save(update_fields=["plan", "position"])
+        route = f"{reverse('delivery_plan_office')}?plan={plan.pk}"
+        queue = f"{self.office}?plan={plan.pk}&state=retry_pending"
+        warehouse = self.login("warehouse")
+        self.assertEqual(self.post(self.login("courier"), delivery, places=1,
+                                   actual_lines=[{"sku": "BOX", "quantity": 2}]).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertEqual(confirm_handoff(warehouse, delivery, decision="reject", reason="Повреждена коробка").status_code,
+                         302)
+
+        for role in ("logist", "director"):
+            with self.subTest(role=role):
+                client = self.login(role)
+                self.assertContains(client.get(route), f'<a href="{self.office}?plan={plan.pk}&amp;state=retry_pending">'
+                                     'Ожидают согласования</a>', html=True)
+                result = client.get(queue)
+                self.assertContains(result, "Повреждена коробка")
+                self.assertContains(result, f'<a href="{route}">К маршруту «Утренний маршрут»</a>', html=True)
+                empty = client.get(f"{queue}&channel=b2b")
+                self.assertContains(empty, "Заказов по этому фильтру нет.")
+                self.assertContains(empty, f'<a href="{route}">К маршруту «Утренний маршрут»</a>', html=True)
+        self.assertNotContains(warehouse.get(queue), f'href="{route}"')
+
     def test_retry_queue_lists_only_shipments_currently_waiting_for_approval(self):
         delivery = self.order("b2b")
         unrelated = self.order("b2c")
