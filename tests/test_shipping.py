@@ -351,6 +351,40 @@ class ShippingTests(TestCase):
         }), url)
         return self.login("other")
 
+    def test_retry_queue_lists_only_shipments_currently_waiting_for_approval(self):
+        delivery = self.order("b2b")
+        unrelated = self.order("b2c")
+        warehouse = self.login("warehouse")
+        expediter = self.login("expediter")
+        counts = {"places": 1, "actual_lines": [{"sku": "BOX", "quantity": 2}]}
+        self.assertEqual(self.post(expediter, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertEqual(confirm_handoff(warehouse, delivery, decision="reject", reason="Повреждена коробка").status_code,
+                         302)
+        supervisor = self.grant_exception_approval()
+        supervisor_queue = f"{self.office}?state=retry_pending"
+        queue = supervisor.get(supervisor_queue)
+        self.assertContains(queue, '<option value="retry_pending" selected>Ожидают согласования</option>', html=True)
+        self.assertContains(queue, delivery.order_id)
+        self.assertNotContains(queue, unrelated.order_id)
+        self.assertContains(queue, "Разрешить повторную передачу")
+        director_queue = self.login("director").get(supervisor_queue)
+        self.assertContains(director_queue, "Повреждена коробка")
+        self.assertNotContains(director_queue, "Разрешить повторную передачу")
+        self.assertNotContains(self.login("logist").get(supervisor_queue + "&channel=b2c"), delivery.order_id)
+
+        approval = supervisor.post(supervisor_queue, {"id": delivery.pk, "version": delivery.version,
+                                   "decision": "approve_retry", "reason": "Коробку заменили"})
+        self.assertRedirects(approval, supervisor_queue, fetch_redirect_response=False)
+        self.assertNotContains(supervisor.get(supervisor_queue), delivery.order_id)
+        self.assertContains(supervisor.get(self.office), "Коробку заменили")
+        self.assertEqual(self.post(expediter, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertNotContains(self.login("logist").get(supervisor_queue), delivery.order_id)
+        self.assertEqual(confirm_handoff(warehouse, delivery, decision="reject", reason="Нужна пересверка").status_code,
+                         302)
+        self.assertContains(supervisor.get(supervisor_queue), "Нужна пересверка")
+
     def test_supervisor_releases_warehouse_rejection_for_fresh_confirmation(self):
         delivery = self.order("b2b")
         recipient = self.login("expediter")
