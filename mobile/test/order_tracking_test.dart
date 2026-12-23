@@ -1,9 +1,51 @@
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:barkad_digital/order_details.dart';
 import 'package:barkad_digital/main.dart';
 
 import 'journeys_test.dart' show MemorySession, fakeApi, respond, retail;
 
 void main() {
+  for (final (nameKy, expected) in const [
+    ('Кайра жеткирүү', 'Кайра жеткирүү'),
+    (null, 'Повторная доставка'),
+  ]) {
+    testWidgets('Kyrgyz tracking displays the delivery window as $expected',
+        (tester) async {
+      final api = fakeApi((request) async {
+        expect(request.url.path, '/api/v1/orders/tracked-order');
+        return respond({
+          'address': 'Бишкек, Чүй 10',
+          'total_minor': 58400,
+          'lines': [],
+          'tracking': {
+            'stage': 'retry',
+            'label': 'Назначена повторная доставка',
+            'delivery_window': {
+              'name': 'Повторная доставка',
+              if (nameKy != null) 'name_ky': nameKy,
+              'starts_at': '2026-11-21T08:00:00Z',
+              'ends_at': '2026-11-21T10:00:00Z',
+            },
+            'events': [],
+          },
+        });
+      });
+      addTearDown(api.close);
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('ky'),
+        supportedLocales: const [Locale('ky')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: OrderDetailsScreen(id: 'tracked-order', api: api),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Кайра жеткирүү дайындалды'), findsOneWidget);
+      expect(find.textContaining('$expected · 21.11 14:00'), findsOneWidget);
+    });
+  }
+
   for (final (outcome, label) in const [
     ('delivered', 'Заказ доставлен'),
     ('failed', 'Не удалось доставить заказ'),

@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from commerce.access import new_session
-from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, PickingCheck, Product, Site, StaffProfile, UnidentifiedReturn, WarehouseReturn
+from commerce.models import Audit, Company, CustomerProfile, Delivery, Order, OrderLine, Picking, PickingCheck, Product, Site, StaffProfile, UnidentifiedReturn, WarehouseReturn
 
 
 class RedeliveryTests(TestCase):
@@ -144,6 +144,10 @@ class RedeliveryTests(TestCase):
         page_url = f"/account/orders/{self.order.pk}/"
         self.client.force_login(self.buyer)
         self.assertContains(self.client.get(page_url), original["name"])
+        profile = CustomerProfile.objects.create(user=self.buyer, language="ky")
+        self.assertContains(self.client.get(page_url), original["name"])
+        profile.language = "ru"
+        profile.save(update_fields=["language"])
         self.assertEqual(self.receive(2).status_code, 200)
         schedule = self.retry | {
             "starts_at": (now + timedelta(hours=2)).replace(second=0, microsecond=0).isoformat(),
@@ -163,6 +167,13 @@ class RedeliveryTests(TestCase):
         self.assertEqual(window["name"], "Повторная доставка")
         page = self.client.get(page_url)
         self.assertContains(page, "Повторная доставка ·")
+        profile.language = "ky"
+        profile.save(update_fields=["language"])
+        kyrgyz = self.client.get(page_url)
+        self.assertContains(kyrgyz, '<html lang="ky">')
+        self.assertContains(kyrgyz, "Кайра жеткирүү ·")
+        self.assertNotContains(kyrgyz, "Повторная доставка ·")
+        self.assertEqual(window["name_ky"], "Кайра жеткирүү")
         self.assertNotContains(page, original["name"])
         for field in ("starts_at", "ends_at"):
             expected = datetime.fromisoformat(schedule[field])
