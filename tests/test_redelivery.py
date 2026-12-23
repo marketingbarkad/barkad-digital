@@ -181,6 +181,41 @@ class RedeliveryTests(TestCase):
             self.assertContains(page, timezone.localtime(expected).strftime("%d.%m.%Y %H:%M"))
 
     @override_settings(BARKAD_DEMO=True)
+    def test_redelivery_notification_reaches_assignee_and_buyer_with_separate_read_status(self):
+        self.assertEqual(self.receive(2).status_code, 200)
+        created = self.post("logist", self.path, self.retry)
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(self.post("logist", self.path, self.retry).status_code, 409)
+        inbox = "/api/v1/notifications"
+        assignment = Audit.objects.get(order=self.order, action="delivery_retry")
+        read_path = f"/notifications/{assignment.pk}/read"
+
+        self.client.force_login(self.users["courier"])
+        previous = self.client.get(inbox)
+        self.assertEqual(previous.status_code, 200, previous.content)
+        self.assertNotIn(assignment.pk, [event["id"] for event in previous.json()["items"]])
+        self.assertEqual(self.post("courier", read_path, {}).status_code, 404)
+
+        self.client.force_login(self.users["next"])
+        assigned = self.client.get(inbox)
+        self.assertEqual(assigned.status_code, 200, assigned.content)
+        events = [event for event in assigned.json()["items"] if event["event"] == "delivery_retry"]
+        self.assertEqual(len(events), 1, assigned.content)
+        event = events[0]
+        self.assertEqual(event["id"], assignment.pk)
+        self.assertEqual(event["order_id"], str(self.order.pk))
+        self.assertEqual(event["label"], "Назначена повторная доставка")
+        self.assertNotIn(self.retry["reason"], str(event))
+        self.assertFalse(event["read"])
+        self.assertEqual(self.post("next", read_path, {}).status_code, 200)
+        assigned_items = self.client.get(inbox).json()["items"]
+        self.assertTrue(next(event for event in assigned_items if event["id"] == assignment.pk)["read"])
+
+        self.client.force_login(self.buyer)
+        buyer_items = self.client.get(inbox).json()["items"]
+        self.assertFalse(next(event for event in buyer_items if event["id"] == assignment.pk)["read"])
+
+    @override_settings(BARKAD_DEMO=True)
     def test_office_retry_preserves_selected_attempt_and_form_after_invalid_interval(self):
         self.assertEqual(self.receive(2).status_code, 200)
         self.client.force_login(self.users["logist"])
