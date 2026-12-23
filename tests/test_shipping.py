@@ -385,6 +385,33 @@ class ShippingTests(TestCase):
                          302)
         self.assertContains(supervisor.get(supervisor_queue), "Нужна пересверка")
 
+    def test_retry_approval_keeps_selected_order_and_reason_on_validation_error(self):
+        delivery = self.order("b2b")
+        self.assertEqual(self.post(self.login("expediter"), delivery, places=1,
+                                   actual_lines=[{"sku": "BOX", "quantity": 2}]).status_code, 200)
+        delivery.refresh_from_db()
+        warehouse = self.login("warehouse")
+        rejection = confirm_handoff(warehouse, delivery, decision="reject", reason="Повреждена коробка")
+        self.assertEqual(rejection.status_code, 302)
+        supervisor = self.grant_exception_approval()
+        url = f"{self.office}?state=retry_pending&channel=b2b&order={delivery.order_id}"
+        reason = "Упаковку заменили. " * 24
+        fields = {"id": delivery.pk, "version": delivery.version, "decision": "approve_retry", "reason": reason}
+
+        invalid = supervisor.post(url, fields)
+        self.assertContains(invalid, "Укажите основание для повторной передачи (до 400 символов).", status_code=400)
+        self.assertContains(invalid, f'value="{delivery.order_id}"', status_code=400)
+        self.assertContains(invalid, '<option value="retry_pending" selected>Ожидают согласования</option>',
+                            status_code=400, html=True)
+        self.assertContains(invalid, f'value="{reason}"', status_code=400)
+        self.assertIsNone(delivery.handoffs.get().retry_approved_at)
+        self.assertFalse(delivery.audit_set.filter(action="handoff_retry_approved").exists())
+
+        corrected = supervisor.post(url, fields | {"reason": "Упаковку заменили"})
+        self.assertRedirects(corrected, url, fetch_redirect_response=False)
+        self.assertNotContains(supervisor.get(url), delivery.order_id)
+        self.assertEqual(delivery.handoffs.get().retry_approval_reason, "Упаковку заменили")
+
     def test_supervisor_releases_warehouse_rejection_for_fresh_confirmation(self):
         delivery = self.order("b2b")
         recipient = self.login("expediter")
