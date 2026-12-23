@@ -72,8 +72,8 @@
     {% endif %}
     {% if task.can_schedule %}<form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">
-      <label>Плановое время передачи по Бишкеку <input type="datetime-local" name="scheduled_at" value="{{ task.delivery.handoff_scheduled_at|date:"Y-m-d\TH:i" }}"></label>
-      <label>Условия перевозки <input name="transport_notes" maxlength="400" value="{{ task.delivery.transport_notes }}"></label>
+      <label>Плановое время передачи по Бишкеку <input type="datetime-local" name="scheduled_at" value="{% if schedule_input.delivery == task.delivery.pk %}{{ schedule_input.scheduled_at }}{% else %}{{ task.delivery.handoff_scheduled_at|date:"Y-m-d\TH:i" }}{% endif %}"></label>
+      <label>Условия перевозки <input name="transport_notes" maxlength="400" value="{% if schedule_input.delivery == task.delivery.pk %}{{ schedule_input.transport_notes }}{% else %}{{ task.delivery.transport_notes }}{% endif %}"></label>
       <button name="decision" value="schedule">Сохранить план передачи</button>
     </form>{% endif %}
     {% if task.can_approve_retry %}<form method="post">

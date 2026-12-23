@@ -127,17 +127,28 @@ def shipping(request):
                 transferred_order = fulfillment.confirm_handoff(actor, delivery_id, data)
         except Problem as problem:
             context = {"error": str(problem)}
-            if problem.status == 400 and delivery_id and decision in ("confirm", "reject"):
+            if problem.status == 400 and delivery_id and decision in ("confirm", "reject", "schedule"):
                 try:
                     queue = load_rows()
                 except Problem:
                     pass
                 else:
                     for row in queue["items"]:
-                        if row.can_confirm and row.delivery.pk == delivery_id and row.delivery.version == data["version"]:
-                            context.update(queue, handoff_input={"delivery": delivery_id,
-                                          "temperature": data.get("temperature_c", ""), "reason": data.get("reason", "")})
-                            break
+                        can_edit = row.can_schedule if decision == "schedule" else row.can_confirm
+                        if not can_edit or row.delivery.pk != delivery_id or row.delivery.version != data["version"]:
+                            continue
+                        context.update(queue)
+                        if decision == "schedule":
+                            context["schedule_input"] = {
+                                "delivery": delivery_id, "scheduled_at": request.POST.get("scheduled_at", ""),
+                                "transport_notes": data.get("transport_notes", ""),
+                            }
+                            if "scheduled_at" in problem.details.get("field_errors", {}):
+                                context["error"] = "Укажите корректные дату и время передачи по Бишкеку."
+                        else:
+                            context["handoff_input"] = {"delivery": delivery_id,
+                                "temperature": data.get("temperature_c", ""), "reason": data.get("reason", "")}
+                        break
             return render(request, template, context, status=problem.status)
         filters = request.GET.copy()
         filters.pop("offset", None)
