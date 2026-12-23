@@ -27,13 +27,14 @@ def shipping(request):
     def load_rows():
         fulfillment.require_role(actor, "warehouse", "logist", "director")
         state = request.GET.get("state", "ready")
-        if state not in ("ready", "handed_off"):
+        if state not in ("ready", "retry_pending", "handed_off"):
             raise bad_input("state")
+        picking_status = "handed_off" if state == "handed_off" else "ready"
         can_approve_retry = role == "warehouse" and actor.has_perm("commerce.approve_handoff_retry")
         can_handle_handoffs = role == "warehouse" and fulfillment.can_handle_colleagues_handoffs(actor)
         if role in ("logist", "director") or can_handle_handoffs:
             rows = Picking.objects.all()
-        elif can_approve_retry and state == "ready":
+        elif can_approve_retry and picking_status == "ready":
             exceptions = DeliveryHandoff.objects.filter(
                 delivery__order_id=OuterRef("order_id"), delivery__is_current=True,
                 status="discrepancy", warehouse_at__isnull=False,
@@ -41,7 +42,15 @@ def shipping(request):
             rows = Picking.objects.filter(Q(assignee__isnull=True) | Q(assignee=actor) | Exists(exceptions))
         else:
             rows = fulfillment.visible_picking(actor)
-        rows = rows.filter(status=state)
+        rows = rows.filter(status=picking_status)
+        if state == "retry_pending":
+            latest_receipt = DeliveryHandoff.objects.filter(delivery_id=OuterRef("delivery_id")).order_by("-pk")
+            awaiting_approval = DeliveryHandoff.objects.filter(
+                pk=Subquery(latest_receipt.values("pk")[:1]), delivery__order_id=OuterRef("order_id"),
+                delivery__is_current=True, delivery__status="assigned", status="discrepancy",
+                warehouse_at__isnull=False, retry_approved_at__isnull=True,
+            )
+            rows = rows.filter(Exists(awaiting_approval), order__status="confirmed")
         order_filter = request.GET.get("order", "").strip()
         if order_filter:
             try:
@@ -85,11 +94,11 @@ def shipping(request):
                            and row.history[0].collector_id == row.delivery.assignee_id
                            and row.history[0].delivery_version == row.delivery.version)
                 can_confirm_task = can_handle_handoffs or row.assignee_id in (None, actor.pk)
-                row.can_confirm = role == "warehouse" and state == "ready" and waiting and can_confirm_task
-                row.can_approve_retry = (can_approve_retry and state == "ready" and row.delivery.status == "assigned"
+                row.can_confirm = role == "warehouse" and picking_status == "ready" and waiting and can_confirm_task
+                row.can_approve_retry = (can_approve_retry and picking_status == "ready" and row.delivery.status == "assigned"
                                          and row.order.status == "confirmed" and row.history
                                          and fulfillment.requires_handoff_retry_approval(row.history[0]))
-                row.can_schedule = role == "logist" and state == "ready" and row.delivery.status == "assigned" and not waiting
+                row.can_schedule = role == "logist" and picking_status == "ready" and row.delivery.status == "assigned" and not waiting
                 for receipt in row.history:
                     receipt.quantities = [(sku, count, receipt.received_lines.get(sku))
                                           for sku, count in receipt.packed_lines.items()]

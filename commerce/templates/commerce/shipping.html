@@ -19,6 +19,7 @@
   <form method="get" class="filters" aria-label="Фильтры отгрузки">
     <label>Статус <select name="state">
       <option value="ready"{% if state == 'ready' %} selected{% endif %}>Готовы к передаче</option>
+      <option value="retry_pending"{% if state == 'retry_pending' %} selected{% endif %}>Ожидают согласования</option>
       <option value="handed_off"{% if state == 'handed_off' %} selected{% endif %}>Переданы</option>
     </select></label>
     <label>Канал <select name="channel">
