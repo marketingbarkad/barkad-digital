@@ -23,6 +23,7 @@ async function run() {
     await page.getByRole('link', { name: 'Кыргызча' }).click();
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
     await page.getByLabel('Товарды издөө').waitFor();
+    assert.equal(await page.locator('.retail-account-compact').innerText(), 'Кабинети');
     const add = page.getByRole('button', { name: 'Себетке кошуу', exact: true }).first();
     const card = page.locator('.product').filter({
       has: page.getByRole('button', { name: 'Себетке кошуу', exact: true }),

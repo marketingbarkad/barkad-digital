@@ -158,6 +158,17 @@ async function businessEntry(page, options) {
   await fits(page);
   const username = page.getByLabel('Логин');
   const secret = page.getByLabel('Пароль');
+  const enlargedText = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const width of [320, 800]) {
+    await page.setViewportSize({ width, height: options.viewport.height });
+    await fits(page);
+    await secret.press('Tab');
+    const toggle = page.getByRole('button', { name: 'Показать пароль', exact: true });
+    assert.equal(await toggle.evaluate((button) => button === document.activeElement), true);
+    assert.ok((await toggle.boundingBox()).width >= 24);
+  }
+  await enlargedText.evaluate((style) => style.remove());
+  await page.setViewportSize(options.viewport);
   await username.fill('demo-partner');
   await secret.fill('invalid demo password');
   const show = page.getByRole('button', { name: 'Показать пароль', exact: true });
