@@ -6,7 +6,8 @@
     <h1>Контроль доставок</h1>
     {% if statuses %}<div class="office-shortcuts"><a href="{% url 'delivery_summary' %}">Сводка доставки</a>{% if can_dispatch %}<a href="{% url 'delivery_plan_office' %}">Планирование маршрутов</a>{% endif %}</div>{% endif %}
   </header>
-  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'delivery_control' %}">Вернуться к доставкам</a></p>{% else %}
+  {% if error %}<p role="alert">{{ error }}</p>{% if not statuses %}<p><a href="{% url 'delivery_control' %}">Вернуться к доставкам</a></p>{% endif %}{% endif %}
+  {% if statuses %}
   {% if plan %}<p>Маршрут <a href="{% url 'delivery_plan_office' %}?plan={{ plan.pk }}">{{ plan.name }}</a> · {{ plan.day|date:"d.m.Y" }}</p>{% endif %}
   {% include "commerce/operations_metrics.html" %}
   <form method="get" class="filters" aria-label="Фильтры доставок">
@@ -51,17 +52,18 @@
     </tr>
     {% if can_dispatch and row.can_retry %}
     <tr><td colspan="7">
-      <details><summary>Назначить повторную доставку</summary>
+      <details{% if retry_draft.delivery_id == row.id %} open{% endif %}><summary>Назначить повторную доставку</summary>
+        <p>Интервал по Бишкеку</p>
         <form method="post" class="filters">
           {% csrf_token %}
           <input type="hidden" name="delivery_id" value="{{ row.id }}"><input type="hidden" name="version" value="{{ row.version }}">
           <label>Исполнитель <select name="assignee_id" required>
             {% for id, name, role in dispatchers %}{% if row.channel == 'b2c' and role == 'courier' or row.channel == 'b2b' and role == 'expediter' %}
-            <option value="{{ id }}">{{ name }}</option>{% endif %}{% endfor %}
+            <option value="{{ id }}"{% if retry_draft.delivery_id == row.id and retry_draft.assignee_id == id|stringformat:'s' %} selected{% endif %}>{{ name }}</option>{% endif %}{% endfor %}
           </select></label>
-          <label>Согласовано с <input name="starts_at" type="datetime-local" required></label>
-          <label>По <input name="ends_at" type="datetime-local" required></label>
-          <label>Основание <input name="reason" maxlength="400" required></label>
+          <label>Согласовано с <input name="starts_at" type="datetime-local" value="{% if retry_draft.delivery_id == row.id %}{{ retry_draft.starts_at }}{% endif %}" required></label>
+          <label>По <input name="ends_at" type="datetime-local" value="{% if retry_draft.delivery_id == row.id %}{{ retry_draft.ends_at }}{% endif %}" required></label>
+          <label>Основание <input name="reason" maxlength="400" value="{% if retry_draft.delivery_id == row.id %}{{ retry_draft.reason }}{% endif %}" required></label>
           <button>Назначить</button>
         </form>
       </details>

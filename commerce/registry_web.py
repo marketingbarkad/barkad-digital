@@ -37,7 +37,7 @@ def status_metrics(query, rows, statuses):
             for code, label in statuses.items()]
 
 
-def register_page(request, template, load_rows, *, transient=()):
+def register_page(request, template, load_rows, *, transient=(), response_status=200):
     try:
         rows = load_rows()
         offset, limit = paging(request)
@@ -52,7 +52,7 @@ def register_page(request, template, load_rows, *, transient=()):
     if rows["next_offset"] is not None:
         query["offset"] = rows["next_offset"]
         rows["next_query"] = query.urlencode()
-    return render(request, template, rows)
+    return render(request, template, rows, status=response_status)
 
 
 @never_cache
@@ -271,18 +271,35 @@ def delivery_summary(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def delivery_control(request):
+    template = "commerce/delivery_monitor.html"
+    retry_draft = {}
+    error, response_status = "", 200
+    can_dispatch = staff_role(request.user) == "logist"
     if request.method == "POST":
+        delivery_id = None
         try:
             data = request.POST.dict()
+            delivery_id = identity(data.get("delivery_id"))
             for field in ("version", "assignee_id"):
                 try:
                     data[field] = int(data.get(field, ""))
                 except ValueError:
                     raise bad_input(field) from None
-            delivery, _ = redelivery.retry(request.user, identity(data.get("delivery_id")), data, local=True)
+            delivery, _ = redelivery.retry(request.user, delivery_id, data, local=True)
         except Problem as problem:
-            return render(request, "commerce/delivery_monitor.html", {"error": str(problem)}, status=problem.status)
-        return redirect(reverse("delivery_control", query={"delivery_id": delivery["id"]}))
+            error, response_status = str(problem), problem.status
+            if response_status != 400 or not can_dispatch or delivery_id is None:
+                return render(request, template, {"error": error}, status=response_status)
+            retry_draft = {"delivery_id": str(delivery_id), "version": data["version"],
+                           **{field: request.POST.get(field, "")
+                              for field in ("assignee_id", "starts_at", "ends_at", "reason")}}
+            fields = problem.details.get("field_errors", {})
+            if "starts_at/ends_at" in fields:
+                error = "Начало интервала должно быть в будущем, окончание — позже начала."
+            elif "starts_at" in fields or "ends_at" in fields:
+                error = "Укажите корректные дату и время начала и окончания по Бишкеку."
+        else:
+            return redirect(reverse("delivery_control", query={"delivery_id": delivery["id"]}))
 
     def load_rows():
         now = timezone.now()
@@ -296,14 +313,18 @@ def delivery_control(request):
         metrics = status_metrics(filters, deliveries, delivery_monitor.STATUSES)
         employees = (get_user_model().objects.filter(delivery__isnull=False).order_by("username")
                      .values_list("pk", "username").distinct())
-        can_dispatch = staff_role(request.user) == "logist"
         dispatchers = (get_user_model().objects.filter(is_active=True, staff_profile__role__in=("courier", "expediter"))
                        .values_list("pk", "username", "staff_profile__role").order_by("username"))
         plan_id = filters.get("plan_id", "")
         plan = DeliveryPlan.objects.filter(pk=plan_id).first() if plan_id else None
+        draft_visible = retry_draft and any(
+            row["can_retry"] and row["id"] == retry_draft["delivery_id"] and row["version"] == retry_draft["version"]
+            for row in rows["items"]
+        )
         return {**rows, "metrics": metrics, "statuses": delivery_monitor.STATUSES, "employees": employees,
-                "can_dispatch": can_dispatch, "dispatchers": dispatchers, "plan": plan, "plan_id": plan_id}
-    return register_page(request, "commerce/delivery_monitor.html", load_rows)
+                "can_dispatch": can_dispatch, "dispatchers": dispatchers, "plan": plan, "plan_id": plan_id,
+                "error": error, "retry_draft": retry_draft if draft_visible else {}}
+    return register_page(request, template, load_rows, response_status=response_status)
 
 
 @never_cache
