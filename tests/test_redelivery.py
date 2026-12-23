@@ -2,10 +2,11 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from commerce.access import new_session
 from commerce.models import Audit, Company, Delivery, Order, OrderLine, Picking, PickingCheck, Product, Site, StaffProfile, UnidentifiedReturn, WarehouseReturn
 
 
@@ -19,7 +20,7 @@ class RedeliveryTests(TestCase):
             user = users.objects.create_user(key)
             StaffProfile.objects.create(user=user, role=role)
             self.users[key] = user
-        self.buyer = users.objects.create_user("buyer")
+        self.buyer = users.objects.create_user("customer:+996555010101")
         product = Product.objects.create(external_id="p", sku="P", name="Демо", category="Хлеб",
                                          unit="уп.", retail_price_minor=300, available=10)
         self.order = Order.objects.create(user=self.buyer, address="Бишкек", contact="+996555010101",
@@ -128,6 +129,41 @@ class RedeliveryTests(TestCase):
                 self.assertEqual(datetime.fromisoformat(window[field]), datetime.fromisoformat(self.retry[field]))
         self.order.refresh_from_db()
         self.assertEqual(self.order.pricing["delivery_window"], original)
+
+    @override_settings(BARKAD_DEMO=True)
+    def test_buyer_tracks_rescheduled_window_on_site_and_mobile_api(self):
+        now = timezone.now()
+        original = {
+            "name": "Первоначальный интервал",
+            "starts_at": (now - timedelta(hours=3)).isoformat(),
+            "ends_at": (now - timedelta(hours=2)).isoformat(),
+        }
+        self.order.pricing = {"delivery_window": original}
+        self.order.save(update_fields=["pricing"])
+        api_url = f"/api/v1/orders/{self.order.pk}"
+        page_url = f"/account/orders/{self.order.pk}/"
+        self.client.force_login(self.buyer)
+        self.assertContains(self.client.get(page_url), original["name"])
+        self.assertEqual(self.receive(2).status_code, 200)
+        created = self.post("logist", self.path, self.retry)
+        self.assertEqual(created.status_code, 201, created.content)
+
+        self.client.force_login(self.buyer)
+        bearer = {"HTTP_AUTHORIZATION": "Bearer " + new_session(self.buyer)["token"]}
+        response = Client().get(api_url, **bearer)
+        self.assertEqual(response.status_code, 200, response.content)
+        tracking = response.json()["tracking"]
+        self.assertEqual(tracking["stage"], "retry")
+        self.assertIn("delivery_fail", [event["event"] for event in tracking["events"]])
+        window = tracking["delivery_window"]
+        self.assertEqual(window["name"], "Повторная доставка")
+        page = self.client.get(page_url)
+        self.assertContains(page, "Повторная доставка ·")
+        self.assertNotContains(page, original["name"])
+        for field in ("starts_at", "ends_at"):
+            expected = datetime.fromisoformat(self.retry[field])
+            self.assertEqual(datetime.fromisoformat(window[field]), expected)
+            self.assertContains(page, timezone.localtime(expected).strftime("%d.%m.%Y %H:%M"))
 
     @override_settings(BARKAD_DEMO=True)
     def test_office_retry_preserves_selected_attempt_and_form_after_invalid_interval(self):
