@@ -409,7 +409,7 @@ class ShippingTests(TestCase):
 
         corrected = supervisor.post(url, fields | {"reason": "Упаковку заменили"})
         self.assertRedirects(corrected, url, fetch_redirect_response=False)
-        self.assertNotContains(supervisor.get(url), delivery.order_id)
+        self.assertContains(supervisor.get(url), "Заказов по этому фильтру нет.")
         self.assertEqual(delivery.handoffs.get().retry_approval_reason, "Упаковку заменили")
 
     def test_supervisor_releases_warehouse_rejection_for_fresh_confirmation(self):

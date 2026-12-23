@@ -6,7 +6,7 @@
     <h1>Готовые к отгрузке</h1>
     {% if read_only %}<p>Режим просмотра</p>{% endif %}
   </header>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if error %}<p id="shipping-error" role="alert">{{ error }}</p>{% endif %}
   {% if state %}
   {% if notices %}<section class="work-item operations-panel" aria-label="Уведомления логистики">
     <h2>Новых готовых заказов · {{ notice_count }}</h2>
@@ -79,7 +79,7 @@
     </form>{% endif %}
     {% if task.can_approve_retry %}<form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">
-      <label>Основание для повторной передачи <input name="reason" maxlength="400" required></label>
+      <label>Основание для повторной передачи <input name="reason" maxlength="400" required{% if retry_input.delivery == task.delivery.pk %} value="{{ retry_input.reason }}" aria-invalid="true" aria-describedby="shipping-error"{% endif %}></label>
       <button name="decision" value="approve_retry">Разрешить повторную передачу</button>
     </form>{% endif %}
     {% if task.can_confirm %}<form method="post">

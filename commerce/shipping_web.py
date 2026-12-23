@@ -136,14 +136,16 @@ def shipping(request):
                 transferred_order = fulfillment.confirm_handoff(actor, delivery_id, data)
         except Problem as problem:
             context = {"error": str(problem)}
-            if problem.status == 400 and delivery_id and decision in ("confirm", "reject", "schedule"):
+            form_permission = {"confirm": "can_confirm", "reject": "can_confirm",
+                               "schedule": "can_schedule", "approve_retry": "can_approve_retry"}.get(decision)
+            if problem.status == 400 and delivery_id and form_permission:
                 try:
                     queue = load_rows()
                 except Problem:
                     pass
                 else:
                     for row in queue["items"]:
-                        can_edit = row.can_schedule if decision == "schedule" else row.can_confirm
+                        can_edit = getattr(row, form_permission)
                         if not can_edit or row.delivery.pk != delivery_id or row.delivery.version != data["version"]:
                             continue
                         context.update(queue)
@@ -154,6 +156,9 @@ def shipping(request):
                             }
                             if "scheduled_at" in problem.details.get("field_errors", {}):
                                 context["error"] = "Укажите корректные дату и время передачи по Бишкеку."
+                        elif decision == "approve_retry":
+                            context["retry_input"] = {"delivery": delivery_id, "reason": data.get("reason", "")}
+                            context["error"] = "Укажите основание для повторной передачи (до 400 символов)."
                         else:
                             context["handoff_input"] = {"delivery": delivery_id,
                                 "temperature": data.get("temperature_c", ""), "reason": data.get("reason", "")}
