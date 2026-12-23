@@ -102,6 +102,35 @@ class RedeliveryTests(TestCase):
                          ["confirmed", "unpaid", 600])
 
     @override_settings(BARKAD_DEMO=True)
+    def test_office_retry_opens_new_attempt_with_link_to_its_order_history(self):
+        self.assertEqual(self.receive(2).status_code, 200)
+        other_order = Order.objects.create(user=self.buyer, idempotency_key="unrelated", request_hash="hash",
+                                           total_minor=600, status="confirmed")
+        Delivery.objects.create(order=other_order, assignee=self.users["next"])
+        self.client.force_login(self.users["logist"])
+        url = reverse("delivery_control")
+        old_attempt = (f"{url}?delivery_id={self.first.pk}&status=failed&current=1"
+                       f"&assignee_id={self.users['courier'].pk}")
+        self.assertContains(self.client.get(old_attempt), "Назначить повторную доставку")
+        created = self.client.post(old_attempt, self.retry | {"delivery_id": self.first.pk})
+        second = Delivery.objects.get(order=self.order, attempt=2)
+        self.assertRedirects(created, f"{url}?delivery_id={second.pk}")
+        page = self.client.get(created.url)
+        history = f"{url}?order_id={self.order.pk}"
+        self.assertContains(page, "Попытка 2")
+        self.assertNotContains(page, "Попытка 1")
+        self.assertContains(page, f'<a href="{history}">Все попытки заказа</a>', html=True)
+        for role in ("logist", "director"):
+            with self.subTest(role=role):
+                self.client.force_login(self.users[role])
+                attempts = self.client.get(history)
+                self.assertContains(attempts, "Попытка 1")
+                self.assertContains(attempts, "Сбой доставки")
+                self.assertContains(attempts, "Попытка 2")
+                self.assertNotContains(attempts, str(other_order.pk))
+        self.assertEqual(self.client.get(url, {"order_id": "invalid"}).status_code, 400)
+
+    @override_settings(BARKAD_DEMO=True)
     def test_sales_card_shows_scoped_cold_chain_for_both_delivery_attempts(self):
         base = f"/warehouse-returns/{self.returned.pk}"
         received = self.post("warehouse", base + "/receive", {
