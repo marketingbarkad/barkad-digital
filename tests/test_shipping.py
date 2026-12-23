@@ -66,6 +66,26 @@ class ShippingTests(TestCase):
             "action": action, "version": delivery.version, **fields,
         }, content_type="application/json", **headers)
 
+    def test_invalid_handoff_schedule_preserves_order_filter_and_transport_notes(self):
+        delivery = self.order("b2c")
+        unrelated = self.order("b2b")
+        url = f"{self.office}?order={delivery.order_id}&state=ready"
+        logist = self.login("logist")
+        fields = {"id": delivery.pk, "version": delivery.version, "decision": "schedule",
+                  "transport_notes": "Хрупкая упаковка: термоконтейнер", "scheduled_at": "2027-01-21T25:00"}
+        invalid = logist.post(url, fields)
+        self.assertContains(invalid, 'role="alert"', status_code=400)
+        self.assertContains(invalid, f'value="{delivery.order_id}"', status_code=400)
+        self.assertContains(invalid, 'value="Хрупкая упаковка: термоконтейнер"', status_code=400)
+        self.assertNotContains(invalid, str(unrelated.order_id), status_code=400)
+        delivery.refresh_from_db()
+        self.assertIsNone(delivery.handoff_scheduled_at)
+        self.assertEqual(delivery.transport_notes, "")
+
+        corrected = logist.post(url, fields | {"scheduled_at": "2027-01-21T09:00"})
+        self.assertRedirects(corrected, url, fetch_redirect_response=False)
+        self.assertContains(logist.get(corrected.url), "Хрупкая упаковка: термоконтейнер")
+
     def test_schedule_and_confirm_keep_filtered_shipment_in_view(self):
         delivery = self.order("b2c")
         unrelated = self.order("b2b")
@@ -453,18 +473,48 @@ class ShippingTests(TestCase):
     def test_reassignment_waits_until_the_warehouse_resolves_pending_receipt(self):
         delivery = self.order("b2c")
         courier = self.login("courier")
+        reserve = self.login("reserve")
+        warehouse = self.login("warehouse")
         logist = self.login("logist")
-        result = self.post(courier, delivery, places=1, actual_lines=[{"sku": "BOX", "quantity": 2}])
+        counts = {"places": 1, "actual_lines": [{"sku": "BOX", "quantity": 2}]}
+        result = self.post(courier, delivery, **counts)
         self.assertEqual(result.status_code, 200, result.content)
         delivery.refresh_from_db()
         path = f"/api/v1/deliveries/{delivery.pk}/reassign"
         data = {"version": delivery.version, "assignee_id": self.staff["reserve"].pk, "reason": "Замена смены"}
         self.assertEqual(logist.post(path, data, content_type="application/json").status_code, 409)
-        self.assertEqual(confirm_handoff(self.login("warehouse"), delivery, decision="reject",
+        self.assertEqual(confirm_handoff(warehouse, delivery, decision="reject",
                                          reason="Курьер вернул все места").status_code, 302)
         self.assertEqual(logist.post(path, data, content_type="application/json").status_code, 200)
         delivery.refresh_from_db()
-        self.assertEqual(self.post(courier, delivery, places=1, actual_lines=[{"sku": "BOX", "quantity": 2}]).status_code, 404)
+        tasks = "/api/v1/my/deliveries"
+        self.assertEqual(courier.get(tasks).json()["items"], [])
+        self.assertEqual(self.post(courier, delivery, **counts).status_code, 404)
+        pending, = reserve.get(tasks).json()["items"]
+        self.assertIsNone(pending["handoff"])
+        self.assertEqual(pending["handoff_retry_status"], "pending")
+        self.assertEqual(pending["actions"], [])
+        self.assertEqual(self.post(reserve, delivery, **counts).status_code, 409)
+
+        supervisor = self.grant_exception_approval()
+        approval = supervisor.post(self.office, {"id": delivery.pk, "version": delivery.version,
+                                   "decision": "approve_retry", "reason": "Упаковку заменили"})
+        self.assertEqual(approval.status_code, 302)
+        approved, = reserve.get(tasks).json()["items"]
+        self.assertIsNone(approved["handoff"])
+        self.assertEqual(approved["handoff_retry_status"], "approved")
+        self.assertEqual(approved["actions"], ["collect"])
+        self.assertEqual(self.post(reserve, delivery, **counts).status_code, 200)
+        delivery.refresh_from_db()
+        self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 302)
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, "collected")
+        self.assertEqual(list(delivery.handoffs.order_by("pk").values_list("collector__username", "status")),
+                         [("courier", "discrepancy"), ("reserve", "confirmed")])
+        page = logist.get(self.office, {"state": "handed_off", "order": delivery.order_id})
+        self.assertContains(page, "Курьер вернул все места")
+        self.assertContains(page, "Упаковку заменили")
+        self.assertContains(page, "груз. мест · reserve")
 
     def test_both_channels_require_matching_receipt_and_warehouse_confirmation(self):
         for channel, role in (("b2c", "courier"), ("b2b", "expediter")):
