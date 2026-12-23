@@ -296,8 +296,11 @@ def confirm_external_cancellation(order_id, actor, reason):
 def notifications(user, *, site=None):
     role = staff_role(user)
     if role in {"courier", "expediter"}:
-        events = Audit.objects.filter(action=dispatch.CANCEL_STOP, delivery__assignee=user,
-                                      order__site__isnull=role == "courier")
+        events = Audit.objects.filter(
+            action__in=(dispatch.CANCEL_STOP, "delivery_retry"),
+            delivery__assignee=user,
+            order__site__isnull=role == "courier",
+        )
     elif role == "logist":
         events = Audit.objects.filter(action__in=PICKING_READY_ACTIONS, current="ready")
     elif role == "manager" or not role:
