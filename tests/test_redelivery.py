@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -100,6 +100,34 @@ class RedeliveryTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual([self.order.status, self.order.payment_status, self.order.total_minor],
                          ["confirmed", "unpaid", 600])
+
+    @override_settings(BARKAD_DEMO=True)
+    def test_retry_exposes_rescheduled_window_to_new_courier(self):
+        original = {
+            "name": "Первоначальный интервал",
+            "starts_at": (timezone.now() - timedelta(hours=3)).isoformat(),
+            "ends_at": (timezone.now() - timedelta(hours=2)).isoformat(),
+        }
+        self.order.pricing = {"delivery_window": original}
+        self.order.save(update_fields=["pricing"])
+        self.assertEqual(self.receive(2).status_code, 200)
+
+        created = self.post("logist", self.path, self.retry)
+        self.assertEqual(created.status_code, 201, created.content)
+        self.client.force_login(self.users["next"])
+        deliveries = self.client.get("/api/v1/my/deliveries")
+        self.assertEqual(deliveries.status_code, 200, deliveries.content)
+        [assigned] = deliveries.json()["items"]
+        self.assertEqual(assigned["id"], created.json()["id"])
+
+        for row in (created.json(), assigned):
+            window = row["delivery_window"]
+            self.assertIsNotNone(window)
+            self.assertEqual(window["name"], "Повторная доставка")
+            for field in ("starts_at", "ends_at"):
+                self.assertEqual(datetime.fromisoformat(window[field]), datetime.fromisoformat(self.retry[field]))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.pricing["delivery_window"], original)
 
     @override_settings(BARKAD_DEMO=True)
     def test_office_retry_preserves_selected_attempt_and_form_after_invalid_interval(self):
