@@ -465,7 +465,15 @@ def schedule_handoff(actor, delivery_id, data):
 
 def delivery_view(delivery):
     order = delivery.order
-    window = order_tracking.delivery_window(order.pricing)
+    window = None
+    if delivery.attempt == 1:
+        window = order_tracking.delivery_window(order.pricing)
+    elif delivery.retry_starts_at and delivery.retry_ends_at:
+        window = {
+            "name": "Повторная доставка",
+            "starts_at": delivery.retry_starts_at,
+            "ends_at": delivery.retry_ends_at,
+        }
     receipt = current_handoff(delivery)
     actions = [action for action in DELIVERY_ACTIONS.get(delivery.status, ()) if action != "partial" or order.site_id]
     ready = None
