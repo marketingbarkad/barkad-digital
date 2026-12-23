@@ -97,7 +97,8 @@ async function storefront(page, options) {
 
   const address = page.getByLabel('Адрес доставки');
   const typedAddress = 'Бишкек, Чүй 10, учебное оформление';
-  assert.equal(await address.evaluate((input) => input === document.activeElement), true);
+  await page.waitForFunction(() => document.activeElement === document.getElementById('address'),
+    undefined, { timeout: 3000 });
   await address.fill(typedAddress);
   await page.getByText('Черновик адреса сохранён в этой вкладке.').waitFor();
   assert.equal(await warnsBeforeLeaving(page), false);
