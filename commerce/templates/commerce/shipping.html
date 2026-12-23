@@ -6,8 +6,8 @@
     <h1>Готовые к отгрузке</h1>
     {% if read_only %}<p>Режим просмотра</p>{% endif %}
   </header>
-  {% if error %}<p role="alert">{{ error }}</p><p><a href="{% url 'shipping_office' %}">К очереди отгрузки</a></p>
-  {% else %}
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if state %}
   {% if notices %}<section class="work-item operations-panel" aria-label="Уведомления логистики">
     <h2>Новых готовых заказов · {{ notice_count }}</h2>
     {% for notice in notices %}<form method="post">{% csrf_token %}
@@ -83,14 +83,14 @@
     </form>{% endif %}
     {% if task.can_confirm %}<form method="post">
       {% csrf_token %}<input type="hidden" name="id" value="{{ task.delivery.pk }}"><input type="hidden" name="version" value="{{ task.delivery.version }}">
-      <label>Фактическая температура, °C (необязательно) <input name="temperature_c" inputmode="decimal" maxlength="7"></label>
-      <label>Причина расхождения <input name="reason" maxlength="400"></label>
+      <label>Фактическая температура, °C (необязательно) <input name="temperature_c" inputmode="decimal" maxlength="7" value="{% if handoff_input.delivery == task.delivery.pk %}{{ handoff_input.temperature }}{% endif %}"></label>
+      <label>Причина расхождения <input name="reason" maxlength="400" value="{% if handoff_input.delivery == task.delivery.pk %}{{ handoff_input.reason }}{% endif %}"></label>
       <button name="decision" value="confirm">Подтвердить передачу</button>
       <button name="decision" value="reject">Зафиксировать расхождение</button>
     </form>{% endif %}
   </section>
   {% empty %}<p>Заказов по этому фильтру нет.</p>{% endfor %}
   {% include "commerce/operations_pagination.html" %}
-  {% endif %}
+  {% elif error %}<p><a href="{% url 'shipping_office' %}">К очереди отгрузки</a></p>{% endif %}
 </main>
 {% endblock %}

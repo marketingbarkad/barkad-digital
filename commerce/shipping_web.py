@@ -24,42 +24,6 @@ def shipping(request):
     actor = request.user
     role = staff_role(actor)
     template = "commerce/shipping.html"
-    if request.method == "POST":
-        transferred_order = None
-        try:
-            decision = request.POST.get("decision")
-            if decision == "read_notice":
-                fulfillment.require_role(actor, "logist")
-                try:
-                    notice_id = int(request.POST.get("notice_id", ""))
-                except ValueError:
-                    raise bad_input("notice_id") from None
-                operations.mark_notification(actor, notice_id)
-            elif decision == "approve_retry":
-                delivery_id, data = submission(request)
-                fulfillment.approve_handoff_retry(actor, delivery_id, data)
-            elif decision == "schedule":
-                fulfillment.require_role(actor, "logist")
-                delivery_id, data = submission(request)
-                try:
-                    data["scheduled_at"] = forms.DateTimeField(required=False).clean(data.get("scheduled_at"))
-                except (forms.ValidationError, OverflowError):
-                    raise bad_input("scheduled_at") from None
-                fulfillment.schedule_handoff(actor, delivery_id, data)
-            else:
-                fulfillment.require_role(actor, "warehouse")
-                delivery_id, data = submission(request)
-                transferred_order = fulfillment.confirm_handoff(actor, delivery_id, data)
-        except Problem as problem:
-            return render(request, template, {"error": str(problem)}, status=problem.status)
-        filters = request.GET.copy()
-        filters.pop("offset", None)
-        if transferred_order and filters.get("order"):
-            filters["state"] = "handed_off"
-            filters["order"] = str(transferred_order)
-        query = filters.urlencode()
-        return redirect(reverse("shipping_office") + ("?" + query if query else ""))
-
     def load_rows():
         fulfillment.require_role(actor, "warehouse", "logist", "director")
         state = request.GET.get("state", "ready")
@@ -134,5 +98,53 @@ def shipping(request):
                 "read_only": role == "director",
                 "notice_count": notices.count() if notices is not None else 0,
                 "notices": list(notices[:5]) if notices is not None else []}
+
+    if request.method == "POST":
+        transferred_order = delivery_id = None
+        try:
+            decision = request.POST.get("decision")
+            if decision == "read_notice":
+                fulfillment.require_role(actor, "logist")
+                try:
+                    notice_id = int(request.POST.get("notice_id", ""))
+                except ValueError:
+                    raise bad_input("notice_id") from None
+                operations.mark_notification(actor, notice_id)
+            elif decision == "approve_retry":
+                delivery_id, data = submission(request)
+                fulfillment.approve_handoff_retry(actor, delivery_id, data)
+            elif decision == "schedule":
+                fulfillment.require_role(actor, "logist")
+                delivery_id, data = submission(request)
+                try:
+                    data["scheduled_at"] = forms.DateTimeField(required=False).clean(data.get("scheduled_at"))
+                except (forms.ValidationError, OverflowError):
+                    raise bad_input("scheduled_at") from None
+                fulfillment.schedule_handoff(actor, delivery_id, data)
+            else:
+                fulfillment.require_role(actor, "warehouse")
+                delivery_id, data = submission(request)
+                transferred_order = fulfillment.confirm_handoff(actor, delivery_id, data)
+        except Problem as problem:
+            context = {"error": str(problem)}
+            if problem.status == 400 and delivery_id and decision in ("confirm", "reject"):
+                try:
+                    queue = load_rows()
+                except Problem:
+                    pass
+                else:
+                    for row in queue["items"]:
+                        if row.can_confirm and row.delivery.pk == delivery_id and row.delivery.version == data["version"]:
+                            context.update(queue, handoff_input={"delivery": delivery_id,
+                                          "temperature": data.get("temperature_c", ""), "reason": data.get("reason", "")})
+                            break
+            return render(request, template, context, status=problem.status)
+        filters = request.GET.copy()
+        filters.pop("offset", None)
+        if transferred_order and filters.get("order"):
+            filters["state"] = "handed_off"
+            filters["order"] = str(transferred_order)
+        query = filters.urlencode()
+        return redirect(reverse("shipping_office") + ("?" + query if query else ""))
 
     return register_page(request, template, load_rows)
