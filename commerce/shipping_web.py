@@ -12,7 +12,7 @@ from . import delivery_review, fulfillment, operations
 from .access import staff_role
 from .api import listing
 from .contracts import Problem, bad_input, identity
-from .models import Audit, Delivery, DeliveryHandoff, Picking
+from .models import Audit, Delivery, DeliveryHandoff, DeliveryPlan, Picking
 from .operations_web import submission
 from .registry_web import register_page
 
@@ -64,8 +64,12 @@ def shipping(request):
                 raise bad_input("channel")
             rows = rows.filter(order__site__isnull=channel == "b2c")
         plan = request.GET.get("plan", "")
+        selected_plan = None
         if plan:
-            rows = rows.filter(order__delivery_attempts__plan_id=identity(plan), order__delivery_attempts__is_current=True)
+            plan_id = identity(plan)
+            rows = rows.filter(order__delivery_attempts__plan_id=plan_id, order__delivery_attempts__is_current=True)
+            if role in ("logist", "director"):
+                selected_plan = DeliveryPlan.objects.filter(pk=plan_id).only("name").first()
         ready_time = Audit.objects.filter(order_id=OuterRef("order_id"), current="ready",
                                           action__in=fulfillment.PICKING_READY_ACTIONS)
         deliveries = Delivery.objects.filter(is_current=True).select_related("plan", "assignee")
@@ -104,7 +108,7 @@ def shipping(request):
                                           for sku, count in receipt.packed_lines.items()]
         notices = operations.notifications(actor).filter(already_read=False) if role == "logist" else None
         return {**page, "state": state, "channel": channel, "plan": plan, "order_filter": order_filter,
-                "read_only": role == "director",
+                "read_only": role == "director", "selected_plan": selected_plan,
                 "notice_count": notices.count() if notices is not None else 0,
                 "notices": list(notices[:5]) if notices is not None else []}
 

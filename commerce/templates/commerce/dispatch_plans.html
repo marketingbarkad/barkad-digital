@@ -17,6 +17,7 @@
     <p>
       <a href="#route-history">К истории изменений</a> ·
       <a href="{% url 'shipping_office' %}?plan={{ selected.id }}">Отгрузка по маршруту</a> ·
+      <a href="{% url 'shipping_office' %}?plan={{ selected.id }}&amp;state=retry_pending">Ожидают согласования</a> ·
       <a href="{% url 'shipping_office' %}?plan={{ selected.id }}&amp;state=handed_off">Переданные отгрузки</a>
     </p>
     <p>{{ selected.day }} · {{ selected.shift }} · {{ selected.vehicle }} · {{ selected.channel|upper }}</p>

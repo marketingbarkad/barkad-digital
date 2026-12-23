@@ -5,6 +5,7 @@
   <header class="operations-heading">
     <h1>Готовые к отгрузке</h1>
     {% if read_only %}<p>Режим просмотра</p>{% endif %}
+    {% if selected_plan %}<p><a href="{% url 'delivery_plan_office' %}?plan={{ selected_plan.pk }}">К маршруту «{{ selected_plan.name }}»</a></p>{% endif %}
   </header>
   {% if error %}<p id="shipping-error" role="alert">{{ error }}</p>{% endif %}
   {% if state %}
