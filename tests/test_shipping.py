@@ -382,6 +382,37 @@ class ShippingTests(TestCase):
         self.assertEqual(confirm_handoff(supervisor, delivery).status_code, 404)
         self.assertEqual(confirm_handoff(warehouse, delivery).status_code, 302)
 
+    def test_invalid_warehouse_temperature_keeps_the_rejection_form_for_one_shipment(self):
+        retail = self.order("b2c")
+        partner = self.order("b2b")
+        for delivery, role in ((retail, "courier"), (partner, "expediter")):
+            response = self.post(self.login(role), delivery, places=1,
+                                 actual_lines=[{"sku": "BOX", "quantity": 2}])
+            self.assertEqual(response.status_code, 200)
+            delivery.refresh_from_db()
+        warehouse = self.login("warehouse")
+        url = self.office + "?state=ready"
+        values = {"id": retail.pk, "version": retail.version, "decision": "reject",
+                  "reason": "Повреждена упаковка", "temperature_c": "-18.123"}
+        failed = warehouse.post(url, values)
+        self.assertContains(failed, "с точностью до двух знаков", status_code=400)
+        self.assertContains(failed, 'value="reject"', count=2, status_code=400)
+        self.assertContains(failed, 'value="-18.123"', count=1, status_code=400)
+        self.assertContains(failed, 'value="Повреждена упаковка"', count=1, status_code=400)
+        self.assertEqual(retail.handoffs.get().status, "waiting")
+        self.assertEqual(partner.handoffs.get().status, "waiting")
+        stale = warehouse.post(url, values | {"version": retail.version + 1})
+        self.assertNotContains(stale, "Повреждена упаковка", status_code=409)
+        foreign = self.login("other").post(url, values)
+        self.assertNotContains(foreign, "Повреждена упаковка", status_code=404)
+        corrected = warehouse.post(url, values | {"temperature_c": "-18.12"})
+        self.assertRedirects(corrected, url)
+        receipt = retail.handoffs.get()
+        self.assertEqual((receipt.status, receipt.warehouse_reason, receipt.warehouse_temperature_c),
+                         ("discrepancy", "Повреждена упаковка", Decimal("-18.12")))
+        deliveries = self.login("courier").get("/api/v1/my/deliveries").json()["items"]
+        self.assertEqual(deliveries[0]["handoff_retry_status"], "pending")
+
     def test_shipping_records_optional_warehouse_temperature_per_handoff(self):
         delivery = self.order("b2c")
         courier = self.login("courier")
