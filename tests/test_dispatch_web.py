@@ -129,6 +129,37 @@ class PlanHistoryTests(TestCase):
         self.client.force_login(self.replacement)
         self.assertNotContains(self.client.get(url), "История изменений маршрута", status_code=403)
 
+    def test_create_route_keeps_fields_and_candidates_after_capacity_error(self):
+        self.client.force_login(self.logist)
+        url = "/office/delivery-plans/"
+        other_url, _ = self.create_plan("Другой маршрут", self.unrelated)
+        sequence = f"{self.first.pk}\n{self.second.pk}"
+        day = timezone.localdate().isoformat()
+        data = {"action": "create", "name": "Вечерний рейс", "day": day, "shift": "Вечер",
+                "vehicle": "Фургон 03", "channel": "b2c", "capacity": "1",
+                "assignee_id": str(self.courier.pk), "sequence": sequence}
+        for capacity, status in (("одна", 400), ("1", 409)):
+            with self.subTest(capacity=capacity):
+                invalid = self.client.post(url, data | {"capacity": capacity})
+                self.assertContains(invalid, 'value="Вечерний рейс"', status_code=status)
+                self.assertContains(invalid, f'value="{day}"', status_code=status)
+                self.assertContains(invalid, 'value="Вечер"', status_code=status)
+                self.assertContains(invalid, 'value="Фургон 03"', status_code=status)
+                self.assertContains(invalid, '<option value="b2c" selected>Розница</option>', status_code=status, html=True)
+                self.assertContains(invalid, f'<option value="{self.courier.pk}" selected>', status_code=status)
+                self.assertContains(invalid, f'{sequence}</textarea>', status_code=status)
+                self.assertContains(invalid, f'{self.second.pk} · B2C', status_code=status)
+                self.assertContains(invalid, other_url.split("?", 1)[1], status_code=status)
+                self.assertFalse(DeliveryPlan.objects.filter(name="Вечерний рейс").exists())
+                self.assertFalse(Delivery.objects.filter(order__in=(self.first, self.second)).exists())
+
+        corrected = self.client.post(url, data | {"capacity": "2"})
+        self.assertEqual(corrected.status_code, 302)
+        plan = DeliveryPlan.objects.get(name="Вечерний рейс")
+        self.assertRedirects(corrected, f"{url}?plan={plan.pk}")
+        self.assertEqual(list(plan.stops.order_by("position").values_list("order_id", flat=True)),
+                         [self.first.pk, self.second.pk])
+
     def test_invalid_route_sequence_preserves_selection_and_draft(self):
         self.client.force_login(self.logist)
         url, plan = self.create_plan("Учебный маршрут", self.first, self.second)
