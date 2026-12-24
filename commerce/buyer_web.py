@@ -16,6 +16,9 @@ from .contracts import Problem, bad_input, identity, natural
 from .models import ContentPage
 
 
+NOTIFICATION_LIMIT = 15
+
+
 def save_preferences(user, values):
     flow = values.get("flow")
     if flow not in {"profile", "address_create", "address_edit", "address_archive"}:
@@ -49,14 +52,19 @@ def cabinet(request):
             if request.POST.get("flow") == "notification_read":
                 token = request.POST.get("event_id", "")
                 if token.startswith(inbox.CAMPAIGN_PREFIX):
-                    inbox.mark_campaign(user, identity(token.removeprefix(inbox.CAMPAIGN_PREFIX)))
+                    marked = inbox.mark_campaign(user, identity(token.removeprefix(inbox.CAMPAIGN_PREFIX)))
                 else:
                     try:
                         event_id = int(token)
                     except ValueError:
                         raise bad_input("event_id") from None
-                    operations.mark_notification(user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1))
-                return redirect(reverse("buyer_account") + "#notifications")
+                    event_id = natural({"event_id": event_id}, "event_id", maximum=2**63 - 1)
+                    marked = operations.mark_notification(user, event_id)
+                recent = inbox.listing(user, 0, NOTIFICATION_LIMIT)["items"]
+                target = "notifications"
+                if any(row["id"] == marked["id"] for row in recent):
+                    target = f"notification-{marked['id']}"
+                return redirect(reverse("buyer_account") + f"#{target}")
             if request.POST.get("flow") == "language":
                 account.update_language(user, request.POST)
                 target = request.POST.get("next", "")
@@ -74,7 +82,7 @@ def cabinet(request):
     return render(request, "commerce/buyer_account.html", {
         "language": language, "retail_ui": True,
         "profile": account.profile(user), "orders": sales.visible_orders(user).order_by("-created_at", "pk")[:30],
-        "notifications": inbox.listing(user, 0, 15)["items"],
+        "notifications": inbox.listing(user, 0, NOTIFICATION_LIMIT)["items"],
         "addresses": account.address_queryset(user), "languages": ContentPage.Language.choices,
         "favorites": favorites["items"],
         "previous_favorites": urlencode({"offset": max(0, offset - limit), "limit": limit}) if offset else "",
