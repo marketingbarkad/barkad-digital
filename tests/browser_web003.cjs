@@ -161,6 +161,32 @@ async function storefront(page, options, gopay) {
   const gopayLabel = 'GoPay · тестовая оплата';
   if (gopay) await paymentMethod.selectOption({ label: gopayLabel });
   const ordersEndpoint = '**/api/v1/orders';
+  const confirm = page.getByRole('button', { name: 'Подтвердить заказ' });
+  const retryOrder = page.getByRole('button', { name: 'Повторить подтверждение заказа', exact: true });
+  const expiredAttempts = [];
+  if (!mobile) {
+    await page.route(ordersEndpoint, async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      expiredAttempts.push(request.headers()['idempotency-key']);
+      if (expiredAttempts.length === 1) return route.abort('failed');
+      return route.fulfill({ status: 409, json: { code: 'quote_expired', message: 'Пересчитайте корзину.' } });
+    });
+    await confirm.press('Enter');
+    await retryOrder.waitFor();
+    await retryOrder.press('Enter');
+    await status.getByText('Пересчитайте корзину.', { exact: true }).waitFor();
+    assert.ok(expiredAttempts[0]);
+    assert.deepEqual(expiredAttempts, [expiredAttempts[0], expiredAttempts[0]]);
+    assert.equal(await address.inputValue(), typedAddress);
+    assert.equal(await address.getAttribute('readonly'), null);
+    assert.equal(await confirm.isDisabled(), true);
+    await page.unroute(ordersEndpoint);
+    const calculate = page.getByRole('button', { name: 'Рассчитать', exact: true });
+    assert.equal(await calculate.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await summary.getByText('К оплате', { exact: true }).waitFor();
+  }
   const submissions = [];
   let committedOrder;
   await page.route(ordersEndpoint, async (route) => {
@@ -174,13 +200,11 @@ async function storefront(page, options, gopay) {
     committedOrder = response.ok() ? await response.json() : null;
     await route.abort('failed');
   });
-  const confirm = page.getByRole('button', { name: 'Подтвердить заказ' });
   await confirm.press('Enter');
   await status.filter({ hasText: 'Проверьте подключение к сети.' }).waitFor();
   assert.ok(committedOrder?.id, 'The server must have created the order before the response was lost');
   assert.equal(await address.inputValue(), typedAddress);
   assert.equal(await address.getAttribute('readonly'), '');
-  const retryOrder = page.getByRole('button', { name: 'Повторить подтверждение заказа', exact: true });
   await retryOrder.waitFor();
   assert.equal(await retryOrder.evaluate((button) => button === document.activeElement), true);
   assert.match(await retryOrder.getAttribute('aria-describedby'), /\bstatus\b/);
@@ -206,6 +230,7 @@ async function storefront(page, options, gopay) {
   assert.equal(orderId, committedOrder.id);
   assert.equal(submissions.length, 2);
   assert.ok(submissions[0].key);
+  if (!mobile) assert.notEqual(submissions[0].key, expiredAttempts[0]);
   assert.deepEqual(submissions[1], submissions[0]);
   await confirm.waitFor();
   assert.equal(await confirm.getAttribute('aria-describedby'), null);
