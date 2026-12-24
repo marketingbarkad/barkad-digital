@@ -59,7 +59,7 @@ async function run() {
     assert.equal(await confirm.isDisabled(), true);
     await calculate.click();
     await summary.getByText('К оплате', { exact: true }).waitFor();
-    const status = page.getByRole('status');
+    const status = page.locator('#status');
     await confirm.click();
     await status.filter({ hasText: /Заказ принят/ }).waitFor();
     const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];

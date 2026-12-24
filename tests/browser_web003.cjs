@@ -199,11 +199,22 @@ async function businessEntry(page, options) {
   await page.waitForURL('**/business/account/overview/');
   await page.getByRole('heading', { name: 'Обзор закупок' }).waitFor();
   await fits(page);
+  const windowsRoute = '**/api/v1/delivery/windows*';
+  await page.route(windowsRoute, (route) => route.abort());
   await page.getByRole('navigation', { name: 'Разделы кабинета' }).getByRole('link', { name: 'Оптовый каталог' }).click();
   await page.getByRole('heading', { name: 'Оптовый каталог' }).waitFor();
-  assert.equal(await page.locator('#windows-status').getAttribute('role'), 'status');
-  assert.match(await page.getByLabel('Адрес доставки').getAttribute('aria-describedby'), /\bwindows-status\b/);
+  const status = page.getByRole('status').filter({ hasText: 'Не удалось загрузить интервалы доставки' });
+  await status.waitFor();
+  const address = page.getByLabel('Адрес доставки');
+  assert.match(await address.getAttribute('aria-describedby'), /\bwindows-status\b/);
+  const retry = page.getByRole('button', { name: 'Повторить загрузку интервалов' });
+  assert.equal(await retry.getAttribute('aria-describedby'), 'windows-status');
   await fits(page);
+  await page.unroute(windowsRoute);
+  await retry.press('Enter');
+  await retry.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#windows-status').textContent(), '');
+  assert.equal(await address.evaluate((input) => input === document.activeElement), true);
 }
 
 async function run() {

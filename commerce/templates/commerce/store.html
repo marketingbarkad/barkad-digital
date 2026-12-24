@@ -74,7 +74,7 @@
           <fieldset class="checkout-step">
             <legend>{% retail 'Доставка' %}</legend>
             <label for="address">{% retail 'Адрес доставки' %}</label>
-            <input id="address" autocomplete="street-address" maxlength="400" list="saved-addresses" required>
+            <input id="address" autocomplete="street-address" aria-describedby="windows-status" maxlength="400" list="saved-addresses" required>
             <p id="address-error" class="field-error" hidden></p>
             <p id="address-draft" class="form-hint" hidden></p>
             <datalist id="saved-addresses">
@@ -85,8 +85,8 @@
               <select id="delivery-window"></select>
               <p id="delivery-window-error" class="field-error" hidden></p>
             </div>
-            <p id="windows-status" class="form-hint" aria-live="polite" hidden></p>
-            <button type="button" id="retry-windows" hidden>{% retail 'Повторить загрузку интервалов' %}</button>
+            <p id="windows-status" class="form-hint" role="status"></p>
+            <button type="button" id="retry-windows" aria-describedby="windows-status" hidden>{% retail 'Повторить загрузку интервалов' %}</button>
           </fieldset>
           <fieldset class="checkout-step">
             <legend>{% retail 'Оплата и скидки' %}</legend>

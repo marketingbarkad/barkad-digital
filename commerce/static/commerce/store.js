@@ -217,13 +217,12 @@ async function loadWindows() {
     }
     if (selected !== windowPicker.value) clearQuote();
     document.querySelector('#interval-field').hidden = windows.length === 0;
-    windowsStatus.hidden = true;
+    windowsStatus.textContent = '';
     const restoreFocus = document.activeElement === retryWindows;
     retryWindows.hidden = true;
     if (restoreFocus) (windows.length ? windowPicker : address).focus();
   } catch {
     windowsStatus.textContent = t('Не удалось загрузить интервалы доставки. Адрес можно ввести вручную.');
-    windowsStatus.hidden = false;
     retryWindows.hidden = false;
   } finally {
     loadingWindows = false;
