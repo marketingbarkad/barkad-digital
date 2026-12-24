@@ -114,9 +114,14 @@ async function run() {
     const navBox = await accountNav.boundingBox();
     const ordersBox = await page.locator('#orders').boundingBox();
     assert.ok(navBox.x + navBox.width < ordersBox.x);
-    await page.getByRole('link', { name: order, exact: true }).click();
+    await page.getByRole('link', { name: order, exact: true }).press('Enter');
     await page.getByRole('heading', { name: 'Буйрутма', exact: true }).waitFor();
     await page.locator('#order-stage').getByText('Буйрутма кабыл алынды').waitFor();
+    const tracking = page.locator('#order-stage').locator('..');
+    const history = tracking.getByRole('list');
+    await history.getByRole('listitem').filter({ hasText: 'Буйрутма кабыл алынды' })
+      .and(history.locator('[aria-current="step"]')).waitFor();
+    assert.equal(await history.locator('[aria-current]').count(), 1);
     console.log('PASS: Kyrgyz storefront, purchase, account language switching and order history');
   } finally {
     await browser.close();

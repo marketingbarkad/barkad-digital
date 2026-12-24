@@ -19,10 +19,10 @@
       <time datetime="{{ tracking.delivery_window.ends_at|date:'c' }}">{{ tracking.delivery_window.ends_at|date:"d.m.Y H:i" }}</time>
     {% else %}{% retail 'Интервал не указан' %}{% endif %}</dd>
   </dl>
-  <h3>{% retail 'История заказа' %}</h3>
-  <ol class="tracking-events">
+  <h3 id="tracking-history-title">{% retail 'История заказа' %}</h3>
+  <ol class="tracking-events" role="list" aria-labelledby="tracking-history-title">
     {% for event in tracking.events %}
-    <li class="tracking-event"{% if forloop.last %} aria-current="true"{% endif %}>
+    <li class="tracking-event"{% if forloop.last and event.label == tracking.label %} aria-current="step"{% endif %}>
       <span>{% retail event.label %}</span>
       <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d.m.Y H:i" }}</time>
     </li>

@@ -441,7 +441,7 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 .tracking-facts dt { font-weight: 650; }
 .tracking-facts dd { margin: 0 0 .55rem; }
 .tracking-event { display: grid; gap: .15rem; padding: .4rem .65rem .4rem .85rem; border-inline-start: 2px solid var(--line); }
-.tracking-event[aria-current="true"] { border-inline-start-color: var(--red); background: var(--cream); font-weight: 650; }
+.tracking-event[aria-current="step"] { border-inline-start-color: var(--red); background: var(--cream); font-weight: 650; }
 .retail-reward-hero { background: var(--rail); color: white; border-radius: var(--radius); padding: clamp(1rem, 4vw, 2rem); margin-block-end: 1rem; }
 .retail-reward-hero :is(h1, h2) { margin-block-end: .5rem; }
 .retail-reward-hero p:last-child { margin-block-end: 0; }
