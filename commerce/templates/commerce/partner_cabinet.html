@@ -57,7 +57,7 @@
             <div class="partner-catalog-product-buy">
               <p><strong class="partner-price">{{ item.unit_price_minor|som }}</strong> / {{ item.unit }}</p>
               <p class="partner-stock">Доступно {{ item.available }} · кратность {{ item.multiple }}</p>
-              <button type="button" data-sku="{{ item.sku }}" data-name="{{ item.name }}" data-step="{{ item.multiple }}"
+              <button type="button" aria-label="В корзину: {{ item.name }}" data-sku="{{ item.sku }}" data-name="{{ item.name }}" data-step="{{ item.multiple }}"
                 {% if item.available < item.multiple %}disabled{% endif %}>В корзину</button>
             </div>
           </article>
