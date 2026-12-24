@@ -684,7 +684,7 @@ if (submission) {
   address.value = submission.data.address;
   if (partnerPhone) partnerPhone.value = submission.data.contact;
   if (submission.data.payment_method === 'gopay' && ![...paymentMethod.options].some(option => option.value === 'gopay')) {
-    restoredPaymentOption = new Option('GoPay', 'gopay');
+    restoredPaymentOption = new Option(t('GoPay · тестовая оплата'), 'gopay');
     paymentMethod.add(restoredPaymentOption);
   }
   paymentMethod.value = submission.data.payment_method;
