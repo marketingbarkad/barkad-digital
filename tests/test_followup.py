@@ -588,7 +588,7 @@ class ExceptionFlowTests(TestCase):
                          (str(order.pk), str(claim.pk), "claim_discussion", False))
         self.assertNotIn(secret, str(notice))
         page = self.client.get(cabinet)
-        self.assertContains(page, f'<a href="{thread}">{label}</a>')
+        self.assertContains(page, f'<a id="partner-notice-title-{notice["id"]}" href="{thread}">{label}</a>', html=True)
         self.assertNotContains(page, secret)
         read_path = f'/notifications/{notice["id"]}/read'
         self.assertEqual(self.post(read_path, {}).status_code, 200)

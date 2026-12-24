@@ -165,7 +165,7 @@
           {% if row.visible_photos %}
           <ul>
             {% for photo in row.visible_photos %}
-            <li><a href="{% url 'claim_photo_file' row.pk photo.pk %}">{% retail 'Фото' %} {{ forloop.counter }}</a></li>
+            <li><a id="claim-photo-{{ photo.pk }}" href="{% url 'claim_photo_file' row.pk photo.pk %}">{% retail 'Фото' %} {{ forloop.counter }}</a></li>
             {% endfor %}
           </ul>
           {% endif %}

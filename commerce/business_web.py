@@ -435,9 +435,10 @@ def customer_order(request, order_id, *, partner):
         order_context = partner_history_query(request.GET, PartnerOrderFilters(request.GET))
     order_url = reverse(order_page_name, kwargs={"order_id": order_id}, query=order_context or None)
 
-    def claim_order_url(claim_id):
+    def claim_order_url(claim_id, *, photo_id=None):
+        fragment = f"claim-photo-{photo_id}" if photo_id else f"claim-{claim_id}"
         return reverse(order_page_name, kwargs={"order_id": order_id},
-                       query=order_context | {"claim": claim_id}, fragment=f"claim-{claim_id}")
+                       query=order_context | {"claim": claim_id}, fragment=fragment)
 
     try:
         if partner:
@@ -460,23 +461,25 @@ def customer_order(request, order_id, *, partner):
             claims.visible_claims(request.user).filter(line__order_id=order_id), request.user,
         )
         cases = list(claim_rows[:60])
+        requested_claim = request.GET.get("claim")
+        if requested_claim:
+            try:
+                focused_claim = str(uuid.UUID(requested_claim))
+            except ValueError:
+                pass
+        if focused_claim and all(str(case.pk) != focused_claim for case in cases):
+            older_case = claim_rows.filter(pk=focused_claim).first()
+            if older_case is not None:
+                cases.insert(0, older_case)
         if partner:
             histories = {case["id"]: case["history"] for case in details["claim_cases"]}
             for case in cases:
-                case.decision_history = histories.get(str(case.pk), [])
-            requested_claim = request.GET.get("claim")
-            if requested_claim:
-                try:
-                    focused_claim = str(uuid.UUID(requested_claim))
-                except ValueError:
-                    pass
-            if focused_claim and focused_claim not in histories:
-                older_case = claim_rows.filter(pk=focused_claim).first()
-                if older_case is not None:
-                    older_case.decision_history = list(older_case.decisions.order_by("created_at", "pk").values(
+                case_id = str(case.pk)
+                case.decision_history = histories.get(case_id, [])
+                if case_id == focused_claim and case_id not in histories:
+                    case.decision_history = list(case.decisions.order_by("created_at", "pk").values(
                         "state", "reason", "created_at",
                     ))
-                    cases.insert(0, older_case)
         payment_available = details["payment_method"] == "gopay" and gopay.enabled()
         if details["payment_method"] == "gopay":
             saved = GoPayPayment.objects.filter(order_id=order_id).first()
@@ -490,10 +493,8 @@ def customer_order(request, order_id, *, partner):
             flow = data.get("flow")
             if flow == "claim_photo":
                 claim_id = identity(data.get("claim_id"))
-                claim_photos.add_photo(request.user, claim_id, request.FILES.get("file"), order_id=order_id)
-                if partner:
-                    return redirect(claim_order_url(claim_id))
-                return redirect(order_url)
+                saved, _ = claim_photos.add_photo(request.user, claim_id, request.FILES.get("file"), order_id=order_id)
+                return redirect(claim_order_url(claim_id, photo_id=saved["id"]))
             if flow in {"payment_start", "payment_refresh"}:
                 action = gopay.start if flow == "payment_start" else gopay.refresh
                 action(request.user, order_id)
