@@ -395,7 +395,9 @@ async function act(run, form, feedback) {
       .find((input) => input && input.form === form);
     const message = error instanceof TypeError ? t('Проверьте подключение к сети.') : t(error.message);
     if (feedback) feedback.textContent = message;
-    else showError(message, field);
+    else if (form === orderForm && submission) {
+      status.textContent = message + ' ' + t('Повторите подтверждение, чтобы узнать результат предыдущего запроса.');
+    } else showError(message, field);
   } finally {
     busy = false;
   }
@@ -743,8 +745,16 @@ orderForm.addEventListener('submit', (event) => {
         windowPicker.disabled = false;
         paymentMethod.disabled = false;
         clearQuote();
+      } else if (submission) {
+        confirm.textContent = t('Повторить подтверждение заказа');
+        confirm.setAttribute('aria-describedby', status.id);
       }
       throw error;
+    } finally {
+      if (!submission) {
+        confirm.textContent = t('Подтвердить заказ');
+        confirm.removeAttribute('aria-describedby');
+      }
     }
   }, orderForm);
 });
