@@ -9,6 +9,10 @@ const profiles = [
   ['desktop 1440 × 900', { viewport: { width: 1440, height: 900 } }],
 ];
 
+if (process.env.BARKAD_BROWSER_GOPAY === '1') {
+  profiles.push(['phone 320 × 720, GoPay', profiles[0][1], true]);
+}
+
 async function fits(page) {
   const [pageWidth, viewportWidth] = await page.evaluate(() => [
     document.documentElement.scrollWidth, document.documentElement.clientWidth,
@@ -32,7 +36,7 @@ async function warnsBeforeLeaving(page) {
   return page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
 }
 
-async function storefront(page, options) {
+async function storefront(page, options, gopay) {
   const mobile = options.isMobile;
   await page.goto(base);
   await fits(page);
@@ -153,6 +157,9 @@ async function storefront(page, options) {
   await address.fill(typedAddress);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
   await summary.getByText('К оплате', { exact: true }).waitFor();
+  const paymentMethod = page.getByLabel('Способ оплаты');
+  const gopayLabel = 'GoPay · тестовая оплата';
+  if (gopay) await paymentMethod.selectOption({ label: gopayLabel });
   const ordersEndpoint = '**/api/v1/orders';
   const submissions = [];
   let committedOrder;
@@ -186,6 +193,11 @@ async function storefront(page, options) {
     assert.equal(await address.inputValue(), typedAddress);
     assert.equal(await address.getAttribute('readonly'), '');
     assert.match(await status.textContent(), /Повторите подтверждение/);
+    if (gopay) {
+      assert.equal(await paymentMethod.inputValue(), 'gopay');
+      assert.equal(await paymentMethod.isDisabled(), true);
+      assert.equal(await paymentMethod.locator('option:checked').textContent(), gopayLabel);
+    }
   }
   await retryOrder.press('Enter');
   const accepted = status.filter({ hasText: 'Заказ принят' });
@@ -198,11 +210,22 @@ async function storefront(page, options) {
   await confirm.waitFor();
   assert.equal(await confirm.getAttribute('aria-describedby'), null);
   await page.unroute(ordersEndpoint);
-  const orderLink = accepted.getByRole('link', { name: 'Открыть заказ', exact: true });
+  const linkName = gopay ? 'Открыть заказ и статус оплаты' : 'Открыть заказ';
+  const orderLink = accepted.getByRole('link', { name: linkName, exact: true });
   await orderLink.waitFor();
   assert.equal(await orderLink.getAttribute('href'), `/account/orders/${orderId}/`);
   assert.equal(await orderLink.evaluate((link) => link === document.activeElement), true);
-  await page.reload();
+  if (gopay) {
+    assert.equal(submissions[0].body.payment_method, 'gopay');
+    assert.equal(committedOrder.payment_status, 'unpaid');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`**/account/orders/${orderId}/`);
+    await page.getByRole('heading', { name: gopayLabel, exact: true }).waitFor();
+    await page.getByText('Оплата станет доступна после подтверждения обмена по заказу.', { exact: true }).waitFor();
+    await page.goto(base);
+  } else {
+    await page.reload();
+  }
   assert.equal(await address.inputValue(), '');
   await fits(page);
 }
@@ -269,14 +292,16 @@ async function run() {
   const browser = await launchBrowser();
   const failures = [];
   try {
-    for (const [name, options] of profiles) {
-      for (const [journey, test] of [['checkout', storefront], ['B2B sign-in', businessEntry]]) {
+    for (const [name, options, gopay] of profiles) {
+      const journeys = [['checkout', storefront]];
+      if (!gopay) journeys.push(['B2B sign-in', businessEntry]);
+      for (const [journey, test] of journeys) {
         const page = await newPage(browser, options);
         page.setDefaultTimeout(5000);
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));
         try {
-          await test(page, options);
+          await test(page, options, gopay);
           assert.deepEqual(errors, []);
           console.log(`PASS: ${name}, ${journey}`);
         } catch (error) {
