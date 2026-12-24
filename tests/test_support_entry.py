@@ -71,8 +71,10 @@ class PartnerSupportEntryTests(TestCase):
         form = {"flow": "notification_read", "event_id": reject.pk}
         self.assertEqual(self.client.post(south_url, form).status_code, 404)
         self.assertFalse(NotificationReceipt.objects.filter(event=reject).exists())
-        self.assertRedirects(self.client.post(north_url, form), north_url + "#partner-notifications")
-        self.assertRedirects(self.client.post(north_url, form), north_url + "#partner-notifications")
+        target = f"partner-notification-{reject.pk}"
+        for _ in range(2):
+            self.assertRedirects(self.client.post(north_url, form), f"{north_url}#{target}")
+        self.assertContains(self.client.get(north_url), f'<li id="{target}" tabindex="-1"')
         self.assertEqual(NotificationReceipt.objects.filter(event=reject, user=partner).count(), 1)
         self.assertContains(self.client.get(north_url), "Прочитано")
         flags = {row["id"]: row["read"] for row in self.client.get(api).json()["items"]}
@@ -112,7 +114,10 @@ class PartnerSupportEntryTests(TestCase):
         filtered = self.client.get(unread)
         self.assertContains(filtered, "Непрочитанных: 30")
         self.assertNotContains(filtered, "Претензия отклонена")
-        all_items = self.client.get(f"{base}&notifications_page=2")
+        all_page = f"{base}&notifications_page=2"
+        self.assertRedirects(self.client.post(all_page, {"flow": "notification_read", "event_id": oldest.pk}),
+                             f"{all_page}#partner-notification-{oldest.pk}")
+        all_items = self.client.get(all_page)
         self.assertContains(all_items, "Претензия отклонена")
         self.assertContains(all_items, "Прочитано")
         self.assertTrue(NotificationReceipt.objects.filter(event=oldest, user=partner).exists())

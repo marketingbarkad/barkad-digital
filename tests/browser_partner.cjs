@@ -116,6 +116,23 @@ async function run() {
     await page.getByText('Запрос на отмену · На рассмотрении').waitFor();
     const repeatPath = await page.getByRole('link', { name: 'Повторить заказ' }).getAttribute('href');
     await page.getByRole('link', { name: 'Вернуться в кабинет' }).click();
+    await page.setViewportSize({ width: 320, height: 820 });
+    const notices = page.locator('#partner-notifications');
+    const forOrder = notices.getByRole('listitem').filter({
+      has: page.locator(`a[href="/business/account/orders/${id}/"]`),
+    });
+    const acceptedNotice = forOrder.filter({ hasText: 'Заказ принят' });
+    await acceptedNotice.getByRole('button', { name: 'Отметить прочитанным: Заказ принят' }).press('Enter');
+    await acceptedNotice.getByText('Прочитано', { exact: true }).waitFor();
+    assert.equal(await acceptedNotice.evaluate(row => row === document.activeElement), true);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await notices.getByRole('link', { name: 'Непрочитанные' }).press('Enter');
+    const cancellationNotice = forOrder.filter({ hasText: 'Запрос на отмену зарегистрирован' });
+    await cancellationNotice.getByRole('button', { name: /Отметить прочитанным/ }).press('Enter');
+    await cancellationNotice.waitFor({ state: 'hidden' });
+    assert.equal(new URL(page.url()).searchParams.get('notification_status'), 'unread');
+    assert.equal(await notices.evaluate(section => section === document.activeElement), true);
     await page.getByRole('button', { name: 'В корзину' }).first().click();
     await savedItem.waitFor();
     await page.getByRole('button', { name: 'В корзину' }).first().click();
