@@ -24,10 +24,10 @@ async function run() {
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
     await page.getByLabel('Товарды издөө').waitFor();
     assert.equal(await page.locator('.retail-account-compact').innerText(), 'Кабинети');
-    const add = page.getByRole('button', { name: 'Себетке кошуу', exact: true }).first();
-    const card = page.locator('.product').filter({
-      has: page.getByRole('button', { name: 'Себетке кошуу', exact: true }),
-    }).first();
+    const card = page.locator('.product').filter({ has: page.locator('.product-add:not(:disabled)') }).first();
+    const productName = await card.locator('h3 a').innerText();
+    const add = card.getByRole('button', { name: `Себетке кошуу: ${productName}`, exact: true });
+    await add.waitFor();
     await card.locator('h3 a').click();
     await page.getByRole('link', { name: 'Каталогдон көрүү' }).click();
     await page.evaluate(() => localStorage.setItem('barkad.cart.v1:guest', JSON.stringify([

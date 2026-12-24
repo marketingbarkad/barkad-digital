@@ -66,7 +66,9 @@ async function storefront(page, options) {
     await business.waitFor();
   }
 
-  const add = page.getByRole('button', { name: 'В корзину', exact: true }).first();
+  const add = page.locator('.product-add:not(:disabled)').first();
+  const productName = await add.getAttribute('data-name');
+  await page.getByRole('button', { name: `В корзину: ${productName}`, exact: true }).first().waitFor();
   await add.click();
   await add.click();
   if (mobile) {

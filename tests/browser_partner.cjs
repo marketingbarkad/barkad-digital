@@ -23,6 +23,7 @@ async function run() {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const add = page.getByRole('button', { name: 'В корзину' }).first();
     const name = await add.getAttribute('data-name');
+    await page.getByRole('button', { name: `В корзину: ${name}`, exact: true }).waitFor();
     const step = await add.getAttribute('data-step');
     await add.click();
     const savedItem = page.locator('#basket li').filter({ hasText: name + ' × ' + step });
