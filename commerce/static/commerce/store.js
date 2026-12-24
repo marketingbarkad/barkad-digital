@@ -722,13 +722,15 @@ orderForm.addEventListener('submit', (event) => {
         replaceBasket(latestCart);
       }
       status.textContent = t('Заказ принят. Номер') + ' ' + order.id;
-      if (paymentMethod.value === 'gopay' && order.payment_status !== 'paid') {
-        const details = document.createElement('a');
-        details.className = 'button';
-        const prefix = site ? '/business/account/orders/' : '/account/orders/';
-        details.href = prefix + encodeURIComponent(order.id) + '/';
-        details.textContent = t('Открыть заказ и статус оплаты');
-        status.append(document.createElement('br'), details);
+      const details = document.createElement('a');
+      details.className = 'button';
+      const prefix = site ? '/business/account/orders/' : '/account/orders/';
+      details.href = prefix + encodeURIComponent(order.id) + '/';
+      const awaitingPayment = paymentMethod.value === 'gopay' && order.payment_status !== 'paid';
+      details.textContent = t(awaitingPayment ? 'Открыть заказ и статус оплаты' : 'Открыть заказ');
+      status.append(document.createElement('br'), details);
+      if (document.activeElement === confirm || document.activeElement === document.body) {
+        details.focus();
       }
     } catch (error) {
       if (error.status && error.status < 500) {
