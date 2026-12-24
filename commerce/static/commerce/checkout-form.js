@@ -28,6 +28,7 @@ export function clearFieldError(field) {
 
 export function trackOrderDraft(form, address, cartKey, translate) {
   const key = 'barkad.checkout.address.v1:' + cartKey;
+  const submissionKey = 'barkad.checkout.submission.v1:' + cartKey;
   const note = document.querySelector('#address-draft');
   const otherFields = [...form.querySelectorAll('input, select')].filter((field) => field !== address);
   let baseline = new Map(otherFields.map((field) => [field, field.value]));
@@ -81,8 +82,30 @@ export function trackOrderDraft(form, address, cartKey, translate) {
   });
 
   return {
-    setPending(value) {
-      orderPending = value;
+    restoreSubmission() {
+      try {
+        const raw = sessionStorage.getItem(submissionKey);
+        if (!raw || raw.length > 160000) return;
+        const pending = JSON.parse(raw);
+        const data = pending?.data;
+        if (typeof pending?.key !== 'string' || !/^[a-f0-9-]{36}$/.test(pending.key)
+            || typeof data?.address !== 'string' || data.address.length > address.maxLength
+            || typeof data.contact !== 'string' || typeof data.quote !== 'string'
+            || !['cash_on_delivery', 'gopay'].includes(data.payment_method)
+            || (pending.savedCart !== null && typeof pending.savedCart !== 'string')) return;
+        return pending;
+      } catch {
+        // The current tab may have storage disabled.
+      }
+    },
+    setPending(submission) {
+      orderPending = Boolean(submission);
+      try {
+        if (submission) sessionStorage.setItem(submissionKey, JSON.stringify(submission));
+        else sessionStorage.removeItem(submissionKey);
+      } catch {
+        // Retry remains available while the page stays open.
+      }
       updateWarning();
     },
     complete() {
@@ -90,6 +113,7 @@ export function trackOrderDraft(form, address, cartKey, translate) {
       addressAtRisk = false;
       baseline = new Map(otherFields.map((field) => [field, field.value]));
       try {
+        sessionStorage.removeItem(submissionKey);
         sessionStorage.removeItem(key);
       } catch {
         // The submitted order already retains the delivery address.

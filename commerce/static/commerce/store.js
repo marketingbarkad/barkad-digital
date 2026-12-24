@@ -48,7 +48,7 @@ const orderDraft = cartAccount ? trackOrderDraft(orderForm, address, cartKey, t)
 let items = readCart(cartKey);
 let cartRevision = 0;
 let quote;
-let submission;
+let submission = orderDraft?.restoreSubmission();
 let busy = false;
 let loadingWindows = false;
 let paymentRefresh = 0;
@@ -189,7 +189,7 @@ function clearQuote() {
     basket.querySelectorAll('.partner-basket-price').forEach((price) => price.remove());
   }
   quote = undefined;
-  confirm.disabled = true;
+  confirm.disabled = !submission;
   if (orderSummary) {
     orderSummary.hidden = true;
     totalAnnouncement.textContent = '';
@@ -665,6 +665,35 @@ async function calculateQuote() {
   }
 }
 
+function lockOrderFields(locked) {
+  for (const field of [address, partnerPhone, promoCode, bonusInput].filter(Boolean)) {
+    field.readOnly = locked;
+  }
+  windowPicker.disabled = locked;
+  paymentMethod.disabled = locked;
+}
+
+function showOrderRetry() {
+  confirm.textContent = t('Повторить подтверждение заказа');
+  confirm.setAttribute('aria-describedby', status.id);
+  confirm.disabled = false;
+}
+
+let restoredPaymentOption;
+if (submission) {
+  address.value = submission.data.address;
+  if (partnerPhone) partnerPhone.value = submission.data.contact;
+  if (submission.data.payment_method === 'gopay' && ![...paymentMethod.options].some(option => option.value === 'gopay')) {
+    restoredPaymentOption = new Option('GoPay', 'gopay');
+    paymentMethod.add(restoredPaymentOption);
+  }
+  paymentMethod.value = submission.data.payment_method;
+  lockOrderFields(true);
+  orderDraft.setPending(submission);
+  status.textContent = t('Повторите подтверждение, чтобы узнать результат предыдущего запроса.');
+  showOrderRetry();
+}
+
 orderForm.addEventListener('submit', (event) => {
   event.preventDefault();
   if (event.submitter !== confirm) {
@@ -688,27 +717,17 @@ orderForm.addEventListener('submit', (event) => {
         address: address.value, payment_method: paymentMethod.value,
       }};
     }
-    orderDraft?.setPending(true);
-    address.readOnly = true;
-    if (partnerPhone) partnerPhone.readOnly = true;
-    if (promoCode) promoCode.readOnly = true;
-    if (bonusInput) bonusInput.readOnly = true;
-    windowPicker.disabled = true;
-    paymentMethod.disabled = true;
+    orderDraft?.setPending(submission);
+    lockOrderFields(true);
     try {
       const order = await request('/orders', submission);
-      const savedCart = submission.savedCart;
+      const { savedCart, data } = submission;
       submission = undefined;
-      address.readOnly = false;
-      if (partnerPhone) partnerPhone.readOnly = false;
-      if (promoCode) promoCode.readOnly = false;
+      lockOrderFields(false);
       if (bonusInput) {
-        bonusInput.readOnly = false;
         bonusInput.value = '';
         loadPaymentMethods().catch(() => {});
       }
-      windowPicker.disabled = false;
-      paymentMethod.disabled = false;
       orderDraft?.complete();
       if (sharedOwner) {
         sharedVersion = null;
@@ -728,7 +747,7 @@ orderForm.addEventListener('submit', (event) => {
       details.className = 'button';
       const prefix = site ? '/business/account/orders/' : '/account/orders/';
       details.href = prefix + encodeURIComponent(order.id) + '/';
-      const awaitingPayment = paymentMethod.value === 'gopay' && order.payment_status !== 'paid';
+      const awaitingPayment = data.payment_method === 'gopay' && order.payment_status !== 'paid';
       details.textContent = t(awaitingPayment ? 'Открыть заказ и статус оплаты' : 'Открыть заказ');
       status.append(document.createElement('br'), details);
       if (document.activeElement === confirm || document.activeElement === document.body) {
@@ -737,23 +756,22 @@ orderForm.addEventListener('submit', (event) => {
     } catch (error) {
       if (error.status && error.status < 500) {
         submission = undefined;
-        orderDraft?.setPending(false);
-        address.readOnly = false;
-        if (partnerPhone) partnerPhone.readOnly = false;
-        if (promoCode) promoCode.readOnly = false;
-        if (bonusInput) bonusInput.readOnly = false;
-        windowPicker.disabled = false;
-        paymentMethod.disabled = false;
+        orderDraft?.setPending(null);
+        lockOrderFields(false);
         clearQuote();
       } else if (submission) {
-        confirm.textContent = t('Повторить подтверждение заказа');
-        confirm.setAttribute('aria-describedby', status.id);
+        showOrderRetry();
       }
       throw error;
     } finally {
       if (!submission) {
         confirm.textContent = t('Подтвердить заказ');
         confirm.removeAttribute('aria-describedby');
+        if (restoredPaymentOption) {
+          restoredPaymentOption.remove();
+          restoredPaymentOption = undefined;
+          loadPaymentMethods().catch(() => {});
+        }
       }
     }
   }, orderForm);
