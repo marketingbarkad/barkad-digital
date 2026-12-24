@@ -65,8 +65,15 @@ class ClaimPhotoTests(TestCase):
         mobile = Client()
         entries = mobile.get(self.photos_url, **self.token)
         self.assertEqual(entries.status_code, 200)
-        url = entries.json()["items"][0]["url"]
-        self.assertContains(self.browser.get(self.order_url), url)
+        saved = entries.json()["items"][0]
+        url = saved["url"]
+        target = f"claim-photo-{saved['id']}"
+        destination = f"{self.order_url}?claim={self.claim_id}#{target}"
+        self.assertRedirects(uploaded, destination)
+        self.assertContains(self.browser.get(destination), f'<a id="{target}" href="{url}">Фото 1</a>', html=True)
+        replay = self.browser.post(self.order_url, {"flow": "claim_photo", "claim_id": self.claim_id, "file": photo()})
+        self.assertRedirects(replay, destination)
+        self.assertEqual(mobile.get(self.photos_url, **self.token).json()["items"], [saved])
         order = mobile.get(f"/api/v1/orders/{self.order.pk}", **self.token).json()
         self.assertEqual(order["claim_photo_cases"], [{"id": self.claim_id, "sku": self.product.sku}])
 
@@ -127,12 +134,15 @@ class ClaimPhotoTests(TestCase):
         membership = Membership.objects.create(user=self.owner, site=site)
         Membership.objects.create(user=self.other, site=site)
         order_url = reverse("partner_order", args=(self.order.pk,))
-        uploaded = self.browser.post(order_url, {
+        uploaded = self.browser.post(f"{order_url}?claims_page=2", {
             "flow": "claim_photo", "claim_id": self.claim_id, "file": photo(),
         })
-        self.assertRedirects(uploaded, f"{order_url}?claim={self.claim_id}#claim-{self.claim_id}")
         mobile = Client()
-        url = mobile.get(self.photos_url, **self.token).json()["items"][0]["url"]
+        saved = mobile.get(self.photos_url, **self.token).json()["items"][0]
+        url = saved["url"]
+        target = f"claim-photo-{saved['id']}"
+        self.assertRedirects(uploaded, f"{order_url}?claims_page=2&claim={self.claim_id}#{target}")
+        self.assertContains(self.browser.get(uploaded.url), f'<a id="{target}" href="{url}">Фото 1</a>', html=True)
         colleague = Client()
         colleague.force_login(self.other)
         page = colleague.get(order_url)
