@@ -15,6 +15,7 @@ const orderSummary = document.querySelector('#order-summary');
 const orderTotals = document.querySelector('#order-totals');
 const totalAnnouncement = document.querySelector('#total-announcement');
 const confirm = document.querySelector('#confirm');
+const calculate = document.querySelector('#get-quote');
 const address = document.querySelector('#address');
 const storefront = document.querySelector('#storefront');
 const language = storefront ? document.documentElement.lang : 'ru';
@@ -82,9 +83,11 @@ function applyShared(snapshot) {
     return;
   }
   const needsQuote = Boolean(quote);
+  const focusCalculate = needsQuote && document.activeElement === confirm;
   sharedVersion = snapshot.version;
   replaceBasket(new Map(snapshot.lines.map(({ sku, ...row }) => [sku, { ...row, step: 1 }])));
   if (needsQuote) status.textContent = t('Корзина обновилась. Рассчитайте заказ снова.');
+  if (focusCalculate) calculate.focus();
 }
 
 function updateSharedBasketDetails(lines) {
@@ -761,7 +764,7 @@ orderForm.addEventListener('submit', (event) => {
         orderDraft?.setPending(null);
         lockOrderFields(false);
         clearQuote();
-        if (focusCalculate) document.getElementById('get-quote').focus();
+        if (focusCalculate) calculate.focus();
       } else if (submission) {
         showOrderRetry();
       }
