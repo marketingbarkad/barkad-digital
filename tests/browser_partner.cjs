@@ -60,9 +60,51 @@ async function run() {
     await calculate.click();
     await summary.getByText('К оплате', { exact: true }).waitFor();
     const status = page.locator('#status');
+    const site = await page.locator('#partner-cart').getAttribute('data-site');
+    const checkoutPage = page.url();
+    const endpoint = '**/api/v1/orders';
+    const requests = [];
+    let committedOrder;
+    const responseCodes = [];
+    await page.route(endpoint, async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      requests.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+      if (requests.length === 1) return route.abort('failed');
+      const response = await route.fetch();
+      responseCodes.push(response.status());
+      if (requests.length === 2) {
+        committedOrder = response.ok() ? await response.json() : null;
+        return route.abort('failed');
+      }
+      return route.fulfill({ response });
+    });
     await confirm.press('Enter');
+    const retry = page.getByRole('button', { name: 'Повторить подтверждение заказа', exact: true });
+    for (const attempt of [1, 2]) {
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('Проверьте подключение к сети.'));
+      assert.equal(requests.length, attempt);
+      page.once('dialog', (dialog) => dialog.accept());
+      await page.reload();
+      await retry.waitFor({ timeout: 5000 });
+      assert.equal(requests.length, attempt, 'Reload must wait for the buyer to confirm again');
+      assert.equal(page.url(), checkoutPage);
+      assert.equal(await page.locator('#partner-cart').getAttribute('data-site'), site);
+      assert.equal(await page.getByLabel('Телефон для доставки').inputValue(), '+996555010312');
+      assert.equal(await page.getByLabel('Адрес доставки').inputValue(), 'Бишкек, тестовая торговая точка');
+      await savedItem.waitFor();
+      await retry.press('Enter');
+    }
     await status.filter({ hasText: /Заказ принят/ }).waitFor();
     const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];
+    assert.equal(committedOrder?.site_id, site);
+    assert.equal(committedOrder?.id, id);
+    assert.equal(requests.length, 3);
+    assert.deepEqual(responseCodes, [201, 200], 'Create once and replay the accepted order');
+    assert.ok(requests[0].key);
+    assert.deepEqual(requests.slice(1), [requests[0], requests[0]]);
+    await page.unroute(endpoint);
+    await page.locator('#basket').getByText('Корзина пуста.', { exact: true }).waitFor();
     const orderLink = status.getByRole('link', { name: 'Открыть заказ', exact: true });
     await orderLink.waitFor({ timeout: 5000 });
     assert.equal(await orderLink.getAttribute('href'), `/business/account/orders/${id}/`);
@@ -147,7 +189,7 @@ async function run() {
     await page.reload();
     await savedItem.waitFor();
     assert.deepEqual(errors, []);
-    console.log('PASS: B2B session, wholesale quote, checkout and cancellation request');
+    console.log('PASS: B2B session, wholesale quote, checkout recovery after reload and cancellation request');
   } finally {
     await browser.close();
   }
