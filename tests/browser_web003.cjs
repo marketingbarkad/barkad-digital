@@ -178,6 +178,15 @@ async function storefront(page, options) {
   assert.equal(await retryOrder.evaluate((button) => button === document.activeElement), true);
   assert.match(await retryOrder.getAttribute('aria-describedby'), /\bstatus\b/);
   assert.match(await status.textContent(), /Повторите подтверждение/);
+  if (mobile) {
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.reload();
+    await retryOrder.waitFor();
+    assert.equal(submissions.length, 1, 'Reload must not submit without confirmation');
+    assert.equal(await address.inputValue(), typedAddress);
+    assert.equal(await address.getAttribute('readonly'), '');
+    assert.match(await status.textContent(), /Повторите подтверждение/);
+  }
   await retryOrder.press('Enter');
   const accepted = status.filter({ hasText: 'Заказ принят' });
   await accepted.waitFor();
