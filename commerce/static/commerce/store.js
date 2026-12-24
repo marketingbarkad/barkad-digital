@@ -755,7 +755,7 @@ orderForm.addEventListener('submit', (event) => {
       }
     } catch (error) {
       if (error.status && error.status < 500) {
-        const needsNewQuote = error.code === 'quote_expired' || error.code === 'quote_changed';
+        const needsNewQuote = ['quote_expired', 'quote_changed', 'cart_changed'].includes(error.code);
         const focusCalculate = needsNewQuote && document.activeElement === confirm;
         submission = undefined;
         orderDraft?.setPending(null);
