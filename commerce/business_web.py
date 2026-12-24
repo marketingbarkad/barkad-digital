@@ -21,6 +21,9 @@ from .contracts import Problem, bad_input, forbidden, identity, missing, natural
 from .models import GoPayPayment, PartnerApplication
 
 
+NOTIFICATIONS_PAGE_SIZE = 30
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def apply(request):
@@ -242,12 +245,17 @@ def cabinet(request):
                 event_id = int(request.POST.get("event_id", ""))
             except ValueError:
                 raise bad_input("event_id") from None
-            operations.mark_notification(
-                request.user, natural({"event_id": event_id}, "event_id", maximum=2**63 - 1), site=site,
-            )
+            event_id = natural({"event_id": event_id}, "event_id", maximum=2**63 - 1)
+            operations.mark_notification(request.user, event_id, site=site)
             if notice_page and int(notice_page) > 1:
                 notice_query = notice_query | {"notifications_page": int(notice_page)}
-            return redirect(reverse("partner_cabinet", query=notice_query, fragment="partner-notifications"))
+            fragment = "partner-notifications"
+            if not unread_only:
+                notice_ids = operations.notifications(request.user, site=site).values_list("pk", flat=True)
+                visible_ids = Paginator(notice_ids, NOTIFICATIONS_PAGE_SIZE).get_page(notice_page)
+                if event_id in visible_ids:
+                    fragment = f"partner-notification-{event_id}"
+            return redirect(reverse("partner_cabinet", query=notice_query, fragment=fragment))
     except Problem as error:
         return render(request, "commerce/partner_cabinet.html", {"error": str(error)}, status=error.status)
     order_filters = PartnerOrderFilters(request.GET)
@@ -312,7 +320,7 @@ def cabinet(request):
                         if claims_page.has_next() else "")
     notices = operations.notifications(request.user, site=site)
     unread_notices = notices.filter(already_read=False)
-    notices_page = Paginator(unread_notices if unread_only else notices, 30).get_page(notice_page)
+    notices_page = Paginator(unread_notices if unread_only else notices, NOTIFICATIONS_PAGE_SIZE).get_page(notice_page)
     visible_notice_query = notice_query | ({"notifications_page": notices_page.number} if notices_page.number > 1 else {})
     return render(request, "commerce/partner_cabinet.html", {
         "site": site, "memberships": memberships, "products": product_feed["items"],
