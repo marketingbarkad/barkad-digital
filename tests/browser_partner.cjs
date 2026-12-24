@@ -60,10 +60,15 @@ async function run() {
     await calculate.click();
     await summary.getByText('К оплате', { exact: true }).waitFor();
     const status = page.locator('#status');
-    await confirm.click();
+    await confirm.press('Enter');
     await status.filter({ hasText: /Заказ принят/ }).waitFor();
     const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];
-    await page.goto(base + '/business/account/orders/' + id + '/');
+    const orderLink = status.getByRole('link', { name: 'Открыть заказ', exact: true });
+    await orderLink.waitFor({ timeout: 5000 });
+    assert.equal(await orderLink.getAttribute('href'), `/business/account/orders/${id}/`);
+    assert.equal(await orderLink.evaluate((link) => link === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`**/business/account/orders/${id}/`);
     await page.getByLabel('Причина отмены').fill('Учебный запрос');
     await page.getByRole('button', { name: 'Запросить отмену' }).click();
     await page.getByText('Запрос на отмену · На рассмотрении').waitFor();

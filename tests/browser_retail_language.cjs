@@ -54,6 +54,7 @@ async function run() {
     await page.getByRole('button', { name: 'Буйрутманы ырастоо' }).click();
     await status.filter({ hasText: 'Буйрутма кабыл алынды' }).waitFor();
     const order = (await status.textContent()).match(/[0-9a-f-]{36}/)[0];
+    await status.getByRole('link', { name: 'Буйрутманы көрүү', exact: true }).waitFor();
 
     await page.goto(base);
     assert.equal(await page.locator('html').getAttribute('lang'), 'ky');

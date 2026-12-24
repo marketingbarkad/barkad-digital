@@ -153,8 +153,14 @@ async function storefront(page, options) {
   await address.fill(typedAddress);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
   await summary.getByText('К оплате', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
-  await status.filter({ hasText: 'Заказ принят' }).waitFor();
+  await page.getByRole('button', { name: 'Подтвердить заказ' }).press('Enter');
+  const accepted = status.filter({ hasText: 'Заказ принят' });
+  await accepted.waitFor();
+  const [orderId] = (await accepted.textContent()).match(/[0-9a-f-]{36}/);
+  const orderLink = accepted.getByRole('link', { name: 'Открыть заказ', exact: true });
+  await orderLink.waitFor();
+  assert.equal(await orderLink.getAttribute('href'), `/account/orders/${orderId}/`);
+  assert.equal(await orderLink.evaluate((link) => link === document.activeElement), true);
   await page.reload();
   assert.equal(await address.inputValue(), '');
   await fits(page);
