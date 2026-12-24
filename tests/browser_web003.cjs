@@ -104,6 +104,10 @@ async function storefront(page, options) {
   await address.fill(typedAddress);
   await page.getByText('Черновик адреса сохранён в этой вкладке.').waitFor();
   assert.equal(await warnsBeforeLeaving(page), false);
+  const deliveryStatus = page.locator('#windows-status');
+  assert.equal(await deliveryStatus.getAttribute('role'), 'status');
+  assert.equal(await deliveryStatus.getAttribute('hidden'), null);
+  assert.match(await address.getAttribute('aria-describedby'), /\bwindows-status\b/);
   const windowsRoute = '**/api/v1/delivery/windows*';
   await page.route(windowsRoute, (route) => route.abort());
   await page.reload();
@@ -113,6 +117,8 @@ async function storefront(page, options) {
 
   const retry = page.getByRole('button', { name: 'Повторить загрузку интервалов' });
   await retry.waitFor();
+  assert.match(await deliveryStatus.textContent(), /Не удалось загрузить интервалы доставки/);
+  assert.equal(await retry.getAttribute('aria-describedby'), 'windows-status');
   const failedRetry = page.waitForEvent('requestfailed',
     { predicate: (request) => request.url().includes('/delivery/windows') });
   await retry.press('Enter');
@@ -124,6 +130,8 @@ async function storefront(page, options) {
   await page.unroute(windowsRoute);
   await retry.press('Enter');
   await retry.waitFor({ state: 'hidden' });
+  assert.equal(await deliveryStatus.getAttribute('hidden'), null);
+  assert.equal(await deliveryStatus.textContent(), '');
   assert.equal(await address.evaluate((input) => input === document.activeElement), true);
   assert.equal(await address.inputValue(), typedAddress);
 
@@ -193,6 +201,8 @@ async function businessEntry(page, options) {
   await fits(page);
   await page.getByRole('navigation', { name: 'Разделы кабинета' }).getByRole('link', { name: 'Оптовый каталог' }).click();
   await page.getByRole('heading', { name: 'Оптовый каталог' }).waitFor();
+  assert.equal(await page.locator('#windows-status').getAttribute('role'), 'status');
+  assert.match(await page.getByLabel('Адрес доставки').getAttribute('aria-describedby'), /\bwindows-status\b/);
   await fits(page);
 }
 
