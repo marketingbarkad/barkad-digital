@@ -46,12 +46,50 @@ async function run() {
       phone: 'Телефон', request: 'Код суроо', demo: 'Сыноо коду:',
       code: 'Ырастоо коду', login: 'Кирүү',
     });
-    await page.getByLabel('Жеткирүү дареги').fill('Бишкек, Чүй 10');
-    await page.getByRole('button', { name: 'Эсептөө', exact: true }).click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ky');
+    const address = page.getByLabel('Жеткирүү дареги');
+    const calculate = page.getByRole('button', { name: 'Эсептөө', exact: true });
+    const confirm = page.getByRole('button', { name: 'Буйрутманы ырастоо' });
+    await address.fill('Бишкек, Чүй 10');
+    await calculate.click();
     const status = page.locator('#status');
     const summary = page.getByRole('region', { name: 'Буйрутмаңыз' });
     await summary.getByText('Төлөнө турган сумма', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Буйрутманы ырастоо' }).click();
+
+    const cartUrl = base + '/api/v1/cart?language=ky';
+    const orderUrl = '**/api/v1/orders';
+    const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'csrftoken').value;
+    const changeCart = async () => {
+      const cart = await (await page.request.get(cartUrl)).json();
+      const changed = await page.request.post(cartUrl, {
+        data: { action: 'adjust', sku: cart.lines[0].sku, version: cart.version, delta: 1 },
+        headers: { 'X-CSRFToken': csrf },
+      });
+      assert.equal(changed.status(), 200);
+    };
+
+    await confirm.focus();
+    await changeCart();
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await status.getByText('Себет жаңырды. Буйрутманы кайра эсептеңиз.', { exact: true }).waitFor();
+    await page.locator('#basket li').filter({ hasText: '× 2' }).waitFor();
+    await summary.waitFor({ state: 'hidden' });
+    assert.equal(await calculate.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await summary.getByText('Төлөнө турган сумма', { exact: true }).waitFor();
+
+    await page.route(orderUrl, async (route) => {
+      await changeCart();
+      await route.continue();
+    }, { times: 1 });
+    await confirm.press('Enter');
+    await status.getByText('Себет өзгөрдү. Товарларды текшерип, буйрутманы кайра эсептеңиз.', { exact: true }).waitFor();
+    await page.locator('#basket li').filter({ hasText: '× 3' }).waitFor();
+    assert.equal(await address.inputValue(), 'Бишкек, Чүй 10');
+    assert.equal(await calculate.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await summary.getByText('Төлөнө турган сумма', { exact: true }).waitFor();
+    await confirm.press('Enter');
     await status.filter({ hasText: 'Буйрутма кабыл алынды' }).waitFor();
     const order = (await status.textContent()).match(/[0-9a-f-]{36}/)[0];
     await status.getByRole('link', { name: 'Буйрутманы көрүү', exact: true }).waitFor();
