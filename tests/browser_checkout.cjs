@@ -99,7 +99,37 @@ async function run() {
     await page.getByLabel('Промокод').fill('');
     await page.getByRole('button', { name: 'Рассчитать' }).click();
     await summary.waitFor();
-    await page.getByRole('button', { name: 'Подтвердить заказ' }).click();
+    const ordersEndpoint = '**/api/v1/orders';
+    const checkout = page.getByRole('button', { name: 'Подтвердить заказ' });
+    const recalculate = page.getByRole('button', { name: 'Рассчитать', exact: true });
+    await page.route(ordersEndpoint, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const changed = await page.request.post(endpoint, {
+        data: { version: updated.version, action: 'adjust', sku, delta: 1 },
+        headers: { 'X-CSRFToken': csrf },
+      });
+      assert.equal(changed.status(), 200);
+      await route.continue();
+    }, { times: 1 });
+    const rejection = page.waitForResponse((response) => response.url().endsWith('/api/v1/orders')
+      && response.request().method() === 'POST');
+    await checkout.press('Enter');
+    const rejected = await rejection;
+    assert.equal(rejected.status(), 409);
+    assert.equal((await rejected.json()).code, 'cart_changed');
+    await status.getByText('Корзина изменилась. Проверьте товары и пересчитайте заказ.', { exact: true }).waitFor();
+    await twoItems.waitFor();
+    assert.equal(await page.getByLabel('Адрес доставки').inputValue(), 'Бишкек, учебный адрес');
+    assert.equal(await checkout.isDisabled(), true);
+    assert.equal(await recalculate.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await summary.getByText('Товары', { exact: true }).locator('xpath=following-sibling::dd[1]')
+      .filter({ hasText: money(price * 2) }).waitFor();
+    const acceptance = page.waitForResponse((response) => response.url().endsWith('/api/v1/orders')
+      && response.request().method() === 'POST' && response.status() === 201);
+    await checkout.press('Enter');
+    const order = await (await acceptance).json();
+    assert.equal(order.lines.find((line) => line.sku === sku).quantity, 2);
     await status.filter({ hasText: /Заказ принят/ }).waitFor();
     const id = (await status.textContent()).match(/([0-9a-f-]{36})/)[1];
     await page.reload();
@@ -113,7 +143,7 @@ async function run() {
     await status.filter({ hasText: 'Корзина обновлена' }).waitFor();
     assert.equal(await page.locator('#basket li').count(), 1);
     await page.goto(base);
-    await savedItem.waitFor({ timeout: 4000 });
+    await twoItems.waitFor({ timeout: 4000 });
     await page.getByRole('link', { name: 'Кабинет покупателя' }).click();
     await page.getByRole('button', { name: 'Выйти' }).click();
     await page.locator('#basket').getByText('Корзина пуста.').waitFor();
