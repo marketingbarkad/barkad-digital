@@ -109,6 +109,13 @@ async function run() {
     assert.equal(new URL(page.url()).hash, '#addresses');
     assert.equal(await page.locator('#addresses').evaluate(section => section === document.activeElement), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
+    const notice = page.locator('#notifications li').filter({
+      has: page.locator(`a[href="/account/orders/${order}/"]`),
+    });
+    await notice.getByRole('button', { name: 'Окулду деп белгилөө' }).press('Enter');
+    await notice.getByText('Окулду', { exact: true }).waitFor();
+    assert.equal(await notice.evaluate(row => row === document.activeElement), true);
+    assert.equal(new URL(page.url()).hash, '#' + await notice.getAttribute('id'));
     await page.setViewportSize({ width: 1440, height: 900 });
     await accountNav.getByRole('link', { name: 'Буйрутмаларым' }).click();
     const navBox = await accountNav.boundingBox();

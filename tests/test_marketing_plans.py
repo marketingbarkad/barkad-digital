@@ -587,7 +587,9 @@ class MarketingPlansTests(TestCase):
         self.assertEqual(self.client.post(read_url, {}, content_type="application/json").status_code, 404)
         self.client.force_login(self.russian)
         marked = self.client.post("/account/", {"flow": "notification_read", "event_id": message["id"]})
-        self.assertEqual(marked.status_code, 302)
+        target = f"notification-{message['id']}"
+        self.assertRedirects(marked, f"/account/#{target}")
+        self.assertContains(self.client.get("/account/"), f'<li id="{target}" tabindex="-1"')
         self.assertTrue(self.client.get(inbox).json()["items"][0]["read"])
         self.assertEqual(self.client.post(read_url, {}, content_type="application/json").status_code, 200)
 

@@ -195,8 +195,10 @@ class RetailTrackingTests(TestCase):
         token = browser.cookies["csrftoken"].value
         data = {"flow": "notification_read", "event_id": event["id"]}
         self.assertEqual(browser.post("/account/", data).status_code, 403)
+        target = f"notification-{event['id']}"
         for _ in range(2):
-            self.assertRedirects(browser.post("/account/", data, HTTP_X_CSRFTOKEN=token), "/account/#notifications")
+            self.assertRedirects(browser.post("/account/", data, HTTP_X_CSRFTOKEN=token), f"/account/#{target}")
+        self.assertContains(browser.get("/account/"), f'<li id="{target}" tabindex="-1"')
         self.assertTrue(Client().get("/api/v1/notifications", **mobile).json()["items"][0]["read"])
         self.assertContains(browser.get("/account/"), "Прочитано")
 
