@@ -5,7 +5,7 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from commerce.access import new_session
-from commerce.models import Delivery, DeliveryWindow, NotificationReceipt, Outbox, Product, StaffProfile, WarehouseReturn
+from commerce.models import Delivery, DeliveryWindow, NotificationReceipt, Order, Outbox, Product, StaffProfile, WarehouseReturn
 
 
 from .test_shipping import receive_full_handoff
@@ -159,7 +159,7 @@ class RetailTrackingTests(TestCase):
                 page = browser.get(f"/account/orders/{order}/")
                 self.assertContains(page, label)
                 self.assertContains(page, "История заказа")
-                self.assertContains(page, '<li class="tracking-event" aria-current="true">', count=1)
+                self.assertContains(page, '<li class="tracking-event" aria-current="step">', count=1)
                 self.assertContains(browser.get("/account/"), "584,00 сом")
                 self.assertContains(page, "584,00 сом")
                 self.assertContains(page, "<time ", html=False)
@@ -169,6 +169,17 @@ class RetailTrackingTests(TestCase):
                 foreign = Client()
                 foreign.force_login(self.other)
                 self.assertEqual(foreign.get(f"/account/orders/{order}/").status_code, 404)
+
+    def test_old_order_status_does_not_mark_a_different_history_event_as_current(self):
+        browser, order, _ = self.place("old-fulfilled")
+        Order.objects.filter(pk=order).update(status="fulfilled")
+
+        page = browser.get(f"/account/orders/{order}/")
+        self.assertContains(page, 'data-state="fulfilled"><strong>Выполнен</strong>')
+        self.assertContains(page, '<ol class="tracking-events" role="list" aria-labelledby="tracking-history-title">')
+        self.assertContains(page, "Заказ принят")
+        self.assertNotContains(page, 'aria-current="true"')
+        self.assertNotContains(page, 'aria-current="step"')
 
     def test_shared_read_markers_require_csrf_and_stay_scoped_to_the_buyer(self):
         _, order, _ = self.place("notification")
