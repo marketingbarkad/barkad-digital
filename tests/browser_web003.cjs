@@ -153,10 +153,42 @@ async function storefront(page, options) {
   await address.fill(typedAddress);
   await page.getByRole('button', { name: 'Рассчитать' }).click();
   await summary.getByText('К оплате', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Подтвердить заказ' }).press('Enter');
+  const ordersEndpoint = '**/api/v1/orders';
+  const submissions = [];
+  let committedOrder;
+  await page.route(ordersEndpoint, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    submissions.push({
+      key: route.request().headers()['idempotency-key'],
+      body: route.request().postDataJSON(),
+    });
+    if (submissions.length > 1) return route.continue();
+    const response = await route.fetch();
+    committedOrder = response.ok() ? await response.json() : null;
+    await route.abort('failed');
+  });
+  const confirm = page.getByRole('button', { name: 'Подтвердить заказ' });
+  await confirm.press('Enter');
+  await status.filter({ hasText: 'Проверьте подключение к сети.' }).waitFor();
+  assert.ok(committedOrder?.id, 'The server must have created the order before the response was lost');
+  assert.equal(await address.inputValue(), typedAddress);
+  assert.equal(await address.getAttribute('readonly'), '');
+  const retryOrder = page.getByRole('button', { name: 'Повторить подтверждение заказа', exact: true });
+  await retryOrder.waitFor();
+  assert.equal(await retryOrder.evaluate((button) => button === document.activeElement), true);
+  assert.match(await retryOrder.getAttribute('aria-describedby'), /\bstatus\b/);
+  assert.match(await status.textContent(), /Повторите подтверждение/);
+  await retryOrder.press('Enter');
   const accepted = status.filter({ hasText: 'Заказ принят' });
   await accepted.waitFor();
   const [orderId] = (await accepted.textContent()).match(/[0-9a-f-]{36}/);
+  assert.equal(orderId, committedOrder.id);
+  assert.equal(submissions.length, 2);
+  assert.ok(submissions[0].key);
+  assert.deepEqual(submissions[1], submissions[0]);
+  await confirm.waitFor();
+  assert.equal(await confirm.getAttribute('aria-describedby'), null);
+  await page.unroute(ordersEndpoint);
   const orderLink = accepted.getByRole('link', { name: 'Открыть заказ', exact: true });
   await orderLink.waitFor();
   assert.equal(await orderLink.getAttribute('href'), `/account/orders/${orderId}/`);
