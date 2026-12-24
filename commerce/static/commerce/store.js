@@ -755,10 +755,13 @@ orderForm.addEventListener('submit', (event) => {
       }
     } catch (error) {
       if (error.status && error.status < 500) {
+        const needsNewQuote = error.code === 'quote_expired' || error.code === 'quote_changed';
+        const focusCalculate = needsNewQuote && document.activeElement === confirm;
         submission = undefined;
         orderDraft?.setPending(null);
         lockOrderFields(false);
         clearQuote();
+        if (focusCalculate) document.getElementById('get-quote').focus();
       } else if (submission) {
         showOrderRetry();
       }
