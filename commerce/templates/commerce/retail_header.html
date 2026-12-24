@@ -18,7 +18,7 @@
       <button>{% retail 'Найти' %}</button>
     </form>
     <div class="retail-header-actions">
-      <a class="retail-account-link" aria-label="{% retail 'Кабинет покупателя' %}" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#buyer-sign-in{% endif %}"><span class="retail-account-label">{% retail 'Кабинет покупателя' %}</span><span class="retail-account-compact" aria-hidden="true">Кабинет</span></a>
+      <a class="retail-account-link" aria-label="{% retail 'Кабинет покупателя' %}" href="{% if signed_in %}{% url 'buyer_account' %}{% else %}{{ home_url }}#buyer-sign-in{% endif %}"><span class="retail-account-label">{% retail 'Кабинет покупателя' %}</span><span class="retail-account-compact" aria-hidden="true">{% retail 'Кабинет' %}</span></a>
       <a class="retail-cart-link" href="{{ home_url }}#basket-title">{% retail 'Корзина' %}<span id="header-cart-count" hidden></span></a>
       <button type="button" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu" hidden>{% retail 'Меню' %}</button>
     </div>

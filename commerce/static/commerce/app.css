@@ -774,19 +774,28 @@ button:not(:disabled):not([aria-disabled="true"]):hover, .button:hover { backgro
 
 /* B2B partner sign-in */
 .partner-login { padding-block: clamp(1rem, 5vw, 3.5rem); }
-.partner-login .partner-signin { gap: clamp(.75rem, 3vw, 1.5rem); }
+.partner-login .partner-signin {
+  gap: clamp(.75rem, 3vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
 .partner-login .partner-intro { background: linear-gradient(135deg, var(--rail), var(--red)); }
 .partner-login .partner-intro h1 { margin-bottom: clamp(.65rem, 2.3vw, 1.25rem); }
 .partner-login .partner-intro ul { list-style: none; display: grid; gap: .4rem; margin: 0; padding: 0; }
 .partner-login .partner-intro li { padding: .45rem .65rem; border-inline-start: 2px solid #ffe3ea; }
-.partner-login .login-card { display: grid; align-content: center; gap: .8rem; }
-.partner-login-form { margin: 0; }
+.partner-login .login-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: .8rem;
+}
+.partner-login-form { grid-template-columns: minmax(0, 1fr); margin: 0; }
 .partner-login-form h2 { margin: 0 0 .55rem; }
 .partner-login-form input, .partner-login-form button { min-height: 2.75rem; }
 .partner-login-form > button { margin-top: .35rem; }
 .partner-password-field { display: flex; flex-wrap: wrap; gap: .4rem; }
 .partner-password-field input { flex: 1 1 9rem; min-width: 0; width: auto; }
 .partner-password-field button {
+  max-inline-size: 100%;
   padding-inline: .65rem;
   background: var(--cream);
   color: var(--red-strong);
